@@ -57,6 +57,7 @@ export interface ContextMeterProps {
 export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
   const pressure = useProjection('contextPressure')
   const breakdown = useProjection('contextBreakdown')
+  const policy = useProjection('contextBudget')
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLSpanElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -76,6 +77,8 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
   }, [])
 
   if (context === null) return null
+  const budget = policy?.budget?.contextWindow === context.contextWindow ? policy.budget : null
+  const threshold = budget && budget.thresholdTokens / context.contextWindow * 100
   const percent = context.percent
   const reading = `${percent}%`
   const [headBefore = '', headAfter = ''] = t('context.aria', { percent: READING_SLOT })
@@ -141,6 +144,7 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
             </span>
           </div>
           <div className={css.bar}>
+            {threshold !== null && <span className={css.marker} style={{ left: `${threshold}%` }} aria-hidden />}
             {segments.map(segment => (
               <div
                 key={segment.key}
@@ -162,6 +166,23 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
               ))}
             </dl>
           )}
+          {budget && threshold !== null && (
+            <dl className={css.budget} data-context-budget>
+              <div className={css.row}>
+                <dt>{t('context.threshold')}</dt>
+                <dd>{`${budget.thresholdTokens.toLocaleString()} · ${Number(threshold.toFixed(2))}%`}</dd>
+              </div>
+              <div className={css.row}>
+                <dt>{t('context.output')}</dt>
+                <dd>{budget.outputTokens.toLocaleString()}</dd>
+              </div>
+              <div className={css.row}>
+                <dt>{t('context.reserve')}</dt>
+                <dd>{budget.headroomTokens.toLocaleString()}</dd>
+              </div>
+            </dl>
+          )}
+          {policy?.compactingSince != null && <div role="status">{t('context.compacting')}</div>}
         </div>
       </Portal>}
     </span>

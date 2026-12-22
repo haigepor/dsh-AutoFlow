@@ -435,7 +435,7 @@ describe('ui-settings-general apply', () => {
   })
 })
 
-it('enables desktop banners by default with taskbar badge off and updates unread state without mounting a sidebar button', async ({ mock, start }) => {
+it('enables intervention cards and numeric badges by default and updates unread state without mounting a sidebar button', async ({ mock, start }) => {
   const present = vi.fn(async (_state: import('../src/types.ts').TaskAttention) => true)
   vi.stubGlobal('dshDesktop', { taskAttention: { present, subscribe: () => () => {} } })
   onTestFinished(() => { vi.unstubAllGlobals(); localStorage.removeItem('dsh.desktop.task-inbox.v1') })
@@ -447,7 +447,46 @@ it('enables desktop banners by default with taskbar badge off and updates unread
   const item = { id: randomUUID(), source: 'afp' as const, target: 'a', time: 1, operation: 'download', outcome: 'pending' as const }
   mock.streams.push('sessionStatus/notifications', { type: 'changed', item })
   await mock.streams.drained('sessionStatus/notifications')
-  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 1 }))
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
+}, COLD_BOOT_TIMEOUT_MS)
+
+it('chimes without a banner for completion and targets a blocked task even during a burst', async ({ mock, start }) => {
+  const present = vi.fn(async (_state: import('../src/types.ts').TaskAttention) => true)
+  let activate: ((id: string) => void) | undefined
+  const subscribe = (listener: (id: string) => void) => {
+    activate = listener
+    return () => {}
+  }
+  vi.stubGlobal('dshDesktop', { taskAttention: { present, subscribe } })
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  onTestFinished(() => {
+    focus.mockRestore()
+    vi.unstubAllGlobals()
+    localStorage.removeItem('dsh.desktop.task-inbox.v1')
+  })
+  await client(mock, start)
+  const completed = { id: randomUUID(), source: 'afp' as const, target: 'one', time: 1, operation: 'download', outcome: 'completed' as const }
+  const send = async (item: import('@deepseek-ai/dsh-client-ui-session-status/client').TaskNotice) => {
+    mock.streams.push('sessionStatus/notifications', { type: 'changed', item })
+    await mock.streams.drained('sessionStatus/notifications')
+  }
+  await send(completed)
+  await vi.waitFor(() => { expect(present).toHaveBeenCalledWith(expect.objectContaining({ sound: 'pop' })) }, { timeout: 3000 })
+  expect(present.mock.calls.some(([state]) => state.banner)).toBe(false)
+  await send({ ...completed, id: randomUUID(), target: 'two' })
+  const blocked = { ...completed, id: randomUUID(), target: 'three', outcome: 'blocked' as const }
+  await send(blocked)
+  await vi.waitFor(() => {
+    expect(present.mock.calls.at(-1)?.[0]).toMatchObject({
+      count: 3, sound: 'basso', banner: { id: blocked.id, action: '查看任务', title: 'AFP 图片策展' },
+    })
+  })
+  const open = vi.fn((event: Event) => { event.preventDefault() })
+  window.addEventListener('dsh:open-task-result', open, { once: true })
+  onTestFinished(() => { window.removeEventListener('dsh:open-task-result', open) })
+  activate?.(blocked.id)
+  expect(open.mock.calls[0]?.[0]).toMatchObject({ detail: { target: 'three', source: 'afp' } })
+  expect(present.mock.calls.at(-1)?.[0]).toMatchObject({ count: 2, cardIds: [] })
 }, COLD_BOOT_TIMEOUT_MS)
 
 it('auto-clears unread curator and afp badges when opening their owning workbench panel', async ({ mock, start }) => {
@@ -478,11 +517,11 @@ it('auto-clears unread curator and afp badges when opening their owning workbenc
   }
   mock.streams.push('sessionStatus/notifications', { type: 'changed', item: curatorItem })
   await mock.streams.drained('sessionStatus/notifications')
-  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 1 }))
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
 
   c.ctx.layout.selectPanel(curatorPanel)
   await vi.waitFor(() => {
-    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 0 }))
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 0 }))
   })
 
   c.ctx.layout.selectPanel(null)
@@ -496,11 +535,11 @@ it('auto-clears unread curator and afp badges when opening their owning workbenc
   }
   mock.streams.push('sessionStatus/notifications', { type: 'changed', item: afpItem })
   await mock.streams.drained('sessionStatus/notifications')
-  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 1 }))
+  expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 1 }))
 
   c.ctx.layout.selectPanel(afpPanel)
   await vi.waitFor(() => {
-    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'off', count: 0 }))
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ badge: 'number', count: 0 }))
   })
 }, COLD_BOOT_TIMEOUT_MS)
 

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { reportsMilestone } from '@deepseek-ai/dsh-commentary-guidance/shared'
 import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConversationLocationDataStore, ConversationTurnDataMap } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -15,6 +16,7 @@ import css from './ChatView.module.css'
 
 interface ChatNodeSeatProps extends ChatNodeOwnerProps, Pick<ChatInputPresentationOwnerProps, 'agentPreset' | 'parentSessionId'> {
   readonly expandProcess?: boolean | undefined
+  readonly history?: IntersectionObserver | undefined
   readonly nodeKey: string
   /** A replaced Builder must rebind keyed hooks even when references and keys survive. */
   readonly nodeStore: ChatNodeStore
@@ -78,7 +80,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
   cwd, openFile, inspectCall, inspectRequest, forkAt, readOnly,
   loadImage, useStore, actions, renderSlot, renderSlotChain, t, useChatNodeBottom, deferCollapse, useGroupAction,
-  agentPreset, parentSessionId, inputNotifications, expandProcess,
+  agentPreset, parentSessionId, inputNotifications, expandProcess, history,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
   const node = useChatNode(nodeKey)
@@ -86,8 +88,8 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   const turn = turnOf(routedNode)
   const processPresentation = useChatNodeProcess(nodeKey)
   const processSpec = processPresentation?.spec
-  const storedOpen = useStore(state => processSpec !== undefined
-    && turnProcessOpen(state, processSpec, bottom === true && deferCollapse))
+  const choice = useStore(state => processSpec === undefined ? undefined : turnProcessOpen(state, processSpec))
+  const storedOpen = choice ?? (processSpec !== undefined && bottom === true && deferCollapse)
   const liveProcess = processPresentation !== undefined && !processPresentation.turnClosed
   const interleavedInput = processPresentation?.hasInterleavedInput === true
   const alwaysOpen = liveProcess || interleavedInput || turnProcessAlwaysOpen(routedNode)
@@ -98,21 +100,24 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     }
   }, [actions, processSpec, alwaysOpen])
   const foldCompleted = usePresentation(policy => policy.foldCompletedTurns) && !expandProcess && processPresentation?.compact !== true
-  const keepReplies = usePresentation(policy => policy.foldedReplies === 'all')
+  const foldedReplies = usePresentation(policy => policy.foldedReplies)
+  const keepReplies = foldedReplies === 'all'
   // A loaded end makes a partial historical Turn eligible without its start.
   const processWindowReady = processSpec !== undefined
     && processPresentation !== undefined
     && foldCompleted
     && processPresentation.turn === processSpec.turn
     && (processPresentation.turnStarted || processPresentation.turnClosed)
-  // With every reply kept, an Assistant reply stays outside whole-Turn folding; its reasoning remains process content.
-  const replyRow = keepReplies
-    && routedNode?.kind === 'assistant-step'
+  // Only standalone replies can survive the outer fold. Their reasoning stays in the work details.
+  const replyRow = routedNode?.kind === 'assistant-step'
     && groupPart !== 'reasoning'
     && hasAssistantReplyContent(routedNode.data.blocks)
+    && (keepReplies || (foldedReplies === 'milestones' && !liveProcess && groupPart === 'response'
+      && reportsMilestone(routedNode.data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join(''))))
   const processMember = routedNode !== undefined
     && processWindowReady
     && !replyRow
+    && groupPart !== 'process-result'
     && !isAtOrOutside(routedNode, 'turn')
     && routedNode.anchorSeq >= processSpec.processStartSeq
     && (liveProcess || processSpec.answerAnchorSeq === null || routedNode.anchorSeq < processSpec.answerAnchorSeq
@@ -148,7 +153,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     if (processMember) setOpen(true)
   }, [processMember, setOpen])
   const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
-  const wrapperRef = useGroupAction(processHidden, revealProcess)
+  const wrapperRef = useGroupAction(processHidden, revealProcess, choice !== undefined)
   const [disclosureReset] = useState(() => createSnapshotStore(0))
   const turnData = turnDataOf(routedNode)
   const hookContext = useMemo<ChatNodeHookContext>(
@@ -163,6 +168,18 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   const turnOpen = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
     ? routedNode.location.turn.status === 'open'
     : false
+  const historical = !bottom && !turnOpen && !processMember && (routedNode?.kind === 'user'
+    || (routedNode?.kind === 'assistant-step' && groupPart !== 'reasoning' && routedNode.data.status === 'settled'))
+  useEffect(() => {
+    const row = wrapperRef.current
+    if (!historical || !history || !row) return
+    history.observe(row)
+    return () => {
+      history.unobserve(row)
+      row.removeAttribute('data-chat-offscreen')
+      row.style.removeProperty('--dsh-history-height')
+    }
+  }, [historical, history, wrapperRef])
   const stepRunsGroupedHere = usePresentation(policy =>
     stepRunsGrouped(policy.stepGrouping, turnOpen, bottom === true && deferCollapse))
   const owner = useMemo<ChatNodeOwnerProps | null>(() => node === undefined
@@ -217,6 +234,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       data-chat-node-key={routedNode.key}
       data-chat-group-part={groupPart}
       data-chat-flow-kind={routedNode.kind}
+      data-chat-history-row={historical || undefined}
       data-chat-turn={turn}
       data-turn-process-member={processMember || undefined}
       data-turn-process-hidden={processHidden || undefined}

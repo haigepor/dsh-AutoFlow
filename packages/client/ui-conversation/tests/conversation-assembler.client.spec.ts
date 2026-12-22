@@ -1374,6 +1374,36 @@ describe('ConversationNodeAssembler', () => {
     expect(value?.data).toBe(222)
   })
 
+  it('refreshes step status without replaying event-only state on every later boundary', () => {
+    const starts = vi.fn(() => 'recorded')
+    const definition: ConversationNodeDefinition<string> = {
+      kind: 'step',
+      reuseStateOnStepRefresh: true,
+      match: event => event.type === 'step/start' ? { id: String(event.data.step), role: 'start' } : null,
+      start: starts,
+      update: context => context.state,
+      target: 'test',
+      buildViewNode: (context) => {
+        const location = context.start?.location
+        return node(context, location?.kind === 'step' ? location.step.status : 'missing')
+      },
+    }
+    const assembler = new ConversationNodeAssembler(
+      new TestEventDefinitions([definition]),
+      new TestViewDefinitions([testView()]),
+    )
+    assembler.replaceWindow([
+      input(at(SessionSeq(1), 'turn/start', { turn: 1 })),
+      input(at(SessionSeq(2), 'step/start', { turn: 1, step: 1 })),
+    ], false)
+    assembler.flush()
+    assembler.append(input(at(SessionSeq(3), 'step/end', { turn: 1, step: 1 })))
+    assembler.append(input(at(SessionSeq(4), 'step/start', { turn: 1, step: 2 })))
+    assembler.flush()
+    expect(starts).toHaveBeenCalledTimes(2)
+    expect([...testSnapshot(assembler)!.nodes.values()].map(item => item.data)).toEqual(['closed', 'open'])
+  })
+
   it('replays Location-derived State and rebuilds only owned Nodes when a step closes', () => {
     const apply = vi.fn()
     const starts = vi.fn((

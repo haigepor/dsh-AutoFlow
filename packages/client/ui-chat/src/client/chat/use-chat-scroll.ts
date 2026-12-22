@@ -104,7 +104,11 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     if (tipChanged && reading.followingTail) {
       navigation.cancel()
       if (current.deferCompletedTurns && reading.followInputFold(false)) return
-      reading.followTail()
+      const continuing = current.running && previous?.running && current.isOpen && previous.isOpen
+        && current.firstSeq === previous.firstSeq && current.submissionId === previous.submissionId
+        && current.steeringId === previous.steeringId
+      if (continuing) reading.requestTail()
+      else reading.followTail()
     } else navigation.reconcile()
   }, [reading, navigation])
 
@@ -155,7 +159,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       order, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running, loadedTurns,
       chatScroll, deferCompletedTurns, transcriptView, ...navigationInput,
     }
-    if (!deferCompletedTurns) {
+    if (!deferCompletedTurns && previous.deferCompletedTurns) {
       cancelPendingFollow()
       reading.interruptFollow()
     }

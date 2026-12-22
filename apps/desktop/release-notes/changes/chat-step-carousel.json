@@ -1,0 +1,8 @@
+{
+  "id": "chat-step-carousel",
+  "category": "improvements",
+  "text": {
+    "en": "New steps slide into the current heading from below. When only the status changes, the title stays in place.",
+    "zh-CN": "同组的新步骤从下方滑入，图标平滑切换。仅状态变化时，主标题保持不动。"
+  }
+}

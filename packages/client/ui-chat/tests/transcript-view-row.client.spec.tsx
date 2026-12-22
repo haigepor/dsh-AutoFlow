@@ -107,7 +107,7 @@ describe('TranscriptViewRow', () => {
     expect(screen.getByText(timingTitle).compareDocumentPosition(screen.getByText(title)) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(screen.getByText(description)).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: all }))
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([all, final])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([all, dictionary['settings.foldedReplies.milestones'], final])
     fireEvent.click(screen.getByRole('menuitem', { name: final }))
     expect(b.setFoldedReplies).toHaveBeenLastCalledWith('final')
     expect(b.foldedReplies.getSnapshot()).toBe('final')

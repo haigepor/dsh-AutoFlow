@@ -63,6 +63,7 @@ export function createImageTools(images: ImagesFacade, options: { quickWaitMs():
     defineTool({ name: 'codex_image_generate',
       description: 'Generate or edit images with the signed-in Codex subscription. Returns a durable task within 20 seconds. If pending, use codex_image_result with its taskId. Never resubmit unknown work or regenerate missing outputs of a partial result automatically. To edit an uploaded image, use referenceAttachmentIds: ["latest"], or attachment IDs from this Session. Public image URLs/data URLs are also supported. Local paths are unsupported.',
       parameters: {
+        description: { type: 'string', description: 'Short action and subject for the conversation step, in the requested step-title language. Do not repeat the prompt.' },
         prompt: { type: 'string', required: true }, model: { type: 'string' }, size: { type: 'string' }, n: { type: 'integer' },
         quality: { type: 'string', enum: ['auto', 'low', 'medium', 'high'] }, background: { type: 'string', enum: ['auto', 'opaque', 'transparent'] },
         outputFormat: { type: 'string', enum: ['png', 'jpeg', 'webp'] },
@@ -78,7 +79,7 @@ export function createImageTools(images: ImagesFacade, options: { quickWaitMs():
       async execute(args, exec) {
         exec.signal.throwIfAborted()
         const owner = sessionOwner(exec)
-        const { referenceAttachmentIds, maskAttachmentId, ...input } = args
+        const { description: _description, referenceAttachmentIds, maskAttachmentId, ...input } = args
         if (maskAttachmentId !== undefined && input.mask !== undefined) throw new ImageServiceError('invalid-image-mask', 'Supply mask or maskAttachmentId, not both.')
         const ids = [...(referenceAttachmentIds ?? []), ...(maskAttachmentId === undefined ? [] : [maskAttachmentId])]
         if (ids.length > 0) {

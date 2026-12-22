@@ -1,0 +1,8 @@
+{
+  "id": "chat-turn-fold-layout",
+  "category": "fixes",
+  "text": {
+    "en": "Completed replies with many step groups now expand and collapse together without a delay between groups.",
+    "zh-CN": "已完成的回复包含多组步骤时，各组同步展开和收起，减少点击后的停顿。"
+  }
+}

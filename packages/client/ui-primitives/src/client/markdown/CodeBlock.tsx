@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode, Ref } from 'react'
 import clsx from 'clsx'
 import { writeClipboard } from '../clipboard.ts'
@@ -8,10 +8,11 @@ import {
 } from './diff-fence.ts'
 import type { DiffRow } from './diff-fence.ts'
 import {
-  StreamingHighlightSession, grammarLoadCount, highlightToHtml, subscribeGrammarLoaded,
+  StreamingHighlightSession, grammarForHint, grammarLoadCount, highlightToHtml, subscribeGrammarLoaded,
 } from './highlight.ts'
 import type { HighlightSpan, StreamingHighlightFrame } from './highlight.ts'
-import { useViewportHighlighting } from './useViewportHighlighting.ts'
+import type { HighlightTicket } from './highlight-queue.ts'
+import { highlightQueue, useViewportHighlighting } from './useViewportHighlighting.ts'
 import css from './CodeBlock.module.css'
 
 export interface CodeBlockProps {
@@ -27,12 +28,10 @@ export interface CodeBlockProps {
    */
   diff?: boolean | undefined
   /**
-   * The code is still growing (a streaming markdown fence): highlight through
-   * a per-instance {@link StreamingHighlightSession}, which re-tokenizes only
-   * appended text and keeps completed line groups (and DOM) untouched. The
-   * caller must keep the component instance stable across growth (a
-   * stream-stable React key); an unchanged streamed fence also retains that
-   * tree when it settles. Cold settled callers get shiki's HTML.
+   * Keep an incremental tokenizer while the fence grows. A stable React key
+   * retains completed line groups across updates and unchanged settlement.
+   * Visible non-diff fences use a worker when available; text stays readable
+   * while token colors are pending.
    */
   streaming?: boolean | undefined
   /** Extra class merged onto the wrapper (callers position; this component draws). */
@@ -108,6 +107,67 @@ function renderLine(line: readonly HighlightSpan[], index: number): ReactNode {
   )
 }
 
+interface ColoredFence {
+  code: string
+  lang: string | undefined
+  frame: StreamingHighlightFrame
+  groups: ReactNode[]
+  pending: ReactNode[]
+  nextLine: number
+  tailGroup: ReactNode
+  body: ReactNode
+}
+
+function appendFrame(previous: ColoredFence | null, code: string, lang: string | undefined, frame: StreamingHighlightFrame): ColoredFence {
+  const sameGeneration = previous?.frame.generation === frame.generation
+  const groups = sameGeneration ? [...previous.groups] : []
+  let pending = sameGeneration ? [...previous.pending] : []
+  let nextLine = sameGeneration ? previous.nextLine : 0
+  for (const line of frame.appended) {
+    pending.push(renderLine(line, nextLine))
+    nextLine += 1
+    if (pending.length !== STREAMING_LINE_GROUP_SIZE) continue
+    const start = nextLine - pending.length
+    groups.push(<Fragment key={start}>{pending}</Fragment>)
+    pending = []
+  }
+  const tail = frame.tail.map((line, index) => renderLine(line, nextLine + index))
+  const tailGroup = <Fragment key={nextLine - pending.length}>{[...pending, ...tail]}</Fragment>
+  const body = <pre {...SHIKI_PRE_PROPS}><code>{groups}{tailGroup}</code></pre>
+  return { code, lang, frame, groups, pending, nextLine, tailGroup, body }
+}
+
+/** Keep completed line elements, but never display stale source while a scan is pending. */
+function useBackgroundFence(code: string, lang: string | undefined, streaming: boolean) {
+  const [local, setLocal] = useState(false)
+  const [colored, setColored] = useState<ColoredFence>()
+  const ticket = useRef<HighlightTicket | null>(null)
+  const enabled = lang !== undefined && !local && typeof Worker === 'function'
+  useEffect(() => {
+    if (!enabled) return
+    const handle = highlightQueue().attach((input, frame) => {
+      setColored((previous) => {
+        if (!frame.fresh && previous?.lang === input.lang && previous.code === input.code) return previous
+        return appendFrame(frame.fresh ? null : previous ?? null, input.code, input.lang, frame)
+      })
+    }, () => { setLocal(true) })
+    ticket.current = handle
+    return () => {
+      handle.dispose()
+      ticket.current = null
+    }
+  }, [enabled])
+  useEffect(() => {
+    if (enabled) ticket.current?.update({ code, lang, streaming })
+  }, [enabled, code, lang, streaming])
+
+  if (!enabled || colored?.lang !== lang || !code.startsWith(colored.code)) return { enabled, body: undefined }
+  if (code === colored.code) return { enabled, body: colored.body }
+  const suffix = code.slice(colored.code.length)
+  const body = <pre {...SHIKI_PRE_PROPS}><code>{colored.groups}{colored.tailGroup}{suffix}</code></pre>
+  return { enabled, body }
+}
+
 /** Header banner for a block that has no owner toolbar: the language label and the copy action. */
 function CodeBanner({ lang, copied, copyLabel, copiedLabel, onCopy }: {
   readonly lang: string | undefined
@@ -139,6 +199,8 @@ export function CodeBlock({
   // Diff rows join the same viewport gate as grammar-highlighted fences, so an
   // off-screen fence paints its row colors without tokenizing the body.
   const highlighting = useViewportHighlighting(rootRef, diffRows === undefined ? lang : 'diff')
+  const background = useBackgroundFence(trimmed, highlighting && !diffRows ? grammarForHint(lang) : undefined, streaming === true)
+  const localHighlight = highlighting && !background.enabled
   // Re-render when a lazy grammar finishes loading, so a fence that showed plain
   // text while its language's grammar imported picks up highlighting. The
   // snapshot value is opaque; only its change across renders drives the memo.
@@ -154,20 +216,11 @@ export function CodeBlock({
   // streaming-cache pattern): the session's caches carry across chunks only
   // because the owner keys this instance stably while the fence grows.
   const sessionRef = useRef<StreamingHighlightSession | null>(null)
-  const lineCacheRef = useRef<{
-    code: string
-    lang: string | undefined
-    generation: number
-    frame: StreamingHighlightFrame
-    groups: ReactNode[]
-    pending: ReactNode[]
-    nextLine: number
-    body: ReactNode
-  } | null>(null)
+  const lineCacheRef = useRef<ColoredFence | null>(null)
   const settledRef = useRef(false)
   const streamedBody = useMemo(() => {
     // A diff fence draws its own rows; the session's single-language stream is unused.
-    if (!highlighting || diffRows !== undefined) {
+    if (!localHighlight || diffRows !== undefined) {
       sessionRef.current = null
       lineCacheRef.current = null
       settledRef.current = false
@@ -199,31 +252,14 @@ export function CodeBlock({
     if (previous?.frame === frame && previous.code === trimmed && previous.lang === lang) {
       return previous.body
     }
-    const sameGeneration = previous?.generation === frame.generation
-    const groups = sameGeneration ? [...previous.groups] : []
-    let pending = sameGeneration ? [...previous.pending] : []
-    let nextLine = sameGeneration ? previous.nextLine : 0
-    for (const line of frame.appended) {
-      pending.push(renderLine(line, nextLine))
-      nextLine += 1
-      if (pending.length !== STREAMING_LINE_GROUP_SIZE) continue
-      const start = nextLine - pending.length
-      groups.push(<Fragment key={start}>{pending}</Fragment>)
-      pending = []
-    }
-    const tail = frame.tail.map((line, index) => renderLine(line, nextLine + index))
-    const tailGroup = <Fragment key={nextLine - pending.length}>{[...pending, ...tail]}</Fragment>
-    const body = <pre {...SHIKI_PRE_PROPS}><code>{groups}{tailGroup}</code></pre>
-    lineCacheRef.current = {
-      code: trimmed, lang, generation: frame.generation, frame, groups, pending, nextLine, body,
-    }
-    return body
-  }, [streaming, highlighting, diffRows, trimmed, lang, loaded])
+    lineCacheRef.current = appendFrame(previous, trimmed, lang, frame)
+    return lineCacheRef.current.body
+  }, [streaming, localHighlight, diffRows, trimmed, lang, loaded])
   const html = useMemo(
-    () => (diffRows === undefined && highlighting && streaming !== true && streamedBody === undefined
+    () => (diffRows === undefined && localHighlight && streaming !== true && streamedBody === undefined
       ? highlightToHtml(trimmed, lang)
       : undefined),
-    [diffRows, streaming, highlighting, streamedBody, trimmed, lang, loaded],
+    [diffRows, streaming, localHighlight, streamedBody, trimmed, lang, loaded],
   )
   const [copied, setCopied] = useState(false)
   const [localWrapped, setWrapped] = useState(true)
@@ -247,7 +283,7 @@ export function CodeBlock({
   // shiki's HTML output is a static span tree it generated from `code` (no
   // user HTML passes through), the sanctioned innerHTML consumption path per
   // shiki's own docs.
-  const body = diffRows !== undefined
+  const body = background.body ?? (diffRows !== undefined
     ? (
       <pre className={css.plain}><code>{diffRows.rows.map((row, index) => renderDiffRow(row, index, diffTokens?.get(index)))}</code></pre>
     )
@@ -261,7 +297,7 @@ export function CodeBlock({
         )
         : (
           <div dangerouslySetInnerHTML={{ __html: html }} />
-        )
+        ))
 
   return (
     <div ref={rootRef} className={clsx(css.block, 'md-code-block', lineNumbers && css.numbered, diffRows !== undefined && !lineNumbers && css.diffFence, toolbarLabels !== undefined && css.card, className)}

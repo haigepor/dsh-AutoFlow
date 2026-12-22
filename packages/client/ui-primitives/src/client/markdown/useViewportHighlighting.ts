@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { RefObject } from 'react'
+import { HighlightQueue } from './highlight-queue.ts'
 import { supportsHighlighting } from './highlight.ts'
 
 const noop = (): void => {}
 
 /** One document-wide observer; activated elements leave it permanently. */
 class HighlightViewport {
+  readonly queue = new HighlightQueue()
   private observer: IntersectionObserver | undefined
   private readonly activators = new Map<Element, () => void>()
 
@@ -43,6 +45,11 @@ class HighlightViewport {
 }
 
 const highlightViewport = new HighlightViewport()
+
+/** @returns The viewport's shared tokenizer queue for visible Markdown fences. */
+export function highlightQueue(): HighlightQueue {
+  return highlightViewport.queue
+}
 
 /**
  * Activate one supported code surface when it first intersects the viewport.

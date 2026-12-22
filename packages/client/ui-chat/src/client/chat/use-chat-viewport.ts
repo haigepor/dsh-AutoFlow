@@ -943,9 +943,11 @@ export class ChatViewport {
     const metrics = this.metrics()
     if (metrics === null || this.elements === null) return null
     this.observation = { top: metrics.top, landing: null }
-    this.reclaimBelow()
+    const reserved = this.spacerHeight()
+    if (reserved > 0) this.reclaimBelow()
+    const floor = reserved === this.spacerHeight() ? metrics : scrollMetrics(this.elements.scroller)
     const landing: ViewportLanding = {
-      metrics: follow.toBottom(this.elements.scroller, scrollMetrics(this.elements.scroller), behavior),
+      metrics: follow.toBottom(this.elements.scroller, floor, behavior),
       position: null,
       turn: this.latestTurn,
     }

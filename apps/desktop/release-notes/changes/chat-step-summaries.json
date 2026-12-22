@@ -1,0 +1,8 @@
+{
+  "id": "chat-step-summaries",
+  "category": "improvements",
+  "text": {
+    "en": "In Compact and Standard views, earlier steps now appear as individually expandable short titles with action icons and more space between rows.",
+    "zh-CN": "精简和标准模式下，较早的步骤直接显示为可单独展开的短标题，配上对应的操作图标，并增大了行间距。"
+  }
+}

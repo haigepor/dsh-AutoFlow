@@ -1,0 +1,8 @@
+{
+  "id": "chat-operation-strokes",
+  "category": "improvements",
+  "text": {
+    "en": "Step icons now show movement within the symbol, such as a pen tracing edits or a gauge measuring performance. Reading background output and waiting for results have distinct icons.",
+    "zh-CN": "会话步骤图标改用局部动效，编辑时笔尖划出笔迹，分析性能时仪表指针转动。读取后台输出和等待任务完成使用不同图标。"
+  }
+}

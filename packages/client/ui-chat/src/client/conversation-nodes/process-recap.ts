@@ -7,17 +7,22 @@ import type { ToolCallBlock } from '../contract/snapshot.ts'
 type Recap = Pick<ProcessActivitySummary, 'outcome' | 'amount'>
 type Task = RunningProcessActivity | 'test' | 'dependencies' | 'structure' | 'analysis' | 'jobs'
 
-function taskOf(tool: ToolCallBlock, kind: RunningProcessActivity): Task {
+/**
+ * @param tool - call whose arguments identify the operation.
+ * @param kind - activity reported by the tool name.
+ * @returns the operation for the group heading and completed recap.
+ */
+export function taskOf(tool: ToolCallBlock, kind: RunningProcessActivity): Task {
   if (kind !== 'commands') return kind
   if (tool.name === 'job_output' || tool.name === 'job_kill') return 'jobs'
-  const command = tool.args.textPrefix('command', 2048)?.trim() ?? ''
+  const command = tool.args.textPrefix('command', 512)?.trim() ?? ''
   const description = tool.args.textPrefix('description', 160)?.trim() ?? ''
   if (/^(?:(?:npm|pnpm|yarn|bun|flutter|dart|cargo|go|dotnet)\s+(?:run\s+)?test|(?:pnpm exec |npx )?(?:vitest|jest|pytest)|python -m pytest)\b/i.test(command)) return 'test'
   if (/^(?:flutter analyze|dart analyze|eslint|tsc\b)/i.test(command)
     || /^(?:run |re-run |capture )?(?:flutter )?analyze\b|静态分析/i.test(description)) return 'analysis'
   if (/^(?:flutter pub get|npm (?:i|install)|pnpm install)\b/i.test(command)
     || /^(?:resolve .*dependencies|inspect package_config)|依赖解析/i.test(description)) return 'dependencies'
-  if ((!description && /^(?:ls|tree|Get-ChildItem)\b/i.test(command)) || /^(?:list |outline |count files)|项目结构/i.test(description)) return 'structure'
+  if (/^(?:ls|tree|Get-ChildItem)\b/i.test(command) || /^(?:list |outline |count files)|项目结构/i.test(description)) return 'structure'
   if (/^(?:cat|Get-Content|head|tail)\b/i.test(command) || /^(?:read |读取|查看文件)/i.test(description)) return 'read'
   if (/^(?:rg|grep|Select-String)\b/i.test(command) || /^(?:scan for |搜索|检索)/i.test(description)) return 'search'
   return kind

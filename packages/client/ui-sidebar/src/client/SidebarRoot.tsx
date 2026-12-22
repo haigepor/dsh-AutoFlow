@@ -220,20 +220,24 @@ export function SidebarRoot({
     return () => { window.clearTimeout(timer) }
   }, [collapsed, drawer])
   const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
-  const wide = drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled)
+  const darwinDesktop = isDarwinDesktop()
+  const desktopZeroCollapse = windowsTitlebar && width === 0
+  const desktopRail = !drawer && collapsed && width > 0 && (windowsTitlebar || darwinDesktop)
+  const wide = drawer || (desktopZeroCollapse ? !collapsed : !collapsed || !settled)
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo<SidebarSectionHookContext>(
     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
   )
-  // The Windows titlebar hosts the New Session controls while the sidebar is collapsed.
+  // The Windows titlebar hosts the New Session controls while the sidebar is collapsed to 0px.
   const openNewSession = (): void => {
-    trackEntryClick({ menu_name: 'new_session', position: windowsTitlebar && collapsed ? 'titlebar' : 'sidebar' })
+    trackEntryClick({ menu_name: 'new_session', position: desktopZeroCollapse && collapsed ? 'titlebar' : 'sidebar' })
     startSession()
   }
   // The Windows caption menus occupy the strip to the right of these controls
   // (that is what --dsh-windows-menu-start reserves), so a right-side bubble
   // lands under their text. Below the caption is the only clear side.
-  const captionTooltipSide = windowsTitlebar ? 'bottom' : 'right'
+  const toggleTooltipSide = windowsTitlebar ? 'bottom' : 'right'
+  const newSessionTooltipSide = desktopZeroCollapse ? 'bottom' : 'right'
   // Freeze the content at its expanded width while it fades out (collapsed
   // && wide): the sliding column then clips it instead of reflowing it. The
   // rail layout (.collapsed styles) only applies once the fade settles.
@@ -286,12 +290,11 @@ export function SidebarRoot({
     })
   }
 
-  const darwinDesktop = isDarwinDesktop()
   // Rail resting state is the whale mark; hovering swaps in the panel icon
   // (the expand affordance, figma sidebar-hover flow). Expanded it is a plain
   // panel icon.
   const toggle = (
-    <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} delayMs={500} side={captionTooltipSide} portal={drawer}>
+    <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} delayMs={500} side={toggleTooltipSide} portal={drawer}>
       <button
         data-sidebar-toggle
         data-modal-autofocus={drawer || undefined}
@@ -337,13 +340,16 @@ export function SidebarRoot({
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
       data-sidebar-animating={animating || undefined}
+      data-sidebar-rail={desktopRail || undefined}
       onPointerEnter={trackPointer}
       onPointerMove={trackPointer}
       onPointerLeave={() => { setPointerInside(false) }}
     >
       {/* macOS hiddenInset titlebar: the strip shares the row with the
-          traffic lights and keeps the toggle at the sidebar's top-right. */}
-      {darwinDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
+          traffic lights and keeps the toggle at the sidebar's top-right.
+          In 56px icon-rail mode the strip reserves traffic-light clearance
+          and the rail toggle sits cleanly below it in logoRow. */}
+      {darwinDesktop && <div className={css.topStrip} data-window-drag>{!desktopRail && toggle}</div>}
       <div className={css.logoRow} data-window-drag>
         {/* Expanded, the brand doubles as a New Session shortcut while the
             access snapshot allows `session/create` — except on
@@ -393,11 +399,11 @@ export function SidebarRoot({
               </button>
             )
         })()}
-        {!darwinDesktop && toggle}
+        {(!darwinDesktop || desktopRail) && toggle}
       </div>
 
       <div className={css.navBody}>
-        {(!windowsTitlebar || wide) && (
+        {(!windowsTitlebar || wide || desktopRail) && (
           <GlideHighlight
             className={css.glideHighlight}
             rowSelector="[data-sidebar-nav-row]"
@@ -409,7 +415,7 @@ export function SidebarRoot({
           <div className={css.newSessionRow}>
             {renderSlot('sidebar.session.action', { wide }, {
               children: (
-                <Tooltip label={t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={captionTooltipSide} disabled={wide}>
+                <Tooltip label={t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={newSessionTooltipSide} disabled={wide}>
                   <button
                     type="button"
                     className={css.newSession}
@@ -420,7 +426,7 @@ export function SidebarRoot({
                     onClick={openNewSession}
                   >
                     <span className={css.newSessionLabelMask}><span className={css.newSessionContent}>
-                      <IconNewChatOutlineMedium size={!wide && windowsTitlebar ? 16 : 18} />
+                      <IconNewChatOutlineMedium size={!wide && desktopZeroCollapse ? 16 : 18} />
                       {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
                     </span></span>
                     {wide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">

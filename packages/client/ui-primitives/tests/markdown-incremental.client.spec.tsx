@@ -130,6 +130,36 @@ describe('incremental streaming rendering', () => {
 })
 
 describe('incremental parsing is actually in effect', () => {
+  it('extends a literal final line without parsing earlier text again, then resumes GFM at syntax', () => {
+    const calls: string[] = []
+    const parser = new IncrementalMarkdownParser((text) => {
+      calls.push(text)
+      return parseGfm(text)
+    })
+    let text = '## Title\n\n  流式'
+    parser.update(text)
+    for (const chunk of ['追加', '  ', 'plain text-03 ', '中文。', '  ', 'word']) {
+      text += chunk
+      expect(parser.update(text).tail.at(-1)?.node).toEqual(parseGfm(text).children.at(-1))
+    }
+    expect(calls).toHaveLength(1)
+    text += ' **strong** and https://example.org'
+    expect(parser.update(text).tail.at(-1)?.node).toEqual(parseGfm(text).children.at(-1))
+    expect(calls).toHaveLength(2)
+    expect(parser.update('1').tail[0]?.node).toEqual(parseGfm('1').children[0])
+    expect(parser.update('1. item').tail[0]?.node.type).toBe('list')
+  })
+
+  it('rebases both tail blocks after freezing the preceding paragraph', () => {
+    const parser = new IncrementalMarkdownParser(parseGfm)
+    const prefix = 'Intro\n\n## Results\n\n'
+    parser.update(prefix + 'plain')
+    for (const suffix of ['plain text', 'plain text 123']) {
+      const { tail } = parser.update(prefix + suffix)
+      expect(tail.map(block => block.node)).toEqual(parseGfm(prefix.slice('Intro'.length) + suffix).children)
+    }
+  })
+
   it('hands the grammar only the source tail once blocks freeze', () => {
     const calls: string[] = []
     const recording = (text: string): Root => {

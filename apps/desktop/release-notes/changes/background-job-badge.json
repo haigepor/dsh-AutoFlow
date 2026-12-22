@@ -1,0 +1,8 @@
+{
+  "id": "background-job-badge",
+  "category": "fixes",
+  "text": {
+    "en": "Finished background jobs no longer add to the Windows taskbar badge.",
+    "zh-CN": "后台任务结束时不再增加 Windows 任务栏角标。"
+  }
+}

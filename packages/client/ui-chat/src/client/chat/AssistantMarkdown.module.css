@@ -80,6 +80,7 @@
   position: relative;
   border-left: 0;
   padding-left: calc(22px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-secondary);
 }
 .root .body blockquote::before {
   content: '';
@@ -87,9 +88,9 @@
   left: calc(6.5px + var(--dsh-content-font-delta, 0px) * 0.5);
   top: 4px;
   bottom: 4px;
-  width: 3px;
+  width: 2px;
   border-radius: 999px;
-  background: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-border-l4);
 }
 
 /* Top-level progress and answers follow the body text preference. */
@@ -103,9 +104,20 @@
   overflow-wrap: anywhere;
 }
 
-/* Mid-turn commentary reads one tier below the final answer on size and contrast. */
-.root[data-commentary] .body > div:not(.reasoning),
+/* Mid-turn commentary matches the body size on the secondary label so phase
+   updates stay legible without competing with the final answer. */
+.root[data-commentary] .body > div:not(.reasoning) {
+  color: var(--dsw-alias-label-secondary);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+}
+
 .root[data-answer] .inlineCommentary {
+  color: var(--dsw-alias-label-secondary);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+}
+
+/* Commentary folded inside a grouped step run stays on the compact reasoning preview scale. */
+:global([data-step-process]:not([data-group-expanded-mode])) .root[data-commentary] .body > div:not(.reasoning) {
   color: var(--dsw-alias-label-tertiary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: calc(21px + var(--dsh-content-font-delta-secondary, 0px));
@@ -140,34 +152,51 @@
   text-underline-offset: 3px;
 }
 
-/* Inline identifiers wrap as text. Soft tinted pills highlight key inline code
-   in final answers and interactive file/URL references, while dense table cells
-   and process commentary stay quiet as plain inline code text. */
+/* Keep the opening result distinct from subsequent sections and inline progress. */
+.root[data-answer] .body > div:not(.reasoning) > h2:first-child {
+  font-size: calc(var(--dsh-content-font-size, 14px) + 4px);
+  margin-bottom: 8px;
+  text-wrap: balance;
+}
+
+.root[data-answer] .body > div:not(.reasoning) :where(th, td) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Plain inline code uses a quiet borderless neutral tint so technical prose
+   stays readable, while interactive file/URL references keep a subtle link chip. */
 .root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) :not(pre) > code {
   display: inline;
-  font-size: max(11px, calc(var(--dsh-content-font-size, 14px) - 2px)) !important;
+  font-size: max(11.5px, calc(var(--dsh-content-font-size, 14px) - 1.5px)) !important;
   line-height: calc(18px + var(--dsh-content-font-delta, 0px));
   font-weight: 400;
-  color: inherit;
-  padding: 0;
+  color: var(--dsw-alias-markdown-inline-code-text);
+  padding: 0.5px 4.5px;
   border: 0;
   border-radius: var(--dsw-radius-xs);
-  background-color: transparent;
+  background-color: var(--dsw-alias-markdown-inline-code);
   box-shadow: none;
   box-decoration-break: clone;
   overflow-wrap: anywhere;
 }
 
-.root[data-answer] .body > div:not(.reasoning) :not(pre) > code,
-.root[data-commentary] .body > div:not(.reasoning) :not(pre) > code:has(> a, > button),
-.root[data-commentary] .body > div:not(.reasoning) a > code {
-  color: var(--dsw-alias-markdown-inline-code-text);
-  padding: 0.5px 5px;
-  background-color: var(--dsw-alias-markdown-inline-code);
-  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-border);
+.root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) :not(pre) > code:has(> a, > button),
+.root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) a > code {
+  color: var(--dsw-alias-link);
+  padding: 0.5px 5.5px;
+  background-color: var(--dsw-alias-markdown-inline-code-link);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-link-border);
+  transition: background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-.root[data-answer] .body > div:not(.reasoning) :where(td, th) :not(pre) > code:not(:has(> a, > button)) {
+@media (hover: hover) {
+  .root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) :not(pre) > code:has(> a, > button):hover,
+  .root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) a:hover > code {
+    background-color: var(--dsw-alias-markdown-inline-code-link-hover);
+  }
+}
+
+.root:is([data-commentary], [data-answer]) .body > div:not(.reasoning) :where(td, th) :not(pre) > code:not(:has(> a, > button)) {
   color: inherit;
   padding: 0;
   background-color: transparent;

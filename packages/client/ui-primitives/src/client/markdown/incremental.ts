@@ -180,9 +180,42 @@ export class IncrementalMarkdownParser {
   private generation = 0
   private cached: IncrementalBlocks | null = null
   private openFence: OpenFenceState | null = null
+  private plainTail = false
 
   /** @param parse - Grammar shared with whatever renders the blocks, so boundaries agree. */
   constructor(private readonly parse: (text: string) => Root) {}
+
+  /** A single literal line cannot introduce Markdown until a delimiter or newline arrives. */
+  private extendParagraph(text: string, previous: IncrementalBlocks): IncrementalBlocks | undefined {
+    const extra = text.slice(this.prevText.length)
+    if (/[^\p{L}\p{N} ，。！？、；：-]/u.test(extra)) return undefined
+    const block = previous.tail.at(-1)
+    if (block?.node.type !== 'paragraph') return undefined
+    const paragraph = block.node
+    const child = paragraph.children[0]
+    const position = paragraph.position
+    if (child?.type !== 'text' || !child.position || !position) return undefined
+    const value = text.slice(block.key).trimEnd()
+    const end = position.end
+    const start = child.position.start
+    if (start.offset === undefined || end.offset === undefined) return undefined
+    const next: PositionedBlock = {
+      key: block.key,
+      node: {
+        ...paragraph,
+        position: { start: position.start, end: { ...end, column: end.column + extra.length, offset: end.offset + extra.length } },
+        children: [{
+          ...child,
+          value,
+          position: {
+            start,
+            end: { ...start, column: start.column + value.length, offset: start.offset + value.length },
+          },
+        }],
+      },
+    }
+    return { ...previous, tail: [...previous.tail.slice(0, -1), next] }
+  }
 
   /** Parse one unclosed-fence content slice through the caller's grammar. */
   private fenceValue(state: Pick<OpenFenceState, 'syntheticPrefix'>, text: string): string | undefined {
@@ -320,7 +353,16 @@ export class IncrementalMarkdownParser {
       this.tailStart = 0
       this.frozen = []
       this.openFence = null
+      this.plainTail = false
       this.generation += 1
+    }
+    if (this.plainTail && this.cached) {
+      const updated = this.extendParagraph(text, this.cached)
+      if (updated) {
+        this.cached = updated
+        this.prevText = text
+        return updated
+      }
     }
     const previousText = this.prevText
     if (previousText !== '' && this.openFence !== null) {
@@ -353,7 +395,15 @@ export class IncrementalMarkdownParser {
       node,
       key: blockKey(node, base, index),
     }))
-    this.cached = { frozen: [...this.frozen], tail, generation: this.generation }
+    const last = tail.at(-1)
+    const final = last?.node
+    // After a freeze, one parse from the new base must rebase the tail's source positions.
+    this.plainTail = firstUnstable === 0 && final?.type === 'paragraph' && final.children.length === 1
+      && final.children[0]?.type === 'text' && final.position?.end.offset === text.length - base
+      && final.position.start.offset !== undefined && final.children[0].position?.start.offset === final.position.start.offset
+      && /^[\p{L}\p{N}][\p{L}\p{N} ，。！？、；：-]*$/u.test(text.slice(base + final.position.start.offset))
+    this.cached = { frozen: firstUnstable === 0 && this.cached?.generation === this.generation
+      ? this.cached.frozen : [...this.frozen], tail, generation: this.generation }
     this.openFence = this.openFenceState(text, base, tail, this.cached.frozen)
     return this.cached
   }

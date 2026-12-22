@@ -1,14 +1,12 @@
 /** Ordered Chat rows, local echoes, and running status share the flow slot's parent. */
-import { memo, useState, type ReactElement } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { DisclosureRow, IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { ChatGroupSeat } from './ChatGroupSeat.tsx'
 import { PendingSteeringBubble, PendingSubmissionBubble } from './MessageItem.tsx'
 import { chatRenderKey } from './render-entry.ts'
-import { openTurnWindow } from './process-window.ts'
 import { RunningStatus } from './RunningStatus.tsx'
 import { inputNotificationGroups } from './notification-groups.ts'
 
@@ -25,17 +23,59 @@ function isTranscriptEcho(item: PendingInput): boolean {
   return isLocalSubmission(item) && item.placement === 'transcript'
 }
 
+// The browser keeps find, selection and anchors intact while skipping offscreen
+// layout. A measured height avoids guessing the size of tables and wrapped text.
+function observeHistory(): IntersectionObserver | undefined {
+  if (typeof IntersectionObserver === 'undefined') return undefined
+  return new IntersectionObserver((changes) => {
+    for (const { target, isIntersecting, boundingClientRect } of changes) {
+      if (!(target instanceof HTMLElement) || !target.hasAttribute('data-chat-history-row')) continue
+      const height = boundingClientRect.height
+      if (!isIntersecting && height > 0 && !target.hasAttribute('data-chat-motion')) {
+        target.style.setProperty('--dsh-history-height', `${String(height)}px`)
+        target.setAttribute('data-chat-offscreen', '')
+      } else {
+        target.removeAttribute('data-chat-offscreen')
+        target.style.removeProperty('--dsh-history-height')
+      }
+    }
+  })
+}
+
+// Native find needs the full searchable tree before it can dispatch beforematch.
+function useDeferredHistory(large: boolean): boolean {
+  const [searchable, setSearchable] = useState(false)
+  useEffect(() => {
+    if (!large || searchable) return
+    const onFind = (event: KeyboardEvent) => {
+      if (event.key === 'F3' || ((event.ctrlKey || event.metaKey) && ['f', 'g'].includes(event.key.toLowerCase()))) {
+        setSearchable(true)
+      }
+    }
+    window.addEventListener('keydown', onFind, true)
+    return () => { window.removeEventListener('keydown', onFind, true) }
+  }, [large, searchable])
+  return large && !searchable
+}
+
 /** Render native keyed rows while compacting adjacent generic execution notices. */
 export const ChatFlow = memo(function ChatFlow({
   entries, pendingInputs, lastInputTurn, deferCollapse,
   sessionId, useSession, useSessions, useChat, useChatNode, useChatNodeBottom,
   useChatNodeProcess, useChatGroup, useChatProcessStatus, usePresentation,
-  useConnectionState,
+  useConnectionState, useProjection,
   useStore, actions, renderSlot, renderSlotChain, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
   cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage, readOnly, expandProcess,
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
+  const longHistory = useChat(snapshot => snapshot.order.length > 48)
+  const deferHistory = useDeferredHistory(longHistory)
+  const history = useMemo(observeHistory, [])
+  useEffect(() => () => { history?.disconnect() }, [history])
   const running = useSession(snapshot => snapshot.running)
+  const timing = useProjection('requestTiming')
+  const budget = useProjection('contextBudget')
+  const streaming = useChat(snapshot => snapshot.legacy.partial !== null || snapshot.legacy.runningCalls.length > 0)
   const parentSessionId = useSession(snapshot => snapshot.subagent?.address.parentSessionId)
   const agentPreset = useSessions((snapshot) => {
     const preset = snapshot.byId[sessionId]?.projectionValues?.agentPreset
@@ -53,24 +93,6 @@ export const ChatFlow = memo(function ChatFlow({
     const location = node?.location
     return (location?.kind === 'turn' || location?.kind === 'step') && location.turn.status === 'open'
   })
-  const latestTurnNumber = useChatNode(latestTurnAnchor ?? '', (node) => {
-    const location = node?.location
-    return location?.kind === 'turn' || location?.kind === 'step' ? location.turn.turn : undefined
-  })
-  // Only Compact limits the number of run headers. Explicit expansion keeps every anchor.
-  const limitRuns = usePresentation(policy => policy.mode === 'compact') && !expandProcess
-  const [restoredTurns, setRestoredTurns] = useState<ReadonlySet<number>>(() => new Set())
-  const window = openTurnWindow({
-    entries,
-    openTurn: limitRuns && latestTurnOpen ? latestTurnNumber : undefined,
-    turnAt: (index) => {
-      const entry = entries[index]
-      if (entry?.kind !== 'node') return undefined
-      const location = nodeStore.get(entry.key)?.location
-      return location?.kind === 'turn' || location?.kind === 'step' ? location.turn.turn : undefined
-    },
-  })
-  const restored = latestTurnNumber !== undefined && restoredTurns.has(latestTurnNumber)
   const holding = !running && latestTurnOpen
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
@@ -78,42 +100,21 @@ export const ChatFlow = memo(function ChatFlow({
     cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage, readOnly, expandProcess,
   }
   const notifications = inputNotificationGroups(entries, key => nodeStore.get(key))
-  const rows = entries.flatMap((entry, index) => {
-    const hidden = window.hidden.has(index) && !restored
-    if (hidden && window.foldAt !== index) return []
-    const row = ((): ReactElement => {
-      switch (entry.kind) {
-        case 'node': {
-          const details = notifications.get(entry.key)
-          return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key}
-            {...details === undefined ? {} : { inputNotifications: details }}
-            {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
-        }
-        case 'group':
-          return <ChatGroupSeat {...seatProps} renderFactorySlot={renderFactorySlot} key={chatRenderKey(entry)} groupKey={entry.key}
-            useChatGroup={useChatGroup} useChatProcessStatus={useChatProcessStatus} useGroupHeaderAction={useGroupHeaderAction} />
-        default:
-          return assertNever(entry)
+  const rows = entries.map((entry): ReactElement => {
+    switch (entry.kind) {
+      case 'node': {
+        const details = notifications.get(entry.key)
+        return <ChatNodeSeat {...seatProps} history={history} key={chatRenderKey(entry)} nodeKey={entry.key}
+          {...details === undefined ? {} : { inputNotifications: details }}
+          {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
       }
-    })()
-    if (window.foldAt !== index || latestTurnNumber === undefined) return [row]
-    const fold = <DisclosureRow
-      key={`earlier-runs-${latestTurnNumber}`}
-      icon={<IconClockOutlineRegular size={14} />}
-      title={t('chat.earlierRuns', { count: window.count })}
-      open={restored}
-      expandable
-      expandOnRowClick
-      onToggle={() => {
-        setRestoredTurns((current) => {
-          const next = new Set(current)
-          if (next.has(latestTurnNumber)) next.delete(latestTurnNumber)
-          else next.add(latestTurnNumber)
-          return next
-        })
-      }}
-    />
-    return hidden ? [fold] : [fold, row]
+      case 'group':
+        return <ChatGroupSeat {...seatProps} deferHistory={deferHistory} renderFactorySlot={renderFactorySlot}
+          key={chatRenderKey(entry)} groupKey={entry.key}
+          useChatGroup={useChatGroup} useChatProcessStatus={useChatProcessStatus} useGroupHeaderAction={useGroupHeaderAction} />
+      default:
+        return assertNever(entry)
+    }
   })
   // Transcript echoes open the running Turn and precede the status; steering
   // and Inbox echoes follow it, so the status stays on the running Turn's tail.
@@ -148,7 +149,8 @@ export const ChatFlow = memo(function ChatFlow({
   return [
     ...rows, ...leadingRows, ...openingRows,
     ...running || holding ? [<RunningStatus key="running" startTime={runningStartTime} paused={disconnected}
-      holding={holding} t={t} entries={entries} turn={latestTurnNumber} useChat={useChat} />] : [],
+      timing={timing} compactingSince={budget?.compactingSince} streaming={streaming}
+      holding={holding} t={t} />] : [],
     ...pendingRows,
   ]
 })

@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {
-  AssistantBlock, AssistantMessageNode, ConversationLocation, ConversationMatch,
+  AssistantBlock, AssistantMessageNode, ConversationLocation,
   ConversationNodeContext, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -36,7 +36,7 @@ interface AssistantState {
   readonly firstVisibleSeq: number | undefined
   readonly firstVisibleTime: number | undefined
   readonly firstTokenTime: number | undefined
-  readonly final: ConversationMatch | undefined
+  readonly final: { event: SessionEvent<'assistant/message'>; blocks: readonly AssistantBlock[] } | undefined
   readonly usage: unknown
 }
 
@@ -176,7 +176,6 @@ function updateChunk(
 
 function settleMessage(
   state: AssistantState,
-  match: ConversationMatch,
   event: SessionEvent<'assistant/message'>,
 ): AssistantState {
   const blocks = toAssistantBlocks(event.data.message.content)
@@ -186,7 +185,7 @@ function settleMessage(
     blocks,
     visibleByIndex,
     visibleBlocks: visibleByIndex.reduce((count, visible) => count + Number(visible), 0),
-    final: match,
+    final: { event, blocks },
     usage: event.data.usage,
   }
 }
@@ -207,7 +206,7 @@ function finalNode(
   context: ConversationNodeContext<AssistantState>,
 ): AssistantMessageNode | undefined {
   const final = state.final
-  if (final?.event.type === 'assistant/message') {
+  if (final !== undefined) {
     const event = final.event
     return {
       kind: 'assistant',
@@ -216,7 +215,7 @@ function finalNode(
       time: event.time,
       turn: state.turn,
       step: state.step,
-      blocks: toAssistantBlocks(event.data.message.content),
+      blocks: final.blocks,
       usage: event.data.usage,
       timing: {
         stepStartTime: context.start?.event.time ?? null,
@@ -252,7 +251,7 @@ function fallbackState(context: ConversationNodeContext<AssistantState>): Assist
     }
     if (match.event.type === 'assistant/message') {
       state ??= initialState(match.event.data.turn, match.event.data.step)
-      state = settleMessage(state, match, match.event)
+      state = settleMessage(state, match.event)
       continue
     }
     if (match.event.type === 'llm/retry' && state !== undefined) {
@@ -308,6 +307,7 @@ function publishedAssistantData(
 export const assistantDefinition: ConversationNodeDefinition<AssistantState> = {
   kind: 'assistant-step',
   target: 'chat',
+  reuseStateOnStepRefresh: true,
   match: (event) => {
     if (event.type === 'step/start') return { id: `${event.data.turn}:${event.data.step}`, role: 'start' }
     if (event.type === 'assistant/live-chunk'
@@ -327,7 +327,7 @@ export const assistantDefinition: ConversationNodeDefinition<AssistantState> = {
     if (match.event.type === 'assistant/live-chunk') {
       return updateChunk(context.state, match.event.data.chunk, match.event.seq, match.event.time)
     }
-    if (match.event.type === 'assistant/message') return settleMessage(context.state, match, match.event)
+    if (match.event.type === 'assistant/message') return settleMessage(context.state, match.event)
     if (match.event.type === 'llm/retry') {
       return resetForRetry(context.state)
     }

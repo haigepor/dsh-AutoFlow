@@ -16,7 +16,7 @@ function markup(state: ImageViewTask['state'], closed = false, failedRead = fals
   const sessionId = brandString<ImageProcessStatusProps['sessionId']>('image-status-session')
   const value = { version: 1, sessionId, pollIntervalMs: 1000, tasks: [{ taskId: 'task-one', callId: 'generate', state, createdAt: 1000, updatedAt: 2000, deadlineAt: 301000, assets: [] }] }
   const props: ImageProcessStatusProps = {
-    sessionId, closed, fallback: React.createElement('span', null, 'default process'), t: makeTranslate(zh), renderLeadingIcon: icon => icon,
+    sessionId, closed, fallback: React.createElement('span', null, 'default process'), t: makeTranslate(zh), renderLeadingIcon: (icon, status) => status ? React.createElement('span', { 'data-process-icon': status }) : icon,
     tool: queryError ? { kind: 'tool-result', seq: 10, callId: 'result-call', name: 'codex_image_result', time: 1000, callTime: 1000, subCalls: [],
       call: { name: 'codex_image_result', argsRaw: '{"taskId":"task-one"}' }, args: PartialArguments.fromText('{"taskId":"task-one"}'), content: [], isError: true }
       : { phase: 'start', callId: query ? 'result-call' : 'generate', name: query ? 'codex_image_result' : 'codex_image_generate', time: 1000, turn: 1, step: 1, subCalls: [],
@@ -58,7 +58,12 @@ test('different tasks have varied phrase orders and a clock before task creation
 
 test('only active image tasks get a rotating phrase; terminal states and disconnected reads retain fixed labels', ctx => {
   ctx.mock.method(Date, 'now', () => 5000)
-  assert.match(markup('sent'), /data-image-icon|ci-status-copy/)
+  assert.match(markup('sent'), /data-process-icon="generate"/)
+  assert.match(markup('queued'), /data-process-icon="queued"/)
+  assert.doesNotMatch(markup('queued'), /ci-status-copy/)
+  assert.match(markup('sent', true), /图片任务已转入后台/)
+  assert.match(markup('cancelled'), /data-process-icon="cancelled"/)
+  assert.doesNotMatch(markup('sent', true), /data-process-icon="generate"/)
   assert.match(markup('sent'), /正在生成图片/)
   assert.match(markup('sent', false, false, true), /ci-status-copy/, 'result queries keep the generating task and its phrase')
   assert.doesNotMatch(markup('succeeded'), /ci-status-copy/)
@@ -77,7 +82,7 @@ test('only active image tasks get a rotating phrase; terminal states and disconn
 
 test('the combined process status matches its owner-local keyless presentation snapshot', async ctx => {
   ctx.mock.method(Date, 'now', () => 5000)
-  const value = [markup('sent'), markup('succeeded'), markup('failed'), markup('outcome-unknown')].join('\n') + '\n'
+  const value = [markup('queued'), markup('sent'), markup('sent', true), markup('succeeded'), markup('failed'), markup('cancelled'), markup('outcome-unknown')].join('\n') + '\n'
   const file = new URL('./fixtures/image-process-status.expected.html', import.meta.url)
   if (process.env.DSH_UPDATE_IMAGE_SNAPSHOT === '1') await writeFile(file, value, 'utf8')
   assert.equal(await readFile(file, 'utf8'), value)

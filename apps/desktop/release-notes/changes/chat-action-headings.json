@@ -1,0 +1,8 @@
+{
+  "id": "chat-action-headings",
+  "category": "improvements",
+  "text": {
+    "en": "Chat separates investigation, edits and checks into expandable steps. The active icon shows what is running, and longer titles wrap.",
+    "zh-CN": "聊天中可分别展开分析、修改和验证步骤。图标随当前操作变化，较长的步骤标题可自动换行。"
+  }
+}

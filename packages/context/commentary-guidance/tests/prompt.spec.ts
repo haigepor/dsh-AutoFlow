@@ -9,7 +9,7 @@ import { createAssistantMessage, createToolResultMessage, createUserMessage, typ
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply, Config, inject } from '../src/index.ts'
+import { apply, composeGuidance, Config, inject } from '../src/index.ts'
 
 let ctx: Context | undefined
 
@@ -26,6 +26,7 @@ async function mount(
   config: {
     enabled?: boolean
     periodicCheckpoints?: boolean
+    titleLanguage?: ReturnType<Config['titleLanguage']['get']>
     detail?: 'standard' | 'detailed' | 'concise'
     quietSteps?: number
     longWaitSeconds?: number
@@ -59,16 +60,26 @@ describe('commentary guidance', () => {
     expect(guidance).toContain('# Responsiveness')
     expect(guidance).toContain('- **Do not narrate every command**')
     expect(guidance).toContain('# Sharing progress updates')
-    expect(guidance).toContain('# Final answer')
-    expect(guidance).toContain('Let a batch of related operations finish before reporting')
+    const final = (await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'final-answer-guidance')?.text
+    expect(guidance).not.toContain('# Final answer')
+    expect(final).toContain('# Final answer')
+    expect(composeGuidance('standard')).toBe(`${guidance}\n\n${final}`)
+    expect(guidance).toContain('Let a batch of related operations finish silently inside the same sub-task')
+    const titles = (await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'step-title-language')?.text
+    expect(titles).toContain('collapsed secondary headings without emitting chat prose')
+    expect(titles).toContain('Write short verb-noun titles in English')
+    expect(titles).toContain('`todo_write` items, tool `description` fields')
+    expect(titles).toContain('only to step titles')
+    expect(final).toContain('never combine **bold** with inline code')
+    expect(guidance).toContain('Compare the results together once they change the decision')
     expect(guidance).toContain('Never delay the final answer')
     expect(guidance).toContain('# Work plan')
     expect(guidance).toContain('use todo_write when available')
-    expect(guidance).toContain('Use **bold** sparingly')
-    expect(guidance).toContain('is unverified, never a failed test')
-    expect(guidance).toContain('- **Separate verified from unverified**')
-    expect(guidance).toContain('- **Match claims to evidence**')
-    expect(guidance).not.toContain('- **Offer next steps**')
+    expect(final).toContain('Use **bold** sparingly')
+    expect(final).toContain('is unverified, never a failed test')
+    expect(final).toContain('- **Separate verified from unverified**')
+    expect(final).toContain('- **Match claims to evidence**')
+    expect(final).not.toContain('- **Offer next steps**')
   })
 
   it.each([
@@ -80,7 +91,7 @@ describe('commentary guidance', () => {
 
     const guidance = await guidanceText(ctx)
     expect(guidance).toContain(marker)
-    expect(guidance).toContain('Time alone never warrants a message')
+    expect(guidance).toContain('Between explicit checkpoints, skip time-based updates')
     expect(guidance).toContain('Only a real user request starts an opening note')
     expect(guidance).toContain('Interrupt immediately for a blocker')
     expect(guidance).toContain('At a major phase boundary or progress checkpoint')
@@ -106,12 +117,20 @@ describe('commentary guidance', () => {
     dispose()
   })
 
-  it('registers nothing while the switch is off', async () => {
-    ctx = await mount({ enabled: false })
+  it.each([
+    ['zh', 'Simplified Chinese'], ['ja', 'Japanese'], ['fr', 'French'], ['es', 'Spanish'],
+    ['de', 'German'], ['ru', 'Russian'], ['pt', 'Portuguese'],
+  ] as const)('keeps %s step titles when opening notes are disabled', async (titleLanguage, language) => {
+    ctx = await mount({ enabled: false, titleLanguage })
+    const titles = (await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'step-title-language')?.text
+    expect(titles).toContain(`titles in ${language}`)
     expect(await guidanceText(ctx)).toBe('')
+    const final = (await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'final-answer-guidance')
+    expect(final?.text).toContain('one compact Markdown table')
+    expect(final?.text).toContain('no collapsible panels')
   })
 
-  it('suppresses periodic progress checkpoints by default even after a long wait', async () => {
+  it('escalates an ignored optional check and retries once during slow work', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_000)
     try {
@@ -124,7 +143,7 @@ describe('commentary guidance', () => {
       const runPreStep = async (turn: number, step: number): Promise<PreStepDecision> => ctx!.waterfall(
         'agent/pre-step',
         { agent, turn, step, signal: new AbortController().signal } as never,
-        async () => ({ kind: 'enter', messages: [] }),
+        async (): Promise<PreStepDecision> => ({ kind: 'enter', messages: [] }),
       )
 
       session.append('step/start', { turn: 1, step: 1 })
@@ -134,7 +153,24 @@ describe('commentary guidance', () => {
         step: 1,
         message: createToolResultMessage({ callId: 'c1' as ToolCallId, content: [{ type: 'text', text: 'slow' }], isError: false }),
       }, { surfaceOp: 'append' })
-      expect(await runPreStep(1, 2)).toEqual({ kind: 'enter', messages: [] })
+      const soft = await runPreStep(1, 2)
+      expect(soft.kind === 'enter' && soft.messages[0]?.source).toMatchObject({
+        kind: 'commentary-guidance', sections: [{ name: 'progress-soft-check' }],
+      })
+      session.append('step/start', { turn: 1, step: 2 })
+      if (soft.kind === 'enter') session.append('user/message', soft.messages[0]!, { surfaceOp: 'append' })
+      vi.advanceTimersByTime(120_000)
+      session.append('tool/result', {
+        turn: 1, step: 2,
+        message: createToolResultMessage({ callId: 'c2' as ToolCallId, content: [{ type: 'text', text: 'slow' }], isError: false }),
+      }, { surfaceOp: 'append' })
+      const hard = await runPreStep(1, 3)
+      expect(hard.kind === 'enter' && hard.messages[0]?.source).toMatchObject({ sections: [{ name: 'progress-checkpoint' }] })
+      session.append('step/start', { turn: 1, step: 3 })
+      if (hard.kind === 'enter') session.append('user/message', hard.messages[0]!, { surfaceOp: 'append' })
+      expect(await runPreStep(1, 4)).toEqual({ kind: 'enter', messages: [] })
+      const retry = await runPreStep(1, 5)
+      expect(retry.kind === 'enter' && retry.messages[0]?.source).toMatchObject({ sections: [{ name: 'progress-retry' }] })
     } finally {
       vi.useRealTimers()
     }
@@ -171,6 +207,13 @@ describe('commentary guidance', () => {
         messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
       }
       expect(await runPreStep(1, 1, withUser)).toEqual(withUser)
+      const resume = { ...withUser, messages: [createUserMessage({
+        content: [], source: { kind: 'retry', rpcId: 'continue' as never },
+      })] }
+      expect(await runPreStep(1, 1, resume)).toMatchObject({
+        messages: [...resume.messages, { source: { sections: [{ name: 'progress-resume' }] } }],
+      })
+      expect(await runPreStep(1, 2, resume)).toEqual(resume)
       expect(await runPreStep(1, 1)).toEqual({ kind: 'enter', messages: [] })
 
       // Step 1 narrates -> Step 2 gets first quiet reminder.

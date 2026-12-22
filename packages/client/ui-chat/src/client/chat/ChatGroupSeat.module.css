@@ -19,8 +19,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* The leading box and its glyph ride the body font-size delta so the icon
-   keeps its optical share of the row at every Settings size. */
 .leading {
   flex: none;
   display: inline-flex;
@@ -28,12 +26,31 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  color: var(--dsw-alias-label-tertiary);
+}
+
+.leading[data-step-process-icon] { position: relative; }
+
+.oldSymbol {
+  position: absolute;
+  display: inline-flex;
+  color: var(--dsw-alias-link);
+  pointer-events: none;
+  animation: leaveSymbol 210ms cubic-bezier(.28, .06, .16, 1) forwards;
+}
+
+@keyframes leaveSymbol {
+  to { opacity: 0; }
+}
+
+.symbol {
+  display: inline-flex;
+  flex: none;
 }
 
 .chevron {
   flex: none;
   display: inline-flex;
+  color: var(--dsw-alias-label-caption);
   transition: transform 100ms ease;
 }
 
@@ -62,10 +79,119 @@
 }
 
 .label {
+  position: relative;
+  min-width: 0;
+  overflow: clip;
+}
+
+.outgoing {
+  position: absolute;
+  top: 0;
+  display: flex;
+  max-width: 100%;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.outgoing::before {
+  content: attr(data-title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outgoing::after {
+  content: attr(data-suffix);
+  color: var(--dsw-alias-link);
+}
+
+.title[aria-expanded="false"] {
+  white-space: nowrap;
+}
+
+.title[aria-expanded="false"] .leading + span,
+.title[aria-expanded="false"] .line > span,
+.title[aria-expanded="false"] .errorStatus {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.title[aria-expanded="false"] .action,
+.title[aria-expanded="false"] .errorStatus {
+  flex: none;
+  max-width: 75%;
+}
+
+.title[aria-expanded="true"] .label {
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.title[aria-expanded="true"] .label .line {
+  display: block;
+}
+
+.title:has(.preview) {
+  width: 100%;
+}
+
+.label:has(+ .preview) {
+  max-width: calc(100% - 10em);
+}
+
+.preview {
+  /* Keep the disclosure control beside the step, ahead of the streaming text. */
+  order: 1;
+  display: flex;
+  flex: 1 1 6em;
+  min-width: 0;
+  overflow: hidden;
+  justify-content: flex-end;
   white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.preview > span {
+  flex: none;
+  margin-inline-end: auto;
+}
+
+@container (max-width: 480px) {
+  .title[aria-expanded="true"]:has(.preview) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .title[aria-expanded="true"] .label:has(+ .preview) {
+    max-width: calc(100% - 48px);
+  }
+
+  .title[aria-expanded="true"] .preview {
+    flex-basis: 100%;
+  }
+}
+
+.action {
+  display: inline-block;
+  color: var(--dsw-alias-link);
+}
+
+.label > :not([data-shimmer]) .action {
+  color: inherit;
+}
+
+.title[data-process-activity] {
+  align-items: flex-start;
+}
+
+/* Leading icons may be nested inside a process-status slot. */
+.leading[data-step-process-icon],
+.title[data-process-activity] > .chevron {
+  display: inline-flex;
+  align-items: center;
+  height: 1lh;
 }
 
 .fadeTop {
@@ -201,11 +327,20 @@
   }
 }
 
-@media (hover: hover) {
-
-.title:hover {
+.title:focus-visible {
   color: var(--dsw-alias-label-primary);
 }
+.title:focus-visible .chevron {
+  color: inherit;
+}
+
+@media (hover: hover) {
+  .title:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+  .title:hover .chevron {
+    color: inherit;
+  }
 }
 
 .images {
@@ -219,4 +354,5 @@
   margin-inline-start: 0;
 }
 
-.root[data-quiet-process] .title { font-weight: 500; }
+.root[data-quiet-process] .title:not([data-semantic-title]) { font-weight: 500; }
+.title[data-semantic-title] { font-weight: 400; }

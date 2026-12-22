@@ -18,6 +18,7 @@ import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 // Type-only: makes the optional sibling services available to `ctx.get()`.
 import type {} from '@deepseek-ai/dsh-compaction-image-offload'
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import { budgetProjection } from './budget.ts'
 import { answeredRouteProjectionDefinition } from './answered-route.ts'
 import type { AnsweredRoute } from './answered-route.ts'
 import {
@@ -203,6 +204,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   /** Fail plugin activation when the answered-route projection cannot register. */
   protected async [Service.init](): Promise<void> {
     await this.answeredRoute
+    await this.ctx.sessionProjections.register(budgetProjection(this.config))
   }
 
   /**
@@ -481,8 +483,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     // Once pressure qualifies, land the model-free pass before choosing a
     // summary range, then remeasure through the singleton replay fold.
     if (prune !== undefined) {
-      prune.pruneSession(agent.session)
-      measurement = meter.measure(agent.session, header)
+      const savings = measurement.totalTokens - spec.thresholdTokens + 1
+      const result = prune.pruneSession(agent.session, savings)
+      if (result.pruned.length > 0) measurement = meter.measure(agent.session, header)
     }
     if (measurement.totalTokens < spec.thresholdTokens) return null
 

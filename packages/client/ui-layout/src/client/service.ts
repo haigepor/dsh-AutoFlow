@@ -60,8 +60,8 @@ export interface ILayout {
   closeRightbar(): void
 }
 
-/** Full-workbench main panels that collapse the left sidebar on entry even when loaded from older plugin bundles. */
-const DEFAULT_COLLAPSE_ON_ENTRY: ReadonlySet<string> = new Set(['afp-workbench', 'visual-curator-page'])
+/** Full-workbench main panels that collapse the left sidebar into a 56px icon rail on entry. */
+export const WORKBENCH_RAIL_PANELS: ReadonlySet<string> = new Set(['afp-workbench', 'visual-curator-page'])
 
 /** Cross-plugin panel-action face (ctx.layout). */
 export class LayoutController implements ILayout {
@@ -86,7 +86,7 @@ export class LayoutController implements ILayout {
     }
     this.navigation.abort()
     if (options?.fullWindow) this.panels.selectPanel(panelId, true)
-    else if (panelId !== null && (this.collapseOnEntry.has(panelId) || DEFAULT_COLLAPSE_ON_ENTRY.has(panelId))) {
+    else if (panelId !== null && (this.collapseOnEntry.has(panelId) || WORKBENCH_RAIL_PANELS.has(panelId))) {
       this.panels.selectPanel(panelId, false, true)
     } else this.panels.selectPanel(panelId)
   }

@@ -18,6 +18,10 @@ export interface ChatConversationViewNode extends ConversationViewNode {
    * opening Turn, or at the first loaded Turn when none is loaded.
    */
   readonly groupTree?: ChatGroupTree | undefined
+  /** Render the process-detail part in the run and the process-result part outside both disclosures. */
+  readonly processResult?: true
+  /** Task whose later result queries belong to this step group. */
+  readonly processTaskId?: string
   /** Use the owning Turn's step disclosure as its process control. */
   readonly compactTurnProcess?: true
   /**

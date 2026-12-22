@@ -1,0 +1,8 @@
+{
+  "id": "chat-final-answer",
+  "category": "improvements",
+  "text": {
+    "en": "AI replies now lead with the result and highlight unresolved issues. Reports use compact tables for key comparisons without expandable sections.",
+    "zh-CN": "AI 最终答复优先说明结果和未解决的问题，关键数据用简短表格对比，正文直接展示，无需展开。"
+  }
+}

@@ -128,7 +128,7 @@ describe('installer preparation preserves application dependencies', () => {
     expect(config.artifactName).toBe('deepseek-harness-${version}-${os}-${arch}-unsigned.${ext}')
   })
 
-  it('packages every preload entry point and both shared update renderer files the shell loads', async () => {
+  it('packages every preload entry point and the shell assets for updates and task notifications', async () => {
     const { readdirSync, readFileSync } = await import('node:fs')
     const sourceDirectory = new URL('../src/', import.meta.url)
     const referenced = new Set<string>()
@@ -151,5 +151,7 @@ describe('installer preparation preserves application dependencies', () => {
     for (const name of referenced) expect(packaged.has(`lib/${name}`)).toBe(true)
     expect(packaged.has('lib/shell/download-controls.js')).toBe(true)
     expect(packaged.has('lib/shell/download-controls.css')).toBe(true)
+    expect(packaged.has('lib/task-card/card.js')).toBe(true)
+    expect(packaged.has('lib/task-card/card.css')).toBe(true)
   })
 })

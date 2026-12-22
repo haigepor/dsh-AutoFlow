@@ -213,6 +213,12 @@ export type ConversationMatchHandler = (event: SessionEventLike) => Conversation
 /** One independently registered business Event-to-Node state machine. */
 export interface ConversationNodeDefinition<State = unknown> {
   readonly kind: string
+  /**
+   * Opt in when start and update use only events and Step coordinates, never
+   * Location metadata or stored Match references. On a live boundary the engine
+   * still refreshes Matches, dependents, Location data and view Nodes.
+   */
+  readonly reuseStateOnStepRefresh?: true
   /** Sole view target owned by this Definition; omitted for state-only Contexts. */
   readonly target?: string
   /**

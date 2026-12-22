@@ -2,17 +2,15 @@ import { randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { acknowledge, put, restore, type Entry } from '../src/client/task-inbox.ts'
 import {
-  classifyTaskSoundScenario,
-  pickBatchSoundScenario,
   resolveTaskSound,
   resolveTestTaskSound,
   synthesizeTaskSoundPcm,
 } from '../src/client/task-sound.ts'
 
-it('defaults to desktop banners enabled with taskbar badge off and background sound, and restores saved choices', () => {
+it('defaults to desktop banners enabled with numeric badges and background sound, and restores saved choices', () => {
   const state = restore(null)
   expect(state.prefs).toMatchObject({
-    badge: 'off',
+    badge: 'number',
     banners: true,
     sound: true,
     soundTiming: 'background',
@@ -36,17 +34,8 @@ it('defaults to desktop banners enabled with taskbar badge off and background so
   })
 })
 
-it('resolves per-scenario notification sounds, timing, priority, and synthesizes valid PCM buffers', () => {
+it('resolves per-scenario notification sounds, timing, and synthesizes valid PCM buffers', () => {
   const { prefs } = restore(null)
-  expect(classifyTaskSoundScenario({ source: 'interaction', outcome: 'pending' })).toBe('attention')
-  expect(classifyTaskSoundScenario({ source: 'session', outcome: 'completed' })).toBe('completed')
-  expect(classifyTaskSoundScenario({ source: 'session', outcome: 'error' })).toBe('error')
-  expect(classifyTaskSoundScenario({ source: 'afp', outcome: 'partial' })).toBe('update')
-  expect(pickBatchSoundScenario([
-    { source: 'session', outcome: 'completed' },
-    { source: 'session', outcome: 'error' },
-    { source: 'interaction', outcome: 'pending' },
-  ])).toBe('attention')
   expect(resolveTaskSound(prefs, 'completed', true)).toBeNull()
   expect(resolveTaskSound(prefs, 'completed', false)).toBe('pop')
   expect(resolveTaskSound({ ...prefs, soundTiming: 'always' }, 'completed', true)).toBe('pop')

@@ -446,10 +446,18 @@ export interface ChatInputPresentationOwnerProps extends Pick<ChatNodeOwnerProps
 export interface ChatProcessStatusOwnerProps {
   readonly turn: number
   readonly tool: ToolCallBlock
+  /** Source call retained while the group polls for its result. */
+  readonly generation?: ToolCallBlock
+  /** Render a feature label using the group's single-line layout and motion. */
+  renderLabel?(title: string, status: string, active: boolean): ReactNode
   readonly closed: boolean
   readonly fallback: ReactNode
-  /** @param icon - feature-owned activity icon. @returns the shared icon and disclosure chevron seat. */
-  renderLeadingIcon(icon: ReactNode): ReactNode
+  /**
+   * @param icon - feature-owned static icon.
+   * @param status - optional task state known to the feature, not the enclosing tool.
+   * @returns the shared leading icon seat.
+   */
+  renderLeadingIcon(icon: ReactNode, status?: 'generate' | 'retouch' | 'queued' | 'failed' | 'cancelled' | 'readImage'): ReactNode
 }
 
 /** Full Chat view props. */

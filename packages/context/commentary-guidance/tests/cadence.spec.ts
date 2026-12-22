@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { cadenceProjection, progressDue, quietWindowOpen, retryDue, type CadenceState } from '../src/cadence.ts'
+import { cadenceProjection, progressDue, quietWindowOpen, retryDue, silenceDue, softCheckDue, type CadenceState } from '../src/cadence.ts'
 
 type CadenceEvent = Parameters<typeof cadenceProjection.apply>[1]
 
@@ -149,15 +149,58 @@ describe('commentary cadence', () => {
   })
 
   it('only confirms a new visible note, keeping routine and duplicate notes out of the clock', () => {
-    const quietLimits = { quietSteps: 8, minResults: 20, minSeconds: 300, longWaitSeconds: 480 }
-    const step = { type: 'step/start', data: { turn: 1, step: 10 }, time: 280_000 } as CadenceEvent
-    const state = fold([assistant(1, 1, 'Opening'), ...results(19, 250_000), step, assistant(1, 10, 'Routine', 280_000, true)])
+    const quietLimits = { quietSteps: 8, minResults: 15, minSeconds: 180, longWaitSeconds: 300 }
+    const step = { type: 'step/start', data: { turn: 1, step: 10 }, time: 170_000 } as CadenceEvent
+    const state = fold([assistant(1, 1, 'Opening'), ...results(14, 150_000), step, assistant(1, 10, 'Routine', 170_000, true)])
     expect(state.narratedStep).toBe(1)
     expect(progressDue(state, 1, quietLimits)).toBe(false)
-    const batch = fold(results(1, 300_000), state)
+    const batch = fold(results(1, 180_000), state)
     expect(progressDue(batch, 1, quietLimits)).toBe(true)
-    expect(fold([assistant(1, 11, 'Opening', 301_000, true)], batch)).toEqual({ ...batch, lastProseStep: 11 })
-    expect(fold([assistant(1, 11, 'Verified', 301_000, true)], batch)).toMatchObject({ narratedStep: 11, lastProseStep: 11, results: 0 })
+    expect(fold([assistant(1, 11, 'Opening', 181_000, true)], batch)).toEqual({ ...batch, lastProseStep: 11 })
+    expect(fold([assistant(1, 11, 'Verified', 181_000, true)], batch)).toMatchObject({ narratedStep: 11, lastProseStep: 11, results: 0 })
+  })
+
+  it('checks an eight-minute batch or ten minutes of sparse work and escalates after twelve minutes', () => {
+    const start = { type: 'step/start', data: { turn: 1, step: 1 }, time: 0 } as CadenceEvent
+    const work = (count: number, ms: number) => fold([start, ...results(count, ms)])
+    expect(softCheckDue(work(30, 479_999), 1)).toBe(false)
+    expect(softCheckDue(work(13, 480_000), 1)).toBe(false)
+    expect(softCheckDue(work(14, 480_000), 1)).toBe(true)
+    expect(softCheckDue(work(1, 599_999), 1)).toBe(false)
+    const slow = work(1, 600_000)
+    expect(softCheckDue(slow, 1)).toBe(true)
+    const softNotice: CadenceEvent = {
+      type: 'user/message', time: 600_000, seq: 9 as CadenceEvent['seq'], surfaceOp: 'append',
+      data: createUserMessage({
+        content: [{ type: 'text', text: 'Soft check' }],
+        source: { kind: 'commentary-guidance', form: 'snapshot', sections: [{ name: 'progress-soft-check', text: 'Soft check' }] },
+      }),
+    }
+    const afterCheck = fold([softNotice], slow)
+    expect(softCheckDue(afterCheck, 1)).toBe(false)
+    expect(retryDue(afterCheck, 1, 10)).toBe(false)
+    expect(silenceDue(fold(results(1, 719_999), afterCheck), 1)).toBe(false)
+    const overdue = fold(results(1, 720_000), afterCheck)
+    expect(silenceDue(overdue, 1)).toBe(true)
+    expect(silenceDue(overdue, 2)).toBe(false)
+    expect(silenceDue(fold([assistant(1, 4, 'Still waiting.', 725_000, true)], overdue), 1)).toBe(false)
+  })
+
+  it('keeps experimental adjustments on the same clock until a decision or verified result', () => {
+    const events = [
+      assistant(1, 1, '开始采集。'), ...results(12, 320_000),
+      assistant(1, 8, '首帧仍慢，原因是布局回调。现在改用另一种布局再测。', 350_000, true),
+    ]
+    const state = fold(events)
+    expect(state).toMatchObject({ narratedStep: 1, results: 12 })
+    const more = [...results(2, 490_000), assistant(1, 10, '本轮数据不支持优化，决定回退改动。', 500_000, true)]
+    expect(fold(more, cadenceProjection.stateSchema.parse(state))).toEqual(fold([...events, ...more]))
+    expect(fold(more, state).narratedStep).toBe(10)
+  })
+
+  it('starts a fresh interval after an early verified outcome', () => {
+    const state = fold([assistant(1, 1, 'Starting'), ...results(7, 130_000), assistant(1, 8, '全量 522 项测试已通过。', 140_000, true)])
+    expect(state).toMatchObject({ narratedStep: 8, results: 0, narratedAt: 140_000 })
   })
 
   it('tracks prose steps, quiet reminder budgets, consecutive failures, and explicit phases', () => {

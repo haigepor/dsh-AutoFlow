@@ -74,25 +74,33 @@
   font-weight: 400;
 }
 
-:global([data-windows-titlebar]) .root.collapsed {
+:global([data-windows-titlebar]) .root.collapsed:not([data-sidebar-rail]) {
   padding: 0;
+}
+
+:global([data-windows-titlebar]) .root.collapsed[data-sidebar-rail] {
+  padding: 10px 10px 8px;
 }
 
 :global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow {
   margin-top: 6px;
 }
 
-:global([data-windows-titlebar]) .collapsed .panelList,
-:global([data-windows-titlebar]) .collapsed .regionArea,
-:global([data-windows-titlebar]) .collapsed .footArea {
+:global([data-windows-titlebar]) .collapsed:not([data-sidebar-rail]) .panelList,
+:global([data-windows-titlebar]) .collapsed:not([data-sidebar-rail]) .regionArea,
+:global([data-windows-titlebar]) .collapsed:not([data-sidebar-rail]) .footArea {
   display: none;
 }
 
-:global(html[data-windows-titlebar]:has([data-sidebar-collapsed='true'])) {
+:global(html[data-windows-titlebar]:has([data-sidebar-collapsed='true']:not([data-sidebar-rail='true']))) {
   --dsh-windows-menu-start: 84px;
 }
 
-:global([data-windows-titlebar]) .collapsed .newSession {
+:global(html[data-windows-titlebar]:has([data-sidebar-rail='true'])) {
+  --dsh-windows-menu-start: 56px;
+}
+
+:global([data-windows-titlebar]) .collapsed:not([data-sidebar-rail]) .newSession {
   position: fixed;
   top: calc((var(--dsh-windows-titlebar-height) - 28px) / 2);
   left: 48px;
@@ -104,12 +112,12 @@
 }
 
 :global([data-windows-titlebar]) .railIn .iconButton,
-:global([data-windows-titlebar]) .railIn .newSession {
+:global([data-windows-titlebar]) .railIn:not([data-sidebar-rail]) .newSession {
   animation: none;
 }
 
 :global([data-windows-titlebar]) .collapsed .toggle,
-:global([data-windows-titlebar]) .collapsed .newSession {
+:global([data-windows-titlebar]) .collapsed:not([data-sidebar-rail]) .newSession {
   width: 28px;
   height: 28px;
   color: var(--dsw-alias-label-secondary);
@@ -119,6 +127,20 @@
 
 :global([data-windows-titlebar]) .collapsed .toggle .panelIcon {
   display: inline;
+}
+
+:global([data-platform='darwin']) .root.collapsed[data-sidebar-rail] {
+  padding: 6px 10px 8px;
+}
+
+:global([data-platform='darwin']) .root.collapsed[data-sidebar-rail] > .topStrip {
+  height: 44px;
+  margin: -6px -10px 0;
+  padding: 0;
+}
+
+:global([data-platform='darwin']) .root.collapsed[data-sidebar-rail] > .topStrip + .logoRow {
+  margin-top: 4px;
 }
 
 /* Scrollbars in the column are a pointer affordance: the shell adds this

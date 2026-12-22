@@ -9,6 +9,7 @@ import type { ChatConversationViewNode, ChatNode } from '../src/client/contract/
 import { ChatSnapshotBuilder } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 import { ProcessState } from '../src/client/conversation-nodes/process-groups.ts'
 import { processActivity } from '../src/client/conversation-nodes/process-activity.ts'
+import { hasSemanticProcessTitle, processTitle } from '../src/client/chat/step-process.ts'
 import { ConversationGroupStore } from '../../ui-conversation/src/client/conversation/group-store.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 
@@ -102,6 +103,41 @@ describe('Definition-owned Chat process groups', () => {
     expect(processActivity([result('1', 'pwd', ''), result('2', 'date', '')])).toMatchObject({ outcome: 'commands', amount: 2 })
   })
 
+  it.each([
+    ['. ./env.ps1; & $dart analyze; & $flutter test --no-pub', 'test'],
+    ['. ./env.ps1; & $flutter run --profile', 'build'],
+    ['git status --short', 'repository'],
+    ['Get-Content build.log', 'read'],
+    ['echo "sample; flutter test"', undefined],
+    ['node -e "console.log(\'flutter build\')"', undefined],
+    ['adb -s phone shell input tap 12 18; Start-Sleep 1; & $adb exec-out screencap -p', 'capture'],
+    ['pnpm run build:artifacts', 'build'],
+    ['cd app && git -C "work tree" diff --stat', 'diff'],
+    ['echo "example && git diff"', undefined],
+    ['git grep widget', 'search'],
+    ['curl https://example.invalid/report', 'webFetch'],
+    ['Invoke-WebRequest -Uri https://example.invalid -OutFile report.txt', 'download'],
+    ['adb shell dumpsys gfxinfo app', 'performance'],
+    ['pnpm run typecheck', 'analysis'],
+    ['flutter pub get', 'dependencies'],
+    ['./gradlew assembleDebug', 'build'],
+  ])('identifies the operation without certifying a compound command: %s', (command, symbol) => {
+    const summary = processActivity([result('a', command, '3 passed')])
+    expect(summary.settledSymbol).toBe(symbol)
+    expect(summary.outcome).not.toBe('passed')
+  })
+
+  it.each([
+    ['wait_agent', 'poll'],
+    ['list_agents', 'subagents'],
+    ['send_message', 'subagents'],
+    ['mcp__github__get_file_contents', 'read'],
+    ['mcp__github__search_code', 'search'],
+    ['mcp__github__list_commits', 'repository'],
+  ])('refines the live icon without regrouping %s', (name, symbol) => {
+    expect(processActivity([tool('a', 1, name)])).toMatchObject({ running: 'tools', runningSymbol: symbol })
+  })
+
   it('distinguishes integrations, commands and returned images while grouping repeated calls', () => {
     const picture = tool('pic', 1, 'read_image')
     const attachment = {
@@ -127,6 +163,7 @@ describe('Definition-owned Chat process groups', () => {
     ['<signature>metadata.payload</signature>\n\n', ''],
     ['<signature>metadata.payload</signature>\n\n**Visible thought**\nMore detail', 'Visible thought More detail'],
     ['Ordinary reasoning', 'Ordinary reasoning'],
+    ['earlier\n\n' + '👩‍💻'.repeat(170) + '最新', '…' + '👩‍💻'.repeat(157) + '最新'],
   ])('uses display-ready reasoning for the running group detail in %j', (text, expected) => {
     expect(processActivity([assistant(text)]).runningDetail).toBe(expected)
   })
@@ -587,9 +624,9 @@ describe('Definition-owned Chat process groups', () => {
     expect(source.getSnapshot()?.data.summary.runningDetail).toBe('pwd')
   })
 
-  function note(step: number, time = step * 1000, name = 'bash', text = 'working ' + step): ChatNode<'assistant-step'> {
+  function note(step: number, time = step * 1000, name = 'bash', text = `working ${String(step)}`): ChatNode<'assistant-step'> {
     const base = assistant('thinking', text)
-    const key = 'note-' + step
+    const key = `note-${String(step)}`
     return { ...base, key, id: key, anchorSeq: step * 2, data: {
       ...base.data, step, time, status: 'settled',
       blocks: [...base.data.blocks, { kind: 'tool-call', callId: key, name, argsRaw: '{}' }],
@@ -600,8 +637,8 @@ describe('Definition-owned Chat process groups', () => {
     const finish = assistant('', 'done')
     const { store } = harness([
       note(1), tool('a', 3), note(2), tool('b', 5), tool('c', 6), tool('d', 7), tool('e', 8),
-      note(5), tool('f', 11), note(6, 481_000), tool('g', 13), separator(14, true), note(8, 482_000),
-      tool('h', 17), { ...finish, anchorSeq: 18, data: { ...finish.data, status: 'settled', step: 9, time: 483_000 } },
+      note(5), tool('f', 11), note(6, 601_000), tool('g', 13), separator(14, true), note(8, 602_000),
+      tool('h', 17), { ...finish, anchorSeq: 18, data: { ...finish.data, status: 'settled', step: 9, time: 603_000 } },
     ])
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
       .toEqual(['note-1', 'note-6', 'note-8', 'assistant'])
@@ -681,15 +718,112 @@ describe('Definition-owned Chat process groups', () => {
       .toEqual(['note-1', 'note-3'])
   })
 
+  it('keeps early results, blockers and changes of plan visible, without repeating them or previewing work', () => {
+    const result = '全量 522 项测试已通过。现在启动 profile 构建。'
+    const { store } = harness([
+      note(1), tool('a', 3), note(2, 2_000, 'bash', '接下来我会确认测试是否通过。'),
+      tool('b', 5), note(3, 3_000, 'bash', result), tool('c', 7), note(4, 4_000, 'bash', result),
+      tool('d', 9), note(5, 5_000, 'bash', '真机连接中断，无法继续采集。'),
+      tool('e', 11), note(6, 6_000, 'bash', 'Switched to a local build because the runner is offline.'),
+    ])
+    expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
+      .toEqual(['note-1', 'note-3', 'note-5', 'note-6'])
+  })
+
   it('requires both time and work before promoting routine progress and keeps repeated text in the group', () => {
     const { store } = harness([
-      note(1), tool('a', 3), note(2, 301_000),
-      ...Array.from({ length: 19 }, (_, i) => tool('b' + i, 5 + i)),
-      note(13, 302_000, 'bash', 'working 1'), tool('c', 27), note(14, 303_000),
-      ...Array.from({ length: 20 }, (_, i) => tool('d' + i, 29 + i)), note(25, 305_000),
+      note(1), tool('a', 3), note(2, 481_000),
+      ...Array.from({ length: 13 }, (_, i) => tool(`b${String(i)}`, 5 + i)),
+      note(13, 482_000, 'bash', 'working 1'), tool('c', 27), note(14, 483_000),
+      ...Array.from({ length: 14 }, (_, i) => tool(`d${String(i)}`, 29 + i)), note(25, 485_000),
     ])
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
       .toEqual(['note-1', 'note-14'])
+  })
+
+  it('keeps original titles and localizes mismatches and verified outcomes in the recorded language', () => {
+    const t = (key: string) => key
+    const summary = { ...processActivity([tool('call', 2)]), semanticTitle: 'Check event logs' }
+    expect(processTitle(summary, t)).toBe('Check event logs')
+    expect(processTitle({ ...summary, titleLanguage: 'zh', semanticTitle: '核对 Flutter 编译日志' }, t)).toBe('核对 Flutter 编译日志')
+    expect(processTitle({ ...summary, titleLanguage: 'zh', outcome: 'passed' }, t)).toBe('测试通过')
+    const localize = (semanticTitle: string) => processTitle({ ...summary, titleLanguage: 'zh', semanticTitle }, t)
+    expect(localize('Wait for VM Service URL')).toBe('VM Service · 等待服务就绪')
+    expect(localize('Capture initial idle window')).toBe('采集运行数据')
+    expect(localize('Compute frame statistics')).toBe('检查性能数据')
+    expect(localize('Inspect process exit')).toBe('排查进程退出原因')
+    expect(processTitle({ ...summary, titleLanguage: 'en', semanticTitle: '检查日志' }, t)).toBe('Inspect logs')
+    const languages = ['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt'] as const
+    expect(languages.map(titleLanguage => processTitle({ ...summary, titleLanguage }, t))).toEqual([
+      'Check event logs', '检查运行日志', 'ログを確認', 'Revisar registros', 'Examiner les journaux',
+      'Protokolle prüfen', 'Проверить журналы', 'Verificar logs',
+    ])
+  })
+
+  it('derives semantic sub-headings in priority order: todo_write > tool description > reasoning heading', () => {
+    const todoArgs = JSON.stringify({
+      todos: [
+        { content: '解包 APK 样本', status: 'completed' },
+        { content: '反编译原生库并还原签名链路。', status: 'in_progress' },
+      ],
+    })
+    const todoCall: ChatNode<'tool-call'> = {
+      ...tool('todo-1', 2, 'todo_write'),
+      data: { root: { phase: 'start', args: PartialArguments.fromText(todoArgs), callId: 'todo-1', name: 'todo_write', argsRaw: todoArgs, turn: 1, step: 1, time: 2, subCalls: [] } },
+    }
+    const descArgs = JSON.stringify({ command: 'nm -D libshield.so', description: '提取导出符号并定位鉴权入口。' })
+    const describedCall: ChatNode<'tool-call'> = {
+      ...tool('cmd-1', 3, 'bash'),
+      data: { root: { phase: 'start', args: PartialArguments.fromText(descArgs), callId: 'cmd-1', name: 'bash', argsRaw: descArgs, turn: 1, step: 1, time: 3, subCalls: [] } },
+    }
+    const headedReasoning = assistant('**定位播放页主线程热点**\n先检查 Observer 订阅范围')
+
+    expect(processActivity([headedReasoning]).semanticTitle).toBe('定位播放页主线程热点')
+    expect(processActivity([headedReasoning, describedCall]).semanticTitle).toBe('提取导出符号并定位鉴权入口')
+    expect(processActivity([headedReasoning, describedCall, todoCall])).toMatchObject({
+      semanticTitle: '反编译原生库并还原签名链路', titleActivity: 'commands',
+    })
+    expect(processActivity([todoCall, result('list', 'ls -la', '')]).titleActivity).toBe('structure')
+    expect(processActivity([todoCall, result('view', 'Get-Content README.md', '')]).titleActivity).toBe('read')
+    expect(processActivity([todoCall, result('find', 'rg TODO', '')]).titleActivity).toBe('search')
+    expect(processActivity([todoCall, tool('files', 4, 'glob')]).titleActivity).toBe('structure')
+    expect(processActivity([describedCall, result('other', 'cat README.md', '')]).titleActivity).toBe('commands')
+    expect(processActivity([tool('plain', 4, 'bash')]).semanticTitle).toBeUndefined()
+
+    const t = ((key: string) => key) as Parameters<typeof processTitle>[1]
+    const semanticSummary = processActivity([describedCall])
+    expect(hasSemanticProcessTitle(semanticSummary)).toBe(true)
+    expect(processTitle(semanticSummary, t)).toBe('提取导出符号并定位鉴权入口')
+    const passedSummary = { ...semanticSummary, outcome: 'passed' as const }
+    expect(hasSemanticProcessTitle(passedSummary)).toBe(false)
+    expect(processTitle(passedSummary, t)).toBe('message.recap.passed')
+
+    const absorbed = note(2, 2_000, 'bash', '已完成样本解包与目录核对。接下来查看符号表')
+    expect(processActivity([absorbed]).semanticTitle).toBe('已完成样本解包与目录核对')
+    expect(processActivity([absorbed], ['reasoning']).semanticTitle).toBeUndefined()
+  })
+
+  it('retains one disclosure when a plan advances and titles it from the current tool', () => {
+    const makeTodo = (key: string, seq: number, active: string): ChatNode<'tool-call'> => {
+      const argsRaw = JSON.stringify({ todos: [{ content: active, status: 'in_progress' }] })
+      return {
+        ...tool(key, seq, 'todo_write'),
+        data: { root: { phase: 'start', args: PartialArguments.fromText(argsRaw), callId: key, name: 'todo_write', argsRaw, turn: 1, step: 1, time: seq, subCalls: [] } },
+      }
+    }
+    const { store } = harness([
+      makeTodo('t1', 2, '解包样本并确认目录'),
+      tool('c1', 3, 'bash'),
+      makeTodo('t2', 4, '反编译原生加密库'),
+      tool('c2', 5, 'bash'),
+    ])
+    const groups = store.entries.filter(entry => entry.kind === 'group')
+    expect(groups).toHaveLength(1)
+    const group = store.groupSource(groups[0]!.key).getSnapshot()!
+    expect(group.members.map(member => member.key)).toEqual(['t1', 'c1', 't2', 'c2'])
+    expect(group.data.summary.semanticTitle).toBe('反编译原生加密库')
+    expect(group.data.latestStep?.semanticTitle).toBeUndefined()
+    expect(group.data.latestStep?.running).toBe('commands')
   })
 
   it('absorbs a single failed command, shows a change of plan after consecutive failures, and never groups a question', () => {
@@ -703,12 +837,89 @@ describe('Definition-owned Chat process groups', () => {
       .toEqual(['note-1', 'note-4', 'note-5'])
   })
 
-  it('splits long runs at a tool change or forty-eight calls without losing the next phase or any member', () => {
-    const tools = Array.from({ length: 115 }, (_, i) => tool('t' + i, i + 3 + (i >= 32 ? 2 : 0), i < 32 ? 'bash' : 'edit'))
-    const { store } = harness([note(1), ...tools.slice(0, 32), note(18, 5_000, 'edit'), ...tools.slice(32), note(65, 305_000)])
+  it('starts a new group for edits after a substantial investigation', () => {
+    const { store } = harness([
+      { ...result('device', 'adb devices', 'ok'), anchorSeq: 2 },
+      tool('docs', 3, 'grep'),
+      { ...result('screen', 'adb shell wm size', 'ok'), anchorSeq: 4 },
+      tool('read', 5, 'read'), tool('edit', 6, 'edit'),
+      tool('query', 7, 'web_search'), tool('page', 8, 'web_fetch'),
+    ])
+    expect(store.entries.flatMap(entry => entry.kind === 'group'
+      ? [store.groupSource(entry.key).getSnapshot()?.members.map(member => member.key)] : []))
+      .toEqual([['device', 'docs', 'screen', 'read'], ['edit', 'query', 'page']])
+  })
+
+  it('keeps edits and their tests together after investigation without swallowing the response', () => {
+    const investigation = assistant('**分析页面重绘的来源**')
+    const { store } = harness([
+      investigation, tool('read', 3, 'read'), tool('search', 4, 'grep'),
+      tool('edit', 5, 'edit'), tool('write', 6, 'write'),
+      { ...result('test', 'flutter test', '3 passed'), anchorSeq: 7 },
+      { ...assistant('', '完成。'), id: 'answer', key: 'answer', anchorSeq: 8 },
+    ])
+    expect(store.entries.map((entry) => {
+      if (entry.kind === 'node') return entry.key
+      return store.groupSource(entry.key).getSnapshot()?.members.map(member => member.key)
+    })).toEqual([['assistant', 'read', 'search', 'edit', 'write', 'test'], 'answer'])
+  })
+
+  it('keeps retries and polling with their work before a further revision', () => {
+    const command = (key: string, seq: number, text: string) => ({ ...result(key, text, 'ok'), anchorSeq: seq })
+    const edit = result('failed', '', '')
+    const root = edit.data.root
+    if (!('kind' in root)) throw new Error('expected a settled edit')
+    const { store } = harness([
+      { ...edit, data: { root: { ...root, name: 'apply_patch', call: { name: 'apply_patch', argsRaw: '{}' }, isError: true } } },
+      command('initial', 2, 'flutter test'), tool('source', 3, 'read'),
+      tool('patch', 4, 'apply_patch'), command('verify', 5, 'flutter test'),
+      command('exists', 6, 'Test-Path report'), command('probe', 7, 'flutter test probe'),
+      command('wait', 8, 'Start-Sleep 2'), tool('log', 9, 'read'),
+      tool('write', 10, 'write'), command('rerun', 11, 'flutter test'),
+    ])
+    expect(store.entries.flatMap(entry => entry.kind === 'group'
+      ? [store.groupSource(entry.key).getSnapshot()?.members.map(member => member.key)] : []))
+      .toEqual([['failed', 'initial', 'source', 'patch', 'verify', 'exists', 'probe', 'wait', 'log'], ['write', 'rerun']])
+  })
+
+  it('keeps long waits with the build, then restores the build title when the group closes', () => {
+    const build = { ...result('build', 'flutter build apk', 'started'), anchorSeq: 2 }
+    const waits = Array.from({ length: 12 }, (_, i) => ({ ...result(`poll${String(i)}`, 'Start-Sleep 3', 'ok'), anchorSeq: i + 3 }))
+    const { store } = harness([build, ...waits, tool('edit', 16, 'edit')])
+    const groups = store.entries.flatMap(e => e.kind === 'group' ? [store.groupSource(e.key).getSnapshot()!] : [])
+    expect(groups.map(group => group.members.length)).toEqual([13, 1])
+    expect(groups[0]!.data.latestStep?.settledSymbol).toBe('build')
+  })
+
+  it('keeps analysis with edits and each generated asset with its own polls', () => {
+    const { store } = harness([
+      assistant('**定位页面重绘原因**'), tool('edit', 3, 'edit'),
+      tool('first', 4, 'codex_image_generate'), tool('poll', 5, 'codex_image_result'),
+      tool('next', 6, 'codex_image_generate'),
+    ])
+    expect(store.entries.flatMap(entry => entry.kind === 'group'
+      ? [store.groupSource(entry.key).getSnapshot()?.members.map(member => member.key)] : []))
+      .toEqual([['assistant', 'edit'], ['first', 'poll'], ['next']])
+  })
+
+  it('groups only the adjacent screenshot and references with the generation and its polls', () => {
+    const capture = result('screen', 'adb exec-out screencap -p', 'ok')
+    const { store } = harness([
+      tool('edit', 2, 'edit'), { ...capture, anchorSeq: 3 }, tool('reference', 4, 'read_image'),
+      tool('first', 5, 'codex_image_generate'), tool('poll', 6, 'codex_image_result'),
+      tool('second-reference', 7, 'read_image'), tool('next', 8, 'codex_image_generate'),
+    ])
+    expect(store.entries.flatMap(entry => entry.kind === 'group'
+      ? [store.groupSource(entry.key).getSnapshot()?.members.map(member => member.key)] : []))
+      .toEqual([['edit'], ['screen', 'reference', 'first', 'poll'], ['second-reference', 'next']])
+  })
+
+  it('bounds long runs without losing the original order or resetting the progress clock', () => {
+    const tools = Array.from({ length: 115 }, (_, i) => tool(`t${String(i)}`, i + 3 + (i >= 32 ? 2 : 0), i < 32 ? 'bash' : 'edit'))
+    const { store } = harness([note(1), ...tools.slice(0, 32), note(18, 5_000, 'edit'), ...tools.slice(32), note(65, 485_000)])
     const groups = store.entries.flatMap(e => e.kind === 'group' ? [store.groupSource(e.key).getSnapshot()!.members] : [])
     const rows = groups.map(group => group.filter(m => String(m.key).startsWith('t')))
-    expect(rows.map(group => group.length).filter(Boolean)).toEqual([32, 48, 35])
+    expect(rows.map(group => group.length).filter(Boolean)).toEqual([...Array<number>(11).fill(10), 5])
     expect(rows.flat().map(m => m.key)).toEqual(tools.map(t => t.key))
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
       .toEqual(['note-1', 'note-65'])

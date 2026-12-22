@@ -27,9 +27,17 @@ export function useDisclosure(version = 0): ReturnType<UseDisclosure> {
  */
 export function bindDisclosure(reset: ObservableSnapshot<number>): UseDisclosure {
   const subscribe = (listener: () => void) => reset.subscribe(listener)
-  const getSnapshot = () => reset.getSnapshot()
   return function useBoundDisclosure() {
-    const version = useSyncExternalStore(subscribe, getSnapshot)
-    return useDisclosure(version)
+    const [openedAt, setOpenedAt] = useState<number | null>(null)
+    // Resetting an entire Turn only changes the snapshot of details that were actually open.
+    const expanded = useSyncExternalStore(subscribe, () => openedAt === reset.getSnapshot())
+    const setExpanded = useCallback((open: boolean) => {
+      setOpenedAt(open ? reset.getSnapshot() : null)
+    }, [])
+    const toggle = useCallback(() => {
+      const version = reset.getSnapshot()
+      setOpenedAt(previous => previous === version ? null : version)
+    }, [])
+    return { expanded, setExpanded, toggle }
   }
 }

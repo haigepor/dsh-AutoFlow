@@ -4,6 +4,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { reportsMilestone, routineProgressDue } from './shared.ts'
 import { z } from 'zod'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 
@@ -19,12 +20,13 @@ export const PROGRESS_SECTION = 'progress-checkpoint'
 /** A single follow-up when the first request produced tools alone. */
 export const RETRY_SECTION = 'progress-retry'
 
+/** Section identity recorded when a long silent batch gets a non-mandatory phase self-check. */
+export const SOFT_CHECK_SECTION = 'progress-soft-check'
+
 /** Maximum quiet-window reminders sent per quiet phase before relying on UI grouping alone. */
 export const MAX_QUIET_REMINDERS = 2
 
-const DEFAULT_QUIET_RESULTS = 20
-const DEFAULT_QUIET_MS = 300_000
-const DEFAULT_LONG_WAIT_MS = 480_000
+const CHECKPOINT_MS = 720_000
 
 const cadenceSchema = z.object({
   /** Turn the recorded step belongs to. */
@@ -37,6 +39,7 @@ const cadenceSchema = z.object({
   results: z.number(),
   elapsedMs: z.number(),
   requestedAtMs: z.number().nullable(),
+  checkpointAtMs: z.number().nullable(),
   requestedChanges: z.number(),
   requestedFailures: z.number(),
   changes: z.number(),
@@ -56,7 +59,7 @@ export type CadenceState = z.infer<typeof cadenceSchema>
 function initial(turn: number, time: number, step: number): CadenceState {
   return {
     turn, step, narratedStep: null, lastProseStep: null, narratedAt: time, noteDigest: '',
-    results: 0, elapsedMs: 0, requestedAtMs: null, requestedStep: null,
+    results: 0, elapsedMs: 0, requestedAtMs: null, checkpointAtMs: null, requestedStep: null,
     requestedChanges: 0, requestedFailures: 0, changes: 0, beforeFirstChange: null,
     failures: 0, consecutiveFailures: 0, quietRemindersSent: 0, pendingChanges: [],
   }
@@ -65,7 +68,7 @@ function initial(turn: number, time: number, step: number): CadenceState {
 /** Track confirmed notes separately from reminder delivery. Only the digest of visible text survives a checkpoint. */
 export const cadenceProjection = {
   key: CADENCE_PROJECTION,
-  stateVersion: 5,
+  stateVersion: 7,
   stateSchema: cadenceSchema,
   init: () => initial(0, 0, 0),
   apply: (state, event) => {
@@ -81,7 +84,13 @@ export const cadenceProjection = {
       }
       if (source.sections.some(section => section.name === PROGRESS_SECTION)) {
         return {
-          ...state, requestedAtMs: state.elapsedMs, requestedStep: state.step,
+          ...state, requestedAtMs: state.elapsedMs, checkpointAtMs: state.elapsedMs, requestedStep: state.step,
+          requestedChanges: state.changes, requestedFailures: state.failures,
+        }
+      }
+      if (source.sections.some(section => section.name === SOFT_CHECK_SECTION)) {
+        return {
+          ...state, requestedAtMs: state.elapsedMs,
           requestedChanges: state.changes, requestedFailures: state.failures,
         }
       }
@@ -127,8 +136,9 @@ export const cadenceProjection = {
     // while lastProseStep still advances so one follow-up quiet reminder can fire.
     if (current.narratedStep !== null && current.results > 0 && current.consecutiveFailures < 2 && routineMidTurn) {
       const elapsed = event.time - current.narratedAt
-      if (digest === current.noteDigest || (current.requestedAtMs === null && elapsed < DEFAULT_LONG_WAIT_MS
-        && (elapsed < DEFAULT_QUIET_MS || current.results < DEFAULT_QUIET_RESULTS))) {
+      // A concrete result can arrive before the next batch threshold.
+      const finding = reportsMilestone(text)
+      if (digest === current.noteDigest || (!finding && current.checkpointAtMs === null && !routineProgressDue(current.results, elapsed))) {
         return { ...current, lastProseStep: step }
       }
     }
@@ -174,6 +184,27 @@ interface CadenceLimits {
   minResults: number
   minSeconds: number
   longWaitSeconds: number
+}
+
+/**
+ * Offer one optional check after a substantial batch or sparse slow work.
+ * @param state - recorded work since the last visible note.
+ * @param turn - upcoming turn.
+ * @returns whether the model should look for a reportable result.
+ */
+export function softCheckDue(state: CadenceState, turn: number): boolean {
+  return state.turn === turn && state.requestedAtMs === null && routineProgressDue(state.results, state.elapsedMs)
+}
+
+/**
+ * An ignored optional check must not postpone a required update.
+ * @param state - recorded work since the last visible note.
+ * @param turn - upcoming turn.
+ * @returns whether a long silent interval needs a user-visible status.
+ */
+export function silenceDue(state: CadenceState, turn: number): boolean {
+  return state.turn === turn && state.results > 0 && state.requestedStep === null
+    && state.elapsedMs - (state.checkpointAtMs ?? 0) >= CHECKPOINT_MS
 }
 
 /**

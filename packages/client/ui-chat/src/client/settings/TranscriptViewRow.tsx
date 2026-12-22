@@ -46,6 +46,7 @@ const COLLAPSE_LABELS = {
 
 const FOLDED_REPLY_LABELS = {
   all: 'settings.foldedReplies.all',
+  milestones: 'settings.foldedReplies.milestones',
   final: 'settings.foldedReplies.final',
 } as const satisfies Record<FoldedReplies, ChatKey>
 

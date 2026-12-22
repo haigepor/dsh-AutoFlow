@@ -1,0 +1,8 @@
+{
+  "id": "context-budget",
+  "category": "improvements",
+  "text": {
+    "en": "See when automatic compaction starts and how long the model takes to respond after switching. With a 360K window and 65,536 output tokens, the default threshold is now 76.11%.",
+    "zh-CN": "上下文面板显示实际压缩阈值，切换模型后可查看首次响应耗时和缓存读取量。360K 窗口预留 65,536 个输出 token 时，默认压缩阈值调整为 76.11%。"
+  }
+}

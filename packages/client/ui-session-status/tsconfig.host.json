@@ -9,6 +9,7 @@
     "src/index.ts",
     "src/spec.ts",
     "src/types.ts",
+    "src/task-policy.ts",
     "src/feed.ts"
   ],
   "references": [

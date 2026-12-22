@@ -38,7 +38,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     () => owner === undefined ? undefined : fileMentions(owner, getFileTriggerProps),
     [fileMentions, owner, getFileTriggerProps],
   )
-  const keepReplies = usePresentation(policy => policy.foldedReplies === 'all')
+  const keepReplies = usePresentation(policy => policy.foldedReplies !== 'final')
   // A kept reply row stays visible while the folded Turn hides its inline reasoning.
   const reasoningHidden = turnProcess !== undefined
     && turnProcess.foldable

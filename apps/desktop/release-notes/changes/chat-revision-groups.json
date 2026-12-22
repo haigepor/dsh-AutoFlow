@@ -1,0 +1,8 @@
+{
+  "id": "chat-revision-groups",
+  "category": "improvements",
+  "text": {
+    "en": "Consecutive steps share one panel. Its title and icon follow the latest action. Expand it to review earlier steps, including failed calls.",
+    "zh-CN": "连续步骤合并为一个面板，标题和图标原位显示最新操作。展开后可按顺序查看之前的操作和失败记录。"
+  }
+}

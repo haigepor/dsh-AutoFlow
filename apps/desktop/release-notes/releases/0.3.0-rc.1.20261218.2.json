@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261218.2",
+  "items": [
+    {
+      "id": "chat-live-step-groups",
+      "category": "improvements",
+      "text": {
+        "en": "Consecutive checks share one expandable step. The icon follows the current action, and Standard shows live updates beside the title and in the thinking row.",
+        "zh-CN": "连续检查合并成一个可展开的步骤，图标随操作切换。标准模式下，标题旁和展开后的思考行会同步显示最新内容。"
+      }
+    }
+  ]
+}

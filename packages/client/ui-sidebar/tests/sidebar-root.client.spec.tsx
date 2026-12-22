@@ -562,6 +562,20 @@ describe('Windows caption New Session analytics', () => {
     expect(b.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'titlebar' })
   })
 
+  it('keeps the 56px workbench icon rail mounted on Windows desktop with sidebar New Session clicks', () => {
+    vi.useFakeTimers()
+    document.documentElement.setAttribute('data-windows-titlebar', '')
+    const b = mountShell({ collapsed: true, width: 56 })
+    expect(document.querySelector('[data-sidebar-rail="true"]')).toBeTruthy()
+    const newSession = screen.getByRole('button', { name: 'New session' })
+    fireEvent.pointerEnter(newSession)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.getByRole('tooltip').getAttribute('data-side')).toBe('right')
+    fireEvent.click(newSession)
+    expect(b.startSession).toHaveBeenCalledOnce()
+    expect(b.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
+  })
+
   it('reports the expanded brand and New Session button as sidebar clicks', () => {
     document.documentElement.setAttribute('data-windows-titlebar', '')
     const b = mountShell()

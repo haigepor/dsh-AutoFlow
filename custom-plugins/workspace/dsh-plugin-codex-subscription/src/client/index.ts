@@ -29,7 +29,7 @@ browser.__ModuleLoader__.load({ id: 'dsh-plugin-codex-subscription', factory(req
     }, 'Codex image styles')
     ctx.effect(() => ctx.uiConversation.events.register({ ...imageTurnDefinition, match: {
       'turn/start': imageTurnDefinition.match, 'turn/end': imageTurnDefinition.match,
-      'tool/result': imageTurnDefinition.match,
+      'tool/call': imageTurnDefinition.match, 'tool/result': imageTurnDefinition.match,
     } }), 'Codex image Turn results')
     ctx.effect(() => ctx.uiConversation.events.register({ ...imageConversationDefinition, match: {
       'tool/call': imageConversationDefinition.match,

@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import { taskPolicy } from './task-policy.ts'
 import { SessionReadFollower } from './feed.ts'
 import type { SessionReadRecord } from './spec.ts'
 import type { SessionReadAction, SessionReadFrame, SessionReadState, TaskFrame, TaskNotice, TaskResult } from './types.ts'
@@ -21,17 +22,6 @@ declare module '@deepseek-ai/cordis' {
 
 const emptyRecord: SessionReadRecord = {
   completedTurn: 0, failed: false, readTurn: 0, manualUnread: false,
-}
-
-/** Identify internal Visual Curator / AFP task sub-sessions whose notifications roll up into the parent plugin task. */
-function isPluginTaskSubsession(preset: string | undefined, trigger?: string): boolean {
-  if (preset !== undefined && (
-    preset.startsWith('visual-curator-')
-    || preset.startsWith('afp-batch')
-    || preset.startsWith('afp-worker')
-  )) return true
-  if (trigger !== undefined && (trigger.startsWith('visual-curator-') || trigger.startsWith('afp-'))) return true
-  return false
 }
 
 /** Shared owner reading records; no reading operation changes model history. */
@@ -72,9 +62,12 @@ export class SessionStatusService extends TypertRemoteService {
         if (typeof preset === 'string') this.presets.set(session.id, preset)
         return
       }
-      if (event.type === 'user/message') {
+      if (event.type === 'user/message' && event.surfaceOp === 'append') {
         const source: string = event.data.source.kind
-        if (source === 'user' || !this.triggers.has(session.id)) this.triggers.set(session.id, source)
+        // Runtime snapshots can precede the notice that woke the session.
+        if (source === 'user' || (source !== 'runtime-context' && !this.triggers.has(session.id))) {
+          this.triggers.set(session.id, source)
+        }
       }
       if (event.type !== 'turn/end') return
       const trigger = this.triggers.get(session.id)
@@ -82,9 +75,9 @@ export class SessionStatusService extends TypertRemoteService {
       const headerPreset = (session.header as { agentPreset?: unknown }).agentPreset
       const preset = this.presets.get(session.id) ?? (typeof headerPreset === 'string' ? headerPreset : undefined)
       const reason = event.data.reason
-      if (session.header.origin !== 'subagent' && trigger !== 'tool-jobs' && !isPluginTaskSubsession(preset, trigger)) {
-        const outcome = reason.kind === 'aborted' && reason.reason.kind === 'hook' ? 'blocked' : reason.kind
-        if (outcome === 'completed' || outcome === 'blocked' || outcome === 'error' || outcome === 'max-tokens') {
+      if (session.header.origin !== 'subagent' && trigger !== 'tool-jobs' && !taskPolicy.isInternal(preset, trigger)) {
+        const outcome = taskPolicy.turnOutcome(reason.kind === 'aborted' && reason.reason.kind === 'hook' ? 'blocked' : reason.kind)
+        if (outcome) {
           this.recordTask({ source: trigger === 'schedule' ? 'automation' : 'session', operation: 'reply',
             target: session.id, sessionId: session.id, turn: event.data.turn, outcome })
         }
@@ -100,7 +93,7 @@ export class SessionStatusService extends TypertRemoteService {
         if (ownerSession?.header.origin === 'subagent') return
         const ownerHeaderPreset = (ownerSession?.header as { agentPreset?: unknown } | undefined)?.agentPreset
         const ownerPreset = this.presets.get(job.owner) ?? (typeof ownerHeaderPreset === 'string' ? ownerHeaderPreset : undefined)
-        if (isPluginTaskSubsession(ownerPreset)) return
+        if (taskPolicy.isInternal(ownerPreset)) return
         if (job.status !== 'completed' && job.status !== 'failed') return
         this.recordTask({ source: 'job', operation: 'job', target: job.id, sessionId: job.owner,
           outcome: job.status === 'completed' ? 'completed' : 'error' })

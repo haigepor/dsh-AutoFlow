@@ -26,7 +26,7 @@ export interface Preferences {
 export const defaults: Preferences = {
   banners: true,
   private: false,
-  badge: 'off',
+  badge: 'number',
   sound: true,
   soundTiming: DEFAULT_TASK_SOUND_TIMING,
   sounds: { ...DEFAULT_TASK_SOUNDS },

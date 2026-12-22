@@ -10,7 +10,7 @@ export interface ChatPresentationPolicy {
   readonly mode: TranscriptViewMode
   /** Saved collapse timing; completion retains the default immediate folding and scrolling. */
   readonly collapseTiming: CollapseTiming
-  /** Assistant replies that stay visible while a completed Turn folds: every reply, or only the final answer. */
+  /** Assistant replies that stay visible while a completed Turn folds: all, milestones and final, or final only. */
   readonly foldedReplies: FoldedReplies
   /** Whether a normally completed Turn folds its process rows behind the whole-Turn control. */
   readonly foldCompletedTurns: boolean
@@ -18,7 +18,7 @@ export interface ChatPresentationPolicy {
   readonly stepGrouping: 'collapsed' | 'history' | 'none'
   /** Show the running command, path, query, or reasoning detail in group titles. */
   readonly liveProcessDetail: boolean
-  /** Whether reasoning rows and live group headers preview reasoning text. */
+  /** Whether to show reasoning previews outside Standard mode. */
   readonly settledReasoningPreview: boolean
   /** Whether program call rows show their source row and sub-calls open, without a collapse action. */
   readonly programCallsOpen: boolean
@@ -72,15 +72,19 @@ function withTiming(
 }
 
 const TIMING_POLICIES = {
-  completion: { all: withTiming('completion', 'all'), final: withTiming('completion', 'final') },
-  'next-input': { all: withTiming('next-input', 'all'), final: withTiming('next-input', 'final') },
+  completion: {
+    all: withTiming('completion', 'all'), milestones: withTiming('completion', 'milestones'), final: withTiming('completion', 'final'),
+  },
+  'next-input': {
+    all: withTiming('next-input', 'all'), milestones: withTiming('next-input', 'milestones'), final: withTiming('next-input', 'final'),
+  },
 }
 
 /**
  * Resolve a stable policy for one detail mode, collapse timing, and folded-reply choice.
  * @param mode - persisted work-details mode.
  * @param collapseTiming - persisted timing; defaults to immediate completion folding.
- * @param foldedReplies - persisted folded-reply choice; defaults to keeping only the final answer visible.
+ * @param foldedReplies - persisted folded-reply choice; defaults to milestones and the final answer.
  * @returns the same policy object for the same choices.
  */
 export function presentationPolicyFor(

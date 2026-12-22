@@ -173,6 +173,12 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
     },
   },
   'preset-session-resume': { resume: {} },
+  'service-tier': {
+    serviceTier: 'priority',
+    resume: {},
+    patches: [fileURLToPath(new URL('./service-tier/runtime.cordis.yml', import.meta.url))],
+    modelRequestsFile: 'service-tier-requests.jsonl',
+  },
   'team-default-enabled': {
     expectedFinalResponse: 'TEAM_CONFIG_OK',
     patches: [
@@ -1603,6 +1609,9 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(summaryMessages.at(-1)).toMatchObject({ role: 'user', content: [{
           type: 'text', text: expect.stringContaining('CONTEXT CHECKPOINT COMPACTION'),
         }] })
+        expect(summaryMessages.at(-1)?.content).toContainEqual({
+          type: 'text', text: expect.stringContaining('Aim for at most 1,200 tokens. Use more only to preserve'),
+        })
         const continuationBlocks = continuationMessages.flatMap(message => message.content as JsonObject[])
         expect(continuationBlocks).toEqual(expect.arrayContaining(summary.data.summary))
         const texts = continuationBlocks.flatMap(block => block.type === 'text' ? [block.text] : [])

@@ -34,7 +34,7 @@ class CommentaryAdapter extends LlmAdapter {
     const tier = TIER_MARKERS.find(([, marker]) => context.includes(marker))?.[0]
     const last = options.messages.at(-1)
     const quiet = last?.source?.kind === 'commentary-guidance'
-      && last.content.some(block => block.type === 'text' && block.text.includes('省略进度文字'))
+      && last.content.some(block => block.type === 'text' && block.text.includes('保持静默'))
     const text = tier === undefined ? 'guidance disabled' : quiet ? 'quiet after tools' : `guidance ${tier}`
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'text-delta', index: 0, text }

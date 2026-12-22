@@ -10,6 +10,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { requestTimingProjection } from './request-timing.ts'
 import { sessionStatsProjectionDefinition } from './projection.ts'
 
 export type * from './types.ts'
@@ -27,4 +28,5 @@ export const inject = ['sessionProjections']
  */
 export async function apply(ctx: Context): Promise<void> {
   await ctx.sessionProjections.register(sessionStatsProjectionDefinition)
+  await ctx.sessionProjections.register(requestTimingProjection)
 }

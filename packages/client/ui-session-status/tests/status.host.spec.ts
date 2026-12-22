@@ -1,5 +1,6 @@
+import { taskPolicy } from '../src/task-policy.ts'
 import { Context } from '@deepseek-ai/cordis'
-import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent, type UserMessage } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import Projections from '@deepseek-ai/dsh-session-projection'
@@ -377,6 +378,37 @@ it('reports real completions and settled batches but not user cancellations or o
   } finally { abort.abort(); await stream.return?.() }
 })
 
+it('does not count a job wake as a reply, but keeps replies with an intervening job notice', async () => {
+  const { ctx, service } = await harness()
+  const session = await createLiveSession(ctx, { id: SessionId('job-wake') })
+  const notice = { kind: 'tool-jobs', form: 'notice', summary: 'Build finished' } as const
+  const snapshot = { kind: 'runtime-context', form: 'snapshot', sections: [] } as const
+  const human = { kind: 'user' } as const
+  function complete(turn: number, sources: readonly UserMessage['source'][]): void {
+    session.append('turn/start', { turn })
+    session.append('step/start', { turn, step: 1 })
+    for (const [index, source] of sources.entries()) {
+      session.append('user/message', {
+        role: 'user', id: brandString<UserMessage['id']>(`input-${turn}-${index}`),
+        content: [{ type: 'text', text: 'Build' }], source,
+      }, { surfaceOp: 'append' })
+    }
+    session.append('step/end', { turn, step: 1 })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+  const abort = new AbortController()
+  const stream = service.notifications(abort.signal)[Symbol.asyncIterator]()
+  try {
+    complete(1, [snapshot, notice])
+    expect((await stream.next()).value).toEqual({ type: 'baseline', items: [] })
+    complete(2, [human, notice])
+    complete(3, [notice, human])
+    for (const turn of [2, 3]) {
+      expect((await stream.next()).value).toMatchObject({ type: 'changed', item: { source: 'session', turn } })
+    }
+  } finally { abort.abort(); await stream.return?.() }
+})
+
 it('suppresses session notifications for internal Visual Curator and AFP task sub-sessions while preserving parent plugin notices', async () => {
   const { ctx, service } = await harness()
   const curatorBatch = await createLiveSession(ctx, { id: SessionId('vc-batch-child') })
@@ -394,4 +426,22 @@ it('suppresses session notifications for internal Visual Curator and AFP task su
       source: 'curator', operation: 'crop', target: 'run-parent', outcome: 'completed',
     } })
   } finally { abort.abort(); await stream.return?.() }
+})
+
+it('reserves desktop cards for intervention and failures across task sources', () => {
+  for (const kind of ['approval', 'question', 'plan-review']) expect(taskPolicy.isRequest(kind)).toBe(true)
+  for (const source of ['session', 'automation', 'job', 'curator', 'afp'] as const) {
+    expect(taskPolicy.classify({ source, outcome: 'completed' })).toMatchObject({ card: false, scenario: 'completed' })
+    for (const outcome of ['error', 'blocked', 'max-tokens', 'budget-exhausted', 'source-exhausted'] as const) {
+      expect(taskPolicy.classify({ source, outcome })).toMatchObject({ card: true, scenario: 'error' })
+    }
+  }
+  expect(taskPolicy.classify({ source: 'interaction', outcome: 'pending' })).toMatchObject({ card: true, scenario: 'attention' })
+  expect(taskPolicy.classify({ source: 'afp', outcome: 'partial' }).scenario).toBe('update')
+  expect(taskPolicy.classify({ source: 'afp', outcome: 'partial', failed: 1 }).card).toBe(true)
+  expect(taskPolicy.classify({ source: 'curator', outcome: 'partial', pending: 2 }).card).toBe(true)
+  for (const preset of ['visual-curator-worker', 'afp-batch-main', 'afp-worker-v1']) {
+    expect(taskPolicy.isInternal(preset)).toBe(true)
+    expect(taskPolicy.isInternal(undefined, preset)).toBe(true)
+  }
 })

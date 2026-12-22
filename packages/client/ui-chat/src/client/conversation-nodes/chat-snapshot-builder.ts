@@ -15,7 +15,7 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import { locationCoordinates } from './common.ts'
 import { sessionRecallLabels, skillInvocationName } from './event-projection.ts'
 import { GroupTreeSegments } from './group-tree-segments.ts'
-import { sameTurnNavigationItem, turnNavigationItem } from './turn-navigation.ts'
+import { affectsNavigation, sameTurnNavigationItem, turnNavigationItem } from './turn-navigation.ts'
 import { ChatTurnProcessProjector } from './turn-process-presentation.ts'
 
 const EMPTY_KEYS: readonly string[] = []
@@ -1175,7 +1175,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
     if (structural || input.timeline !== this.timeline) {
       this.navigation.rebuild(input.timeline, this.locations, this.store)
     } else {
-      this.navigation.touch(turnsOf(contentOnly), this.locations, this.store)
+      this.navigation.touch(navigationTurns(changes), this.locations, this.store)
     }
     this.timeline = input.timeline
     this.latestGroupInput = {
@@ -1216,11 +1216,12 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
   }
 }
 
-/** Turns owning the given nodes, for the content-only navigation update. */
-function turnsOf(nodes: readonly ChatConversationViewNode[]): ReadonlySet<number> {
+/** Structural changes already rebuild the rail. Ignore tool and reasoning deltas here. */
+function navigationTurns(changes: readonly NodeChange<ChatConversationViewNode>[]): ReadonlySet<number> {
   const turns = new Set<number>()
-  for (const node of nodes) {
-    const turn = locationCoordinates(node.location).turn
+  for (const { previous, current } of changes) {
+    if (previous && !affectsNavigation(previous as ChatNode, current as ChatNode)) continue
+    const turn = locationCoordinates(current.location).turn
     if (turn !== undefined) turns.add(turn)
   }
   return turns

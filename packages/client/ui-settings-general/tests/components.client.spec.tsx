@@ -19,7 +19,7 @@ import { DesktopChannelSource } from '../src/client/desktop-channel-source.ts'
 import type { DesktopChannelChangeResult, DesktopChannelState } from '../src/types.ts'
 import { DeveloperToolsRow } from '../src/client/DeveloperToolsRow.tsx'
 import { CommentaryRow } from '../src/client/CommentaryRow.tsx'
-import { CommentaryDetailRow } from '../src/client/CommentaryDetailRow.tsx'
+import { CommentaryDetailRow, TitleLanguageRow } from '../src/client/CommentaryDetailRow.tsx'
 import { TaskPreferences } from '../src/client/TaskNotifications.tsx'
 import { restore as restoreTaskInbox } from '../src/client/task-inbox.ts'
 import { zh as taskZh } from '../src/client/task-copy.ts'
@@ -134,6 +134,21 @@ describe('commentary guidance switch', () => {
     })
     expect(toggle.hasAttribute('disabled')).toBe(false)
   })
+})
+
+it('selects a step title language independently of the UI locale', async () => {
+  const language = createSnapshotStore('en')
+  const locales = [{ id: 'zh', label: '中文' }, { id: 'en', label: 'English' }, { id: 'custom', label: 'Custom' }]
+  const setTitleLanguage = vi.fn(async (value: string) => { language.set(value) })
+  render(<TitleLanguageRow {...kit} t={t} useTitleLanguage={bindSnapshotSelector(language)}
+    useTitleLocales={selector => selector({ active: 'zh', revision: 1, locales })} setTitleLanguage={setTitleLanguage} />)
+  const button = screen.getByRole('button', { name: 'Step title language' })
+  expect(button.textContent).toContain('English')
+  fireEvent.click(button)
+  expect(screen.queryByText('Custom')).toBeNull()
+  fireEvent.click(screen.getByText('中文'))
+  await waitFor(() => { expect(button.textContent).toContain('中文') })
+  expect(setTitleLanguage).toHaveBeenCalledWith('zh')
 })
 
 describe('commentary detail selector', () => {
@@ -625,7 +640,7 @@ it('offers only stable and develop before nightly is unlocked', () => {
   expect(select).toHaveBeenCalledExactlyOnceWith('develop')
 })
 
-it('renders TaskPreferences scenario sound pickers with official Menu buttons instead of native selects', () => {
+it('switches task badges with tabs and previews the sound selected for a scenario', () => {
   const initial = restoreTaskInbox(null)
   const store = createSnapshotStore<{
     open: boolean
@@ -660,6 +675,15 @@ it('renders TaskPreferences scenario sound pickers with official Menu buttons in
     />,
   )
   expect(view.container.querySelector('select')).toBeNull()
+  expect(screen.getByText(taskZh.types).closest('details')?.querySelectorAll('[role="switch"]')).toHaveLength(6)
+  const send = screen.getByRole('button', { name: taskZh.test })
+  expect(send.closest('details')).toBeNull()
+  fireEvent.click(send)
+  expect(testAction).toHaveBeenCalledOnce()
+  expect(screen.getByRole('tablist', { name: taskZh.badge }).querySelectorAll('[role="tab"]')).toHaveLength(3)
+  expect(screen.getByRole('tabpanel').textContent).toBe(taskZh.badge_number)
+  fireEvent.click(screen.getByRole('tab', { name: taskZh.dot }))
+  expect(preferences).toHaveBeenCalledWith(expect.objectContaining({ badge: 'dot' }))
   fireEvent.click(screen.getByRole('button', { name: taskZh.soundTiming }))
   fireEvent.click(screen.getByRole('menuitem', { name: taskZh.soundAlways }))
   expect(preferences).toHaveBeenCalledWith(expect.objectContaining({ soundTiming: 'always' }))

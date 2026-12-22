@@ -74,6 +74,31 @@ function expectCleared(row: HTMLElement): void {
   }
 }
 
+it('cancels a queued Turn fold on immediate reopen or viewport disposal', async () => {
+  const group = rowWithHeight(48)
+  group.dataset.stepProcess = ''
+  const empty = rowWithHeight(0)
+  empty.dataset.turnProcessMember = 'true'
+  const hide = vi.fn()
+  const hideEmpty = vi.fn()
+  motion.collapse(group, hide, true)
+  motion.collapse(empty, hideEmpty, true)
+  expect(motion.foldActive()).toBe(true)
+  motion.reveal(group)
+  await Promise.resolve()
+  expect(hideEmpty).toHaveBeenCalledTimes(1)
+  expectCleared(empty)
+  expect(motion.foldActive()).toBe(false)
+  expect(group.style.height).toBe('48px')
+  transitionEnd(group, 'height')
+  expectCleared(group)
+  motion.collapse(group, hide, true)
+  motion.clear()
+  await Promise.resolve()
+  expectCleared(group)
+  expect(hide).not.toHaveBeenCalled()
+})
+
 interface HiddenRowProps {
   readonly motion: FlowMotionRows
   readonly hidden: boolean

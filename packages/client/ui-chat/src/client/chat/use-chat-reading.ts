@@ -26,6 +26,7 @@ type PositionStore = ChatViewSlotProps['chatScroll']
 /** Owns reading policy and its cancellable sampling work, without DOM access. */
 export class ChatReading {
   private sampleTimer: number | null = null
+  private tailFrame: number | null = null
   private probeFrame: number | null = null
   private sampled: ((sample: ReadingSample) => void) | null = null
 
@@ -87,6 +88,24 @@ export class ChatReading {
     this.commit(landing, true, this.viewport.latestTurn)
   }
 
+  /** Batch successive live commits. A resize, explicit landing or reader action supersedes the frame. */
+  requestTail(): void {
+    if (this.tailFrame !== null) return
+    if (typeof requestAnimationFrame !== 'function') {
+      this.followTail()
+      return
+    }
+    this.tailFrame = requestAnimationFrame(() => {
+      this.tailFrame = null
+      if (!this.pending && this.followingTail && !this.viewport.motion.foldActive()) this.followTail()
+    })
+  }
+
+  private cancelTail(): void {
+    if (this.tailFrame !== null) cancelAnimationFrame(this.tailFrame)
+    this.tailFrame = null
+  }
+
   /**
    * Follow the tail on the active fold's animation clock.
    * @param input - whether the reader's own input requests the landing rather than a content change.
@@ -114,6 +133,7 @@ export class ChatReading {
 
   /** Stop a native follow animation where it is; the next sampled position decides follow intent. */
   interruptFollow(): void {
+    this.cancelTail()
     this.viewport.interruptFollow(this.follow)
   }
 
@@ -225,6 +245,7 @@ export class ChatReading {
   }
 
   private cancelPending(): void {
+    this.cancelTail()
     if (this.sampleTimer !== null) window.clearTimeout(this.sampleTimer)
     if (this.probeFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.probeFrame)
     this.sampleTimer = null

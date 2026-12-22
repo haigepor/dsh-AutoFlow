@@ -55,6 +55,18 @@ function responseText(node: ChatNode): string {
 }
 
 /**
+ * For an in-place update only visible text or a visibility change can affect a rail item.
+ * @param before - previous node at the same location.
+ * @param after - updated node of the same kind.
+ * @returns whether to revisit this Turn's anchor and previews.
+ */
+export function affectsNavigation(before: ChatNode, after: ChatNode): boolean {
+  if (isVisibleChatNode(before) !== isVisibleChatNode(after)) return true
+  if (after.kind === 'assistant-step') return responseText(before) !== responseText(after)
+  return after.kind === 'user' && promptText(before) !== promptText(after)
+}
+
+/**
  * Whether two items carry the same rail state, so the reader can keep its array.
  * @param left - previously published item, when the Turn had one.
  * @param right - freshly derived item, when the Turn still has one.
@@ -81,17 +93,26 @@ export function turnNavigationItem(
   locations: ChatLocationNodeIndex,
   nodes: ChatNodeStore,
 ): TurnNavigationItem | undefined {
-  const loaded = locations.getTurn(turn)
-    .map(key => nodes.get(key))
-    .filter((node): node is ChatNode => node !== undefined && isVisibleChatNode(node as ChatNode))
-  const user = loaded.find(node => node.kind === 'user')
-  const anchor = user ?? loaded[0]
-  if (anchor === undefined) return undefined
-  const response = loaded.findLast(node => responseText(node) !== '')
-  return {
-    turn,
-    anchorKey: anchor.key,
-    prompt: user === undefined ? '' : promptText(user),
-    response: response === undefined ? '' : responseText(response),
+  const keys = locations.getTurn(turn)
+  let anchor: ChatNode | undefined
+  for (const key of keys) {
+    const node = nodes.get(key) as ChatNode | undefined
+    if (!node || !isVisibleChatNode(node)) continue
+    anchor ??= node
+    if (node.kind === 'user') {
+      anchor = node
+      break
+    }
   }
+  if (!anchor) return undefined
+  let response = ''
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const key = keys[i]
+    if (key === undefined) continue
+    const node = nodes.get(key) as ChatNode | undefined
+    if (!node || !isVisibleChatNode(node)) continue
+    response = responseText(node)
+    if (response !== '') break
+  }
+  return { turn, anchorKey: anchor.key, prompt: promptText(anchor), response }
 }

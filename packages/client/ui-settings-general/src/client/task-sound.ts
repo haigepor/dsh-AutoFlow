@@ -1,5 +1,5 @@
 /**
- * Pure-TypeScript notification sound synthesis, scenario selection, and Web Audio API playback.
+ * Pure-TypeScript notification sound synthesis, and Web Audio API playback.
  * Acoustic recipes mirror `apps/desktop/src/task-sound.ts` so desktop background chimes and
  * in-app previews sound identical without shipping binary audio assets.
  */
@@ -26,14 +26,6 @@ export const DEFAULT_TASK_SOUNDS: Readonly<TaskSoundMap> = {
 
 export const DEFAULT_TASK_SOUND_TIMING: TaskSoundTiming = 'background'
 export const TASK_SOUND_SAMPLE_RATE = 44_100
-
-const ERROR_OUTCOMES = new Set(['error', 'failed', 'blocked', 'max-tokens', 'budget-exhausted', 'source-exhausted'])
-const SCENARIO_PRIORITY: Record<TaskSoundScenario, number> = {
-  attention: 3,
-  error: 2,
-  update: 1,
-  completed: 0,
-}
 
 /** @param value - candidate value. @returns true when value is a playable sound preset. */
 export function isTaskSoundPreset(value: unknown): value is TaskSoundPreset {
@@ -65,32 +57,6 @@ export function normalizeTaskSounds(raw: unknown): TaskSoundMap {
     if (isTaskSoundChoice(candidate)) result[scenario] = candidate
   }
   return result
-}
-
-/**
- * Map a task notification entry to its semantic sound scenario.
- * @param entry - entry source and outcome.
- * @returns sound scenario key.
- */
-export function classifyTaskSoundScenario(entry: { readonly source: string; readonly outcome: string }): TaskSoundScenario {
-  if (entry.source === 'interaction') return 'attention'
-  if (entry.outcome === 'completed') return 'completed'
-  if (ERROR_OUTCOMES.has(entry.outcome)) return 'error'
-  return 'update'
-}
-
-/**
- * Pick the highest-priority scenario from a coalesced notification batch.
- * @param entries - non-empty notification batch.
- * @returns dominant scenario (`attention` > `error` > `update` > `completed`).
- */
-export function pickBatchSoundScenario(entries: readonly { readonly source: string; readonly outcome: string }[]): TaskSoundScenario {
-  let chosen: TaskSoundScenario = 'completed'
-  for (const entry of entries) {
-    const candidate = classifyTaskSoundScenario(entry)
-    if (SCENARIO_PRIORITY[candidate] > SCENARIO_PRIORITY[chosen]) chosen = candidate
-  }
-  return chosen
 }
 
 export interface TaskSoundSettings {
@@ -294,7 +260,7 @@ export function synthesizeTaskSoundPcm(preset: TaskSoundPreset, sampleRate = TAS
   return samples
 }
 
-type WebkitAudioWindow = Window & { webkitAudioContext?: typeof AudioContext }
+type AudioWindow = { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }
 
 let sharedContext: AudioContext | null = null
 let activeSource: AudioBufferSourceNode | null = null
@@ -303,7 +269,8 @@ const bufferCache = new Map<TaskSoundPreset, AudioBuffer>()
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
   if (sharedContext && sharedContext.state !== 'closed') return sharedContext
-  const Ctor = window.AudioContext ?? (window as WebkitAudioWindow).webkitAudioContext
+  const audio: AudioWindow = window
+  const Ctor = audio.AudioContext ?? audio.webkitAudioContext
   if (!Ctor) return null
   try {
     sharedContext = new Ctor()

@@ -1,0 +1,8 @@
+{
+  "id": "chat-image-set",
+  "category": "improvements",
+  "text": {
+    "en": "When a response finishes, its generated images share one preview. Select a thumbnail on the right or use the arrow keys to switch images.",
+    "zh-CN": "回复完成后，本轮生成的多张图片合为一组。点击右侧缩略图或按方向键即可切换左侧主图。"
+  }
+}

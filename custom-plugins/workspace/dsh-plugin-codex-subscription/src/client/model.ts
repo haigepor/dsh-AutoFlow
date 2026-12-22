@@ -58,10 +58,12 @@ export interface GalleryImage extends ImageViewAsset { key: string; taskId: stri
 /** Merge task assets without duplicating the same image across result polls.
  * @param view Same-Session resource value.
  * @param current Current call's durable fallback.
+ * @param group Other dispatches from the same completed Turn.
  * @returns Images in creation order with stable selection keys.
  */
-export function sessionGallery(view: ImageSessionView | undefined, current: ImageViewTask | undefined): GalleryImage[] {
+export function sessionGallery(view: ImageSessionView | undefined, current: ImageViewTask | undefined, group: readonly ImageViewTask[] = []): GalleryImage[] {
   const tasks = new Map((view?.tasks ?? []).map(task => [task.taskId, task]))
+  for (const task of group) tasks.set(task.taskId, task)
   if (current) tasks.set(current.taskId, current)
   const images = new Map<string, GalleryImage>()
   for (const task of [...tasks.values()].sort((a, b) => a.createdAt - b.createdAt)) for (const asset of task.assets) {

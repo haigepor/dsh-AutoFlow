@@ -1,0 +1,8 @@
+{
+  "id": "chat-progress-stages",
+  "category": "improvements",
+  "text": {
+    "en": "Long tasks now show several step groups you can expand independently. Routine updates stay inside the groups, while key results and blockers remain visible.",
+    "zh-CN": "长任务按阶段显示多个短标题，可分别展开查看。常规调整收进组内，减少重复汇报，关键结果和阻塞仍单独显示。"
+  }
+}

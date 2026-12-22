@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261218.4",
+  "items": [
+    {
+      "id": "chat-progress-stages",
+      "category": "improvements",
+      "text": {
+        "en": "Long tasks now show several step groups you can expand independently. Routine updates stay inside the groups, while key results and blockers remain visible.",
+        "zh-CN": "长任务按阶段显示多个短标题，可分别展开查看。常规调整收进组内，减少重复汇报，关键结果和阻塞仍单独显示。"
+      }
+    },
+    {
+      "id": "chat-single-line-heading",
+      "category": "improvements",
+      "text": {
+        "en": "Collapsed steps stay on one line, even for long commands. Live previews stay sharp, the last icon remains between actions, and the clock hand turns while waiting for results.",
+        "zh-CN": "收起步骤面板时，长命令也只占一行。思考预览不再模糊，步骤切换时保留上一个图标，等待结果时钟表指针会转动。"
+      }
+    }
+  ]
+}

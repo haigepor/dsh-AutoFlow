@@ -32,6 +32,18 @@ function meter(values: Record<string, unknown>, translate: ContextMeterProps['t'
 }
 
 describe('ContextMeter', () => {
+  it('marks the host threshold separately from occupied context', () => {
+    const view = meter({
+      contextPressure: { projectedTokens: 228_787, contextWindow: 360_000 },
+      contextBudget: { budget: { contextWindow: 360_000, thresholdTokens: 273_984, outputTokens: 65_536, headroomTokens: 20_480 } },
+    })
+    fireEvent.click(view.getByRole('button', { name: '上下文已用 64%' }))
+    const panel = view.getByRole('dialog')
+    expect(panel.textContent).toContain('76.11%')
+    expect(panel.textContent).toContain('自动压缩阈值')
+    expect(panel.querySelector<HTMLElement>(`.${css.marker}`)?.style.left).toContain('76.1')
+  })
+
   it('computes occupancy only when both a numerator and capacity are known', () => {
     expect(contextOccupancy({ pressureTokens: 32_000, projectedTokens: 6_000, contextWindow: 128_000 }))
       .toEqual({ percent: 5, usedTokens: 6_000, contextWindow: 128_000 })

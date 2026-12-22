@@ -1,0 +1,349 @@
+.error { display: inline-flex; color: var(--dsw-alias-state-error-primary); }
+
+.glyph {
+  display: block;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ink { fill: currentColor; stroke: none; }
+.glyph[data-running] { color: var(--dsw-alias-link); }
+.tracer, .scan, .line, .caret, .sheet, .loading, .click, .match, .focusLine { display: none; }
+.brake { fill: currentColor; stroke: currentColor; stroke-width: .55; }
+.face, .display, .reveal, .landscape, .highlight, .bubble, .progress, .commit, .solution {
+  fill: currentColor;
+  stroke: none;
+  fill-opacity: 0;
+}
+.solution { fill-opacity: .18; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .glyph[data-running] .track { opacity: .49; }
+  .glyph[data-running] .tracer {
+    display: inline;
+    stroke-width: 1.55;
+    stroke-dasharray: 100 104;
+    animation: draw 2.1s ease-in-out infinite;
+  }
+
+  .glyph[data-running] .first { animation-delay: -.15s; }
+  .glyph[data-running] .next { animation-delay: -1.8s; }
+  .glyph[data-running] .end { animation-delay: -1.35s; }
+  .glyph[data-running] .flow { animation: pass 1.65s ease-in-out infinite; }
+  .glyph[data-running] .loop {
+    stroke-dasharray: 32 68;
+    animation: orbit 2s linear infinite;
+  }
+
+  .glyph[data-running] .caret, .glyph[data-running] .sheet,
+  .glyph[data-running] .match, .glyph[data-running] .focusLine,
+  .glyph[data-running] .loading, .glyph[data-running] .click { display: inline; }
+  .glyph[data-running] .bubble, .glyph[data-running] .commit, .glyph[data-running] .progress { fill-opacity: 1; }
+  .glyph[data-running] .highlight { fill-opacity: .34; }
+  .glyph[data-running] .match { fill: currentColor; stroke: none; animation: receive 1.8s linear infinite; }
+  .glyph[data-running] .ratchet {
+    transform-origin: 10.15px 5.85px;
+    animation: engage 1.65s ease-in-out infinite;
+  }
+  .glyph[data-running] .sweep {
+    transform-origin: 6.9px 6.9px;
+    animation: spin 1.8s linear infinite;
+  }
+
+  .glyph[data-running] .spin { transform-origin: 8px 8px; animation: spin 2.2s linear infinite; }
+  .glyph[data-running] .needle { transform-origin: 8px 10px; animation: measure 2.6s ease-in-out infinite; }
+  .glyph[data-running] .pen { transform-origin: 4.8px 10.5px; animation: write 2.1s ease-in-out infinite; }
+  .glyph[data-running] .line {
+    display: inline;
+    stroke-dasharray: 100 104;
+    animation: underline 2.1s ease-in-out infinite;
+  }
+
+  .glyph[data-running] .liquid { animation: swirl 1.65s ease-in-out infinite; }
+  .glyph[data-running] .meridian { animation: longitude 3.3s linear infinite; }
+  .glyph[data-running] .meridian.alt { animation-delay: -1.1s; }
+  .glyph[data-running] .meridian.last { animation-delay: -2.2s; }
+  .glyph[data-running] .scan {
+    display: inline;
+    stroke-width: 1.55;
+    animation: scan 1.95s cubic-bezier(.35, 0, .65, 1) infinite;
+  }
+
+  .glyph[data-running] .layer {
+    fill: currentColor;
+    animation: assemble 2.4s cubic-bezier(.2, .7, .3, 1) infinite;
+  }
+  .glyph[data-running] .layer.next { animation-delay: -2s; --dsh-layer-inset: 0.85px; }
+  .glyph[data-running] .layer.end { animation-delay: -1.6s; }
+
+  .glyph[data-running] .iris { animation: aperture 2.3s ease-in-out infinite; }
+  .glyph[data-running] .shutter {
+    transform-origin: 8px 8px;
+    animation: focus 2.3s ease-in-out infinite;
+  }
+
+  .glyph[data-running] .commit { animation: merge 2.5s ease-in-out infinite; }
+  .glyph[data-running] .receive { fill: currentColor; animation: receive 2.5s ease-in-out infinite; }
+  .glyph[data-running] .pointer { animation: point 2.25s ease-in-out infinite; }
+  .glyph[data-running] .click { animation: tap 2.25s ease-out infinite; }
+  .glyph[data-running] .bar { animation: update 2.6s ease-in-out infinite; }
+  .glyph[data-running] .bar.next { animation-delay: -.85s; }
+  .glyph[data-running] .bar.end { animation-delay: -1.7s; }
+  .glyph[data-running] .brake { animation: brake 2s ease-in-out infinite; }
+  .glyph[data-running] .bolt { transform-origin: 8px 8px; fill: currentColor; animation: charge 2.6s ease-in-out infinite; }
+  .glyph[data-running] .send { animation: handoff 1.65s ease-in-out infinite; }
+  .glyph[data-running] .hour { transform-origin: 8px 8px; animation: spin 26.4s linear infinite; }
+  .glyph[data-running] .display { animation: receive 1.65s ease-in-out infinite; }
+
+  .glyph[data-running] .bubble { animation: bubble 1.65s ease-out infinite; }
+  .glyph[data-running] .bubble.next { animation-delay: -.8s; }
+  .glyph[data-running] .input { animation: type 2.35s steps(1) infinite; }
+  .glyph[data-running] .caret { animation: cursor 2.35s steps(1) infinite; }
+  .glyph[data-running] .reveal { animation: expose 1.95s cubic-bezier(.35, 0, .65, 1) infinite; }
+  .glyph[data-running] .spark {
+    transform-origin: 11.8px 4.15px;
+    fill: currentColor;
+    animation: develop 3.3s ease-in-out infinite;
+  }
+  .glyph[data-running] .landscape { animation: expose 1.65s ease-in-out infinite; }
+
+  .glyph[data-running] .corner { fill: currentColor; animation: receive 2.1s ease-in-out infinite; }
+  .glyph[data-running] .highlight, .glyph[data-running] .focusLine { animation: follow 2.45s cubic-bezier(.3, 0, .2, 1) infinite; }
+  .glyph[data-running] .slash { transform-origin: 8px 8px; animation: execute 2.5s ease-in-out infinite; }
+  .glyph[data-running] .sheet { animation: peek 2.7s ease-in-out infinite; }
+  .glyph[data-running] .folder { fill: currentColor; animation: openFolder 2.7s ease-in-out infinite; }
+  .glyph[data-running] .backPage { animation: compare 2.1s ease-in-out infinite; }
+  .glyph[data-running] .loading { animation: transfer 2.1s ease-in-out infinite; }
+  .glyph[data-running] .progress { animation: transfer 2.25s ease-in-out infinite; }
+  .glyph[data-running] .lens { animation: review 2.1s ease-in-out infinite; }
+  .glyph[data-running] .node, .glyph[data-running] .face {
+    fill: currentColor;
+    animation: activate 2.1s ease-in-out infinite;
+  }
+  .glyph[data-running] .node.next, .glyph[data-running] .face.next { animation-delay: -1.45s; }
+  .glyph[data-running] .node.end, .glyph[data-running] .face.end { animation-delay: -.8s; }
+
+  .glyph[data-running] .slider { animation: slide 2.6s ease-in-out infinite; }
+  .glyph[data-running] .reverse { animation-delay: -.35s; --dsh-process-shift: -4px; }
+}
+
+@keyframes draw {
+  0% { stroke-dashoffset: 102; opacity: 0; }
+  6% { opacity: 1; }
+  31%, 49% { stroke-dashoffset: 0; opacity: 1; }
+  75%, 100% { stroke-dashoffset: -102; opacity: 0; }
+}
+
+@keyframes pass {
+  0% { stroke-dashoffset: 102; opacity: 0; }
+  12%, 82% { opacity: 1; }
+  46%, 58% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -102; opacity: 0; }
+}
+
+@keyframes orbit {
+  to { stroke-dashoffset: -100; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes measure {
+  0%, 100% { transform: rotate(-58deg); }
+  35% { transform: rotate(32deg); }
+  51% { transform: rotate(6deg); }
+  72% { transform: rotate(62deg); }
+}
+
+@keyframes write {
+  0%, 10%, 100% { transform: none; }
+  28% { transform: translate(1.2px, -1.2px); }
+  44% { transform: translate(2.35px, -.4px); }
+  69%, 75% { transform: translate(3.95px, -1.95px) rotate(-4deg); }
+  87% { transform: translate(2px, -2.05px) rotate(-7deg); }
+}
+
+@keyframes underline {
+  0%, 10% { stroke-dashoffset: 102; opacity: 0; }
+  28% { stroke-dashoffset: 68; opacity: 1; }
+  44% { stroke-dashoffset: 42; }
+  69%, 75% { stroke-dashoffset: 0; opacity: 1; }
+  96%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes swirl {
+  0%, 100% { d: path("M4.1 9.8C6.7 7.6 9.3 12 11.9 9.8"); }
+  50% { d: path("M4.1 9.8C6.7 12 9.3 7.6 11.9 9.8"); }
+}
+
+@keyframes scan {
+  0% { transform: translateY(-4px); opacity: 0; }
+  20%, 75% { opacity: 1; }
+  94%, 100% { transform: translateY(4px); opacity: 0; }
+}
+
+@keyframes longitude {
+  0% { d: path("M8 1.65C-.4 1.65 -.4 14.35 8 14.35"); opacity: 0; }
+  20%, 80% { opacity: 1; }
+  50% { d: path("M8 1.65C8 1.65 8 14.35 8 14.35"); }
+  100% { d: path("M8 1.65C16.4 1.65 16.4 14.35 8 14.35"); opacity: 0; }
+}
+
+@keyframes slide {
+  0%, 96%, 100% { transform: none; }
+  48% { transform: translateX(var(--dsh-process-shift, 4px)); }
+}
+
+@keyframes assemble {
+  0%, 100% { transform: translateX(var(--dsh-layer-inset, -0.85px)); opacity: .32; fill-opacity: 0; }
+  23% { transform: translateX(0); opacity: 1; fill-opacity: .5; }
+  50%, 75% { transform: translateX(0); opacity: 1; fill-opacity: .12; }
+}
+
+@keyframes aperture {
+  0%, 37%, 74%, 100% { stroke-width: 1.25; }
+  51%, 57% { stroke-width: 3.3; }
+}
+
+@keyframes focus {
+  0%, 18%, 100% { transform: rotate(0); }
+  50%, 65% { transform: rotate(115deg); }
+}
+
+@keyframes merge {
+  0%, 8% { transform: translate(0, 0); opacity: 0; }
+  18% { transform: translate(0, 0); opacity: 1; }
+  38% { transform: translate(-.8px, 3.3px); }
+  55% { transform: translate(-5.9px, 4.7px); }
+  72% { transform: translate(-7.4px, 8.2px); opacity: 1; }
+  78%, 100% { transform: translate(-7.4px, 8.2px); opacity: 0; }
+}
+
+@keyframes receive {
+  0%, 60%, 100% { fill-opacity: 0; }
+  73%, 85% { fill-opacity: .55; }
+}
+
+@keyframes point {
+  0%, 100% { transform: translate(.8px, .85px); }
+  33%, 60% { transform: translate(-.85px, -.35px); }
+  75% { transform: translate(-.25px, .25px); }
+}
+
+@keyframes tap {
+  0%, 30% { opacity: 0; transform: translate(.45px, -.35px); }
+  43% { opacity: 1; }
+  65%, 100% { opacity: 0; transform: translate(-.65px, .65px); }
+}
+
+@keyframes update {
+  0%, 100% { clip-path: inset(0 0 0 0) stroke-box; }
+  30%, 45% { clip-path: inset(0 46% 0 0) stroke-box; }
+  65% { clip-path: inset(0 22% 0 0) stroke-box; }
+}
+
+@keyframes brake {
+  0%, 100% { fill-opacity: .2; stroke-width: 1.2; }
+  45%, 80% { fill-opacity: 1; stroke-width: .55; }
+}
+
+@keyframes charge {
+  0%, 24%, 100% { fill-opacity: 0; transform: skewX(0deg); }
+  42% { fill-opacity: .85; transform: skewX(-4deg); }
+  54% { fill-opacity: .35; }
+  64% { fill-opacity: 1; transform: skewX(0deg); }
+}
+
+@keyframes handoff {
+  0%, 12%, 100% { transform: translateX(-4.25px); }
+  48%, 76% { transform: translateX(0); }
+}
+
+@keyframes bubble {
+  0% { transform: translate(0, 0); opacity: 0; }
+  24% { opacity: 1; }
+  52% { transform: translate(.25px, -2.5px); opacity: 1; }
+  88%, 100% { transform: translate(-.5px, -5.55px); opacity: 0; }
+}
+
+@keyframes type {
+  0%, 87% { clip-path: inset(0 100% 0 0) stroke-box; }
+  20% { clip-path: inset(0 60% 0 0) stroke-box; }
+  38% { clip-path: inset(0 20% 0 0) stroke-box; }
+}
+
+@keyframes cursor {
+  0%, 87% { transform: none; opacity: 1; }
+  20% { transform: translateX(2px); }
+  38%, 73% { transform: translateX(4px); opacity: 1; }
+  56% { opacity: 0; }
+}
+
+@keyframes expose {
+  0% { clip-path: inset(0 0 100% 0) stroke-box; fill-opacity: .32; }
+  75% { fill-opacity: .22; }
+  94%, 100% { clip-path: inset(0) stroke-box; fill-opacity: 0; }
+}
+
+@keyframes develop {
+  0%, 100% { transform: rotate(0); fill-opacity: .05; }
+  26%, 72% { fill-opacity: .95; }
+  46%, 52% { transform: rotate(90deg); fill-opacity: .1; }
+}
+
+@keyframes follow {
+  0%, 22% { transform: none; opacity: 1; }
+  32%, 52% { transform: translateY(3px); }
+  62%, 82% { transform: translateY(6px); opacity: 1; }
+  94% { transform: translateY(6px); opacity: 0; }
+  95%, 100% { transform: none; opacity: 0; }
+}
+
+@keyframes execute {
+  0%, 76%, 100% { transform: rotate(0); }
+  22%, 52% { transform: rotate(-17deg); opacity: 1; }
+  38% { opacity: .28; }
+}
+
+@keyframes peek {
+  0%, 22%, 85%, 100% { opacity: 0; clip-path: inset(0 100% 0 0) stroke-box; }
+  42%, 65% { opacity: 1; clip-path: inset(0) stroke-box; }
+}
+
+@keyframes openFolder {
+  0%, 95%, 100% { fill-opacity: .06; d: path("M1.45 12.6 3 7.2Q3.2 6.7 4 6.7H14Q15 6.7 14.7 7.7L13.35 12.65Q13.1 13.5 12.2 13.5H2.25Q1.2 13.5 1.45 12.6Z"); }
+  35%, 70% { fill-opacity: .32; d: path("M1.45 12.6 3.7 9Q4 8.5 4.8 8.5H14Q15 8.5 14.7 9.5L13.35 12.65Q13.1 13.5 12.2 13.5H2.25Q1.2 13.5 1.45 12.6Z"); }
+}
+
+@keyframes compare {
+  0%, 100% { transform: none; }
+  34%, 65% { transform: translate(-1.2px, 1.2px); }
+}
+
+@keyframes transfer {
+  0% { clip-path: inset(0 100% 0 0) stroke-box; opacity: 1; }
+  52% { clip-path: inset(0 36% 0 0) stroke-box; }
+  76%, 88% { clip-path: inset(0) stroke-box; opacity: 1; }
+  100% { clip-path: inset(0) stroke-box; opacity: 0; }
+}
+
+@keyframes review {
+  0%, 100% { transform: none; }
+  33% { transform: translate(-1.1px, .1px); }
+  66% { transform: translate(-.4px, 1.15px); }
+}
+
+@keyframes activate {
+  0%, 67%, 100% { fill-opacity: .04; }
+  24%, 38% { fill-opacity: .62; }
+}
+
+@keyframes engage {
+  0%, 15% { transform: rotate(0); }
+  40%, 56% { transform: rotate(60deg); }
+  84%, 100% { transform: rotate(120deg); }
+}

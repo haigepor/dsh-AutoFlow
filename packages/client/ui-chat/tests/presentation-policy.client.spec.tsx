@@ -20,12 +20,13 @@ describe('Chat presentation policy', () => {
   ] as const)('maps %s to stable presentation capabilities', (mode, foldCompletedTurns, stepGrouping, settledReasoningPreview, liveProcessDetail) => {
     const policy = presentationPolicyFor(mode)
     expect(policy).toEqual({
-      mode, collapseTiming: 'completion', foldedReplies: 'final', foldCompletedTurns, stepGrouping, settledReasoningPreview,
+      mode, collapseTiming: 'completion', foldedReplies: 'milestones', foldCompletedTurns, stepGrouping, settledReasoningPreview,
       liveProcessDetail, programCallsOpen: mode === 'verbose',
     })
     expect(presentationPolicyFor(mode)).toBe(policy)
     expect(presentationPolicyFor(mode, 'completion')).toBe(policy)
-    expect(presentationPolicyFor(mode, 'completion', 'final')).toBe(policy)
+    expect(presentationPolicyFor(mode, 'completion', 'milestones')).toBe(policy)
+    expect(presentationPolicyFor(mode, 'completion', 'final')).toEqual({ ...policy, foldedReplies: 'final' })
     const deferred = presentationPolicyFor(mode, 'next-input')
     expect(deferred).toEqual({ ...policy, collapseTiming: 'next-input' })
     expect(presentationPolicyFor(mode, 'next-input')).toBe(deferred)
@@ -35,20 +36,20 @@ describe('Chat presentation policy', () => {
     expect(presentationPolicyFor(mode, 'completion', 'all')).toBe(allReplies)
   })
 
-  it('keeps all sixteen mode, timing, and folded-reply policies distinct and stable', () => {
+  it('keeps all twenty-four mode, timing, and folded-reply policies distinct and stable', () => {
     const policies = new Set<ChatPresentationPolicy>()
     for (const mode of ['compact', 'standard', 'detailed', 'verbose'] as const) {
       for (const timing of COLLAPSE_TIMINGS) {
         for (const replies of FOLDED_REPLIES) policies.add(presentationPolicyFor(mode, timing, replies))
       }
     }
-    expect(policies.size).toBe(16)
+    expect(policies.size).toBe(24)
   })
 
   it('forwards all three preferences and removes their subscriptions on disposal', () => {
     const mode = createSnapshotStore<TranscriptViewMode>('compact')
     const timing = createSnapshotStore<CollapseTiming>('completion')
-    const replies = createSnapshotStore<FoldedReplies>('final')
+    const replies = createSnapshotStore<FoldedReplies>('milestones')
     const policy = derivePresentationPolicy(mode, timing, replies)
     const listener = vi.fn()
     const dispose = policy.subscribe(listener)

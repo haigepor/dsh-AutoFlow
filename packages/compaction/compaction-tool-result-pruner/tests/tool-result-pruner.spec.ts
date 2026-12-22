@@ -88,6 +88,17 @@ function appendToolStep(
 }
 
 describe('tool-result pruning configuration', () => {
+  it('recovers the requested space without rewriting earlier cached results', async () => {
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('price-tail') })
+    const first = appendToolStep(session, 1, 'first', [{ type: 'text', text: 'a'.repeat(400) }])
+    const last = appendToolStep(session, 2, 'last', [{ type: 'text', text: 'b'.repeat(400) }])
+    const pruner = service()
+    expect(pruner.pruneSession(session, 1).pruned.map(item => item.originalSeq)).toEqual([last])
+    expect(session.surface.nodes).toContain(first)
+    expect(pruner.pruneSession(session, 1000).pruned.map(item => item.originalSeq)).toEqual([first])
+  })
+
   it('preserves a logged image offload when pruning the same result later', async () => {
     const ctx = serviceContext()
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('prune-offloaded'), projections: [imageOffloadProjection] })

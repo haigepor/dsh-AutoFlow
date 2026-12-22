@@ -713,12 +713,12 @@ function runningContent(container: HTMLElement): HTMLElement | null {
   return container.querySelector<HTMLElement>('[data-chat-running] > :last-child')
 }
 
-function withClock(time: number, run: () => void): () => void {
-  return () => {
+function withClock(time: number, run: () => void | Promise<void>): () => Promise<void> {
+  return async () => {
     vi.useFakeTimers()
     try {
       vi.setSystemTime(time)
-      run()
+      await run()
     } finally {
       cleanup()
       vi.useRealTimers()
@@ -1174,11 +1174,11 @@ describe('ChatView', () => {
     expect(view.queryByRole('textbox', { name: outside.key })).toBeNull()
   })
 
-  it('retains command history in standard mode and restores the first hidden run from Compact', () => {
+  it('keeps every run directly accessible when switching between Standard and Compact', () => {
     const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
     const nodes: ConversationNode[] = [userInTurn(1, 'review', 1)]
     for (let step = 1; step <= 11; step++) {
-      nodes.push(assistant(step * 2, 'note ' + step, 1, step), toolResult(step * 2 + 1, 'run-' + step))
+      nodes.push(assistant(step * 2, `note ${String(step)}`, 1, step), toolResult(step * 2 + 1, `run-${String(step)}`))
     }
     const source = chatSnapshotFixture({ nodes, turnTimings: new Map([[1, { startTime: 0 }]]) })
     const h = makeHarness({ chat: installGroupedSnapshot(builder, state, groups, source) }, { running: true })
@@ -1188,12 +1188,14 @@ describe('ChatView', () => {
     const runs = () => view.container.querySelectorAll('[data-chat-group-key]').length
     expect(runs()).toBe(11)
     act(() => { h.setTranscriptView('compact') })
-    expect(runs()).toBe(8)
-    const earlier = view.getByRole('button', { name: /更早的 3 步/ })
-    fireEvent.click(earlier)
     expect(runs()).toBe(11)
-    fireEvent.click(earlier)
-    expect(runs()).toBe(8)
+    expect(view.queryByRole('button', { name: /更早的 3 步/ })).toBeNull()
+    const first = view.container.querySelector('[data-chat-group-key] button[aria-expanded]')
+    if (!(first instanceof HTMLElement)) throw new Error('missing first process summary')
+    fireEvent.click(first)
+    expect(first.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(first)
+    expect(first.getAttribute('aria-expanded')).toBe('false')
     act(() => { h.setTranscriptView('standard') })
     expect(runs()).toBe(11)
   })
@@ -1491,7 +1493,7 @@ describe('ChatView', () => {
     const tool = snapshot.nodes.values().find(node => node.kind === 'tool-call')
     if (tool?.kind !== 'tool-call') throw new Error('workflow tool fixture is missing')
     const failedChild = { ...toolResult(2, 'nested-read', 'read'), isError: true }
-    act(() => publish([{ ...tool, data: { root: { ...originalTool, subCalls: [failedChild] } } }]))
+    act(() => { publish([{ ...tool, data: { root: { ...originalTool, subCalls: [failedChild] } } }]) })
     const failure = h.props.t('message.toolError')
     expect(photo.textContent).toContain(failure)
     expect(view.getByRole('button', { name: `subject ${failure}` })).toBe(subject)
@@ -1696,14 +1698,14 @@ describe('ChatView', () => {
   )
 
   it.each(['compact', 'standard', 'detailed'] as const)(
-    'retains manual open and closed choices when the latest %s Turn becomes history', (mode) => {
+    'retains manual open and closed choices when the latest %s Turn becomes history', async (mode) => {
       const h = makeCompletionHarness(mode, 'next-input')
       const view = render(<h.ChatView {...h.props} />)
       act(() => { h.complete() })
       const root = view.container.querySelector<HTMLElement>('[data-chat-group-key][data-chat-turn="2"]')!
       const control = view.container.querySelector<HTMLButtonElement>('[data-turn-process="2"]')!
       expect(control.getAttribute('aria-expanded')).toBe('true')
-      fireEvent.click(control)
+      await act(async () => { fireEvent.click(control) })
       expect(control.getAttribute('aria-expanded')).toBe('false')
       expect(root.getAttribute('hidden')).toBe('until-found')
       act(() => { h.setSession({ running: false }) })
@@ -1995,7 +1997,8 @@ describe('ChatView', () => {
     expect(header.getAttribute('data-process-activity')).toBe('thinking')
     expect(header.textContent).toBe(title)
     act(() => { h.setTranscriptView('standard') })
-    expect(header.textContent).toBe(title)
+    expect(header.textContent).toContain(title)
+    expect(header.querySelector('[data-live-step-preview]')?.textContent).toBe('weighing results')
   })
 
   it('holds the completed-work thinking title for its minimum time when a tool starts', () => {
@@ -3612,7 +3615,7 @@ describe('ChatView', () => {
     })
     let resize: () => void
     vi.stubGlobal('ResizeObserver', class implements ResizeObserver {
-      constructor(callback: ResizeObserverCallback) { resize = () => callback([], this) }
+      constructor(callback: ResizeObserverCallback) { resize = () => { callback([], this) } }
       observe(): void {}
       unobserve(): void {}
       disconnect(): void {}
@@ -3621,11 +3624,11 @@ describe('ChatView', () => {
     const label = view.getByText('1 次工具调用')
     let width = 30
     Object.defineProperties(label, { clientWidth: { get: () => width }, scrollWidth: { value: 80 } })
-    act(() => resize())
+    act(() => { resize() })
     expect(view.getByTitle('1 次工具调用').contains(view.getByText('1'))).toBe(true)
     expect(view.getByTitle('12小时59分59秒').contains(view.getByText('12:59:59'))).toBe(true)
     width = 100
-    act(() => resize())
+    act(() => { resize() })
     expect(view.queryByTitle('1 次工具调用')).toBeNull()
     expect(view.queryByText('1')).toBeNull()
     expect(label.hasAttribute('data-compact')).toBe(false)
@@ -3651,7 +3654,7 @@ describe('ChatView', () => {
     expect(view.getByText('Unverified').closest('details, [hidden]')).toBeNull()
   })
 
-  it('folds Think and Tool rows around visible replies without unmounting them', () => {
+  it('folds Think and Tool rows around visible replies without unmounting them', async () => {
     const first = {
       ...assistant(2, 'earlier reply', 1, 1),
       blocks: [
@@ -3692,7 +3695,7 @@ describe('ChatView', () => {
     expect(members.map(member => member.getAttribute('hidden'))).toEqual([null, null])
     expect(reasoning()).toBeNull()
 
-    fireEvent.click(toggle)
+    await act(async () => { fireEvent.click(toggle) })
     expect(members.map(member => member.getAttribute('hidden'))).toEqual(['until-found', 'until-found'])
     fireEvent(members[0]!, new Event('beforematch'))
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
@@ -4150,7 +4153,7 @@ describe('ChatView', () => {
     expect(view.getByLabelText('回到底部')).toBeTruthy()
   })
 
-  it('keeps a focused process row visible when a live Turn completes', withClock(2_000, () => {
+  it('keeps a focused process row visible when a live Turn completes', withClock(2_000, async () => {
     const process = reasoningAssistant(2, 'inspect the repository', 1, 1)
     const h = makeHarness({
       nodes: [user(1, 'question'), process],
@@ -4177,7 +4180,7 @@ describe('ChatView', () => {
     expect(processRow.getAttribute('hidden')).toBeNull()
     expect(document.activeElement).toBe(thinkToggle)
 
-    fireEvent.click(processToggle)
+    await act(async () => { fireEvent.click(processToggle) })
     expect(document.activeElement).toBe(processToggle)
     expect(processToggle.getAttribute('aria-expanded')).toBe('false')
     expect(processRow.getAttribute('hidden')).toBe('until-found')
@@ -4945,7 +4948,7 @@ describe('ChatView', () => {
     expect(unmounted).not.toHaveBeenCalled()
   })
 
-  it('replaces a missed checkpoint status with its short response outside the tool group', withClock(100_000, () => {
+  it('never shows mechanical system-progress counters and promotes the checkpoint response outside the tool group', withClock(100_000, () => {
     const progress = (seq: number, step: number, text: string, callId: string): AssistantMessageNode => ({
       ...assistant(seq, text, 1, step),
       blocks: [{ kind: 'text', text }, { kind: 'tool-call', name: 'bash', argsRaw: '{}', callId }],
@@ -4962,14 +4965,14 @@ describe('ChatView', () => {
     h.setGrouped(groups)
     h.setTranscriptView('compact')
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.container.querySelector('[data-progress-fallback]')?.textContent).toContain('已收到 1 条工具结果 · 编辑或写入成功 1 次')
+    expect(view.container.querySelector('[data-progress-fallback]')).toBeNull()
     act(() => { h.set({ chat: project({ nodes: [...nodes, progress(5, 2, 'Configuration verified', 'b'),
       { ...toolResult(6, 'b'), turn: 1, step: 2 }] }) }) })
     expect(view.getByText('Configuration verified').closest('[data-chat-group-key]')).toBeNull()
     expect(view.container.querySelector('[data-progress-fallback]')).toBeNull()
   }))
 
-  it('shows a single factual status during a slow call and withdraws it after visible prose', withClock(539_000, () => {
+  it('keeps long-running status clean without a mechanical system-progress counter banner', withClock(539_000, () => {
     const nodes = [userInTurn(1, 'go', 1), { ...toolResult(2, 'read', 'read'), turn: 1, step: 1 }]
     const h = makeHarness({
       nodes,
@@ -4977,14 +4980,10 @@ describe('ChatView', () => {
       turnTimings: new Map([[1, { startTime: 0 }]]),
     }, { running: true })
     const view = render(<h.ChatView {...h.props} />)
-    const status = () => view.container.querySelector('[data-progress-fallback]')
-    expect(status()).toBeNull()
-    act(() => { vi.advanceTimersByTime(1_000) })
-    expect(status()?.textContent).toBe('系统进度 · 已收到 1 条工具结果 · 已读取文件')
-    act(() => { vi.advanceTimersByTime(5_000) })
-    expect(view.container.querySelectorAll('[data-progress-fallback]')).toHaveLength(1)
-    act(() => { h.setChat({ nodes: [...nodes, { ...assistant(4, 'A verified finding', 1, 3), time: 545_000 }], runningCalls: [] }) })
-    expect(status()).toBeNull()
+    expect(view.container.querySelector('[data-progress-fallback]')).toBeNull()
+    act(() => { vi.advanceTimersByTime(6_000) })
+    expect(view.container.querySelector('[data-progress-fallback]')).toBeNull()
+    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+分\d+秒 ···$/)
   }))
 
   it('the running clock uses turn/start, ignores steering, and stays out of the live region', withClock(126_000, () => {

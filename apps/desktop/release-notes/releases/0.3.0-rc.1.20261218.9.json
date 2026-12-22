@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261218.9",
+  "items": [
+    {
+      "id": "chat-image-set",
+      "category": "improvements",
+      "text": {
+        "en": "When a response finishes, its generated images share one preview. Select a thumbnail on the right or use the arrow keys to switch images.",
+        "zh-CN": "回复完成后，本轮生成的多张图片合为一组。点击右侧缩略图或按方向键即可切换左侧主图。"
+      }
+    },
+    {
+      "id": "chat-inline-image-results",
+      "category": "improvements",
+      "text": {
+        "en": "Generated images appear below the step title at their original aspect ratio. Open an image directly or expand the title to review screenshots, references and generation details.",
+        "zh-CN": "生成的图片按原比例直接显示在步骤标题下方。点击图片可放大，展开标题可查看截图、参考图和生图过程。"
+      }
+    },
+    {
+      "id": "chat-step-carousel",
+      "category": "improvements",
+      "text": {
+        "en": "New steps slide into the current heading from below. When only the status changes, the title stays in place.",
+        "zh-CN": "同组的新步骤从下方滑入，图标平滑切换。仅状态变化时，主标题保持不动。"
+      }
+    },
+    {
+      "id": "chat-turn-fold-layout",
+      "category": "fixes",
+      "text": {
+        "en": "Completed replies with many step groups now expand and collapse together without a delay between groups.",
+        "zh-CN": "已完成的回复包含多组步骤时，各组同步展开和收起，减少点击后的停顿。"
+      }
+    },
+    {
+      "id": "context-budget",
+      "category": "improvements",
+      "text": {
+        "en": "See when automatic compaction starts and how long the model takes to respond after switching. With a 360K window and 65,536 output tokens, the default threshold is now 76.11%.",
+        "zh-CN": "上下文面板显示实际压缩阈值，切换模型后可查看首次响应耗时和缓存读取量。360K 窗口预留 65,536 个输出 token 时，默认压缩阈值调整为 76.11%。"
+      }
+    },
+    {
+      "id": "live-step-preview",
+      "category": "fixes",
+      "text": {
+        "en": "The step disclosure arrow stays beside the status while long live previews scroll smoothly.",
+        "zh-CN": "实时思考预览更新时，展开箭头固定在步骤状态旁，长文本平滑向左滚动。"
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261217.6",
+  "items": [
+    {
+      "id": "progress-and-step-titles",
+      "category": "improvements",
+      "text": {
+        "en": "Long tasks prompt for updates even when individual tools take several minutes. By default, key results and blockers stay visible when work details collapse. New step titles use the selected language even when a tool description is in another language.",
+        "zh-CN": "长任务中，即使单次操作耗时较久，也会提醒 AI 汇报进展。收起整轮工作步骤后，默认保留关键结果和阻塞原因。新步骤标题按所选语言显示，展开可查看原始记录。"
+      }
+    }
+  ]
+}

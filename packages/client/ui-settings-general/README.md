@@ -31,7 +31,9 @@ Below 840px, the full-window Settings page places navigation above its content. 
 <a id="use-this-package"></a>
 ## Use this package
 
-Open **Task notifications** in the sidebar to review session replies, requests for input and image task results. On Windows, the taskbar shows a number by default. In **Settings → General → Notifications**, switch to a dot, hide the badge or enable desktop banners. Dismissing a banner leaves the result unread. Opening a request never approves it.
+In **Settings → General → Step title language**, choose the language the AI uses for new step titles. The default is English. Changing it leaves existing titles, replies and the UI language unchanged.
+
+On Windows, open **Task notifications** from the tray. Normal completions update the unread badge and play the selected sound. If you enable background job notifications, their results appear in the inbox without increasing the taskbar badge. When the app is in the background, requests for input and failures also show a card. Click it to open the task without approving anything. Dismissing it leaves the task unread. **Settings → General → Notifications** controls desktop alerts, details, sounds, sources and the taskbar badge. New installations use a number; existing devices retain their saved preferences.
 
 The expanded sidebar fallback Settings trigger shares the compact navigation row style below the sidebar shell's divider; its 36px collapsed rail control retains the icon-only layout.
 

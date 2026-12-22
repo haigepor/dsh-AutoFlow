@@ -67,7 +67,7 @@ test('real AgentLoop records image tools, canonical metadata, owner refusal, val
   let submittedOwner: ImageOwner | undefined
   let waited = -1
   const images: ImagesFacade = {
-    submit: (input, owner) => { submittedOwner = owner; verifyOwner(owner); assert.deepEqual(input.referenceImages, ['data:image/png;base64,fixture']); assert.equal('referenceAttachmentIds' in input, false); return Promise.resolve(task) },
+    submit: (input, owner) => { submittedOwner = owner; verifyOwner(owner); assert.deepEqual(input.referenceImages, ['data:image/png;base64,fixture']); assert.equal('referenceAttachmentIds' in input, false); assert.equal('description' in input, false); return Promise.resolve(task) },
     getResult: (id, owner, options) => { verifyOwner(owner); waited = options?.waitMs ?? 0; if (id !== task.id) return Promise.reject(new ImageServiceError('image-task-not-found', 'The image task is unavailable to this caller.')); return Promise.resolve(task) },
     cancel: (_id, owner) => { verifyOwner(owner); return Promise.resolve({ ...task, state: 'cancelled' }) },
     list: owner => { verifyOwner(owner); return Promise.resolve([task]) },
@@ -83,7 +83,7 @@ test('real AgentLoop records image tools, canonical metadata, owner refusal, val
     } })
     await tools
     const script: ((request: GenerateOptions) => Promise<StreamChunk[]>)[] = [
-      async () => call('generate', 'codex_image_generate', { prompt: 'A green square', referenceAttachmentIds: ['latest'] }),
+      async () => call('generate', 'codex_image_generate', { description: 'Draw a green square', prompt: 'A green square', referenceAttachmentIds: ['latest'] }),
       async request => {
         const result = request.messages.find(message => message.role === 'tool' && message.toolCallId === 'generate')
         assert.ok(result)

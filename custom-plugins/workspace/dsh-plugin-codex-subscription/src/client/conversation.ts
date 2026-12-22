@@ -1,4 +1,4 @@
-/** Logged image calls own a disclosure at their dispatch position in the Chat process. */
+/** Logged image calls keep their results at their dispatch position in the Chat process. */
 import type { ConversationMatch, ConversationNodeContext, ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
@@ -8,9 +8,20 @@ import type { ImageViewTask } from '../shared/image-view.ts'
 import { imageTaskActive, recordedImageTask } from './model.ts'
 
 /** A UI projection of one logged generate call, never a synthetic Session result. */
-export interface ConversationImageData { callId: string; settled: boolean; failed: boolean; live?: boolean; saved?: ImageViewTask | undefined }
+export interface ConversationImageData {
+  callId: string
+  settled: boolean
+  failed: boolean
+  live?: boolean
+  saved?: ImageViewTask | undefined
+  completed?: ImageTurnState | undefined
+}
 
-interface ImageTurnState { tasks: ReadonlyMap<string, ImageViewTask> }
+interface ImageTurnState {
+  /** Dispatch order, independent of which result arrived first. */
+  calls: ReadonlyMap<string, string | undefined>
+  tasks: ReadonlyMap<string, ImageViewTask>
+}
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface ConversationTurnDataMap { 'codex-image-turn': ImageTurnState }
@@ -24,21 +35,30 @@ const operation = z.object({ codexImage: z.object({ operation: z.literal('genera
 
 function updateTurn(previous: ImageTurnState | undefined, match: ConversationMatch): ImageTurnState {
   const { event } = match
-  const state = previous ?? { tasks: new Map<string, ImageViewTask>() }
+  const state = previous ?? { calls: new Map<string, string | undefined>(), tasks: new Map<string, ImageViewTask>() }
+  if (event.type === 'tool/call') {
+    return { ...state, calls: new Map(state.calls).set(event.data.callId, undefined) }
+  }
   // Refresh dependent cards when the Turn closes even if no further tool result was recorded.
   if (event.type === 'turn/end') return { ...state }
   const saved = event.type === 'tool/result' && isAppendSurfaceEvent(event)
     ? recordedImageTask(event.data.meta, event.data.message.content, event.time) : undefined
-  if (!saved) return state
+  if (!saved || event.type !== 'tool/result') return state
   const old = state.tasks.get(saved.taskId)
   if (old && !imageTaskActive(old) && imageTaskActive(saved)) return state
-  return { tasks: new Map(state.tasks).set(saved.taskId, saved) }
+  const callId = event.data.message.source.callId
+  const calls = state.calls.has(callId) || operation.safeParse(event.data.meta).success
+    ? new Map(state.calls).set(callId, saved.taskId) : state.calls
+  return { calls, tasks: new Map(state.tasks).set(saved.taskId, saved) }
 }
 
 /** Share durable results with their generation calls in the same Turn. */
 export const imageTurnDefinition: ConversationNodeDefinition<ImageTurnState> = {
   kind: 'codex-image-turn',
   match(event) {
+    if (event.type === 'tool/call' && event.data.name === 'codex_image_generate') {
+      return { id: String(event.data.turn), role: 'start' }
+    }
     switch (event.type) {
       case 'turn/start': case 'turn/end': case 'tool/result':
         return { id: String(event.data.turn), role: 'start' }
@@ -77,11 +97,14 @@ function node(context: ConversationNodeContext<ConversationImageData | undefined
   // Stay with the dispatch instead of following later reasoning, polls or the final reply.
   const anchorSeq = (context.start?.event.seq ?? context.matches[0]?.event.seq ?? 0) + .05
   const live = turn?.status === 'open'
+  const completed = !live && activity?.calls.has(state.callId) ? activity : undefined
   const current = context.current.get('chat') as ChatNode<'codex-image'> | null | undefined
   const data = current?.data.callId === state.callId && current.data.settled === state.settled && current.data.failed === state.failed
-    && current.data.saved === saved && current.data.live === live ? current.data : { ...state, saved, live }
+    && current.data.saved === saved && current.data.live === live && current.data.completed === completed
+    ? current.data : { ...state, saved, live, ...completed && { completed } }
   if (current?.data === data && current.anchorSeq === anchorSeq && current.location === location) return current
-  return { key: context.key, id: context.id, target: 'chat', kind: 'codex-image', anchorSeq, location, visibility: 'visible', data }
+  return { key: context.key, id: context.id, target: 'chat', kind: 'codex-image', anchorSeq, location, visibility: 'visible', processResult: true,
+    ...saved && { processTaskId: saved.taskId }, data }
 }
 
 /** Project only native generation calls; result polls remain in the ordinary process history. */

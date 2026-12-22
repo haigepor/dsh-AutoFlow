@@ -23,14 +23,14 @@ export const DEFAULT_COLLAPSE_TIMING: CollapseTiming = 'completion'
 /** Field carrying which Assistant replies stay visible in a folded Turn. */
 export const FOLDED_REPLIES_FIELD = 'foldedReplies'
 
-/** Assistant replies kept visible while a completed Turn folds its process: every reply, or only the final answer. */
-export const FOLDED_REPLIES = ['all', 'final'] as const
+/** Assistant replies kept visible while a completed Turn folds its process: all, milestones and final, or final only. */
+export const FOLDED_REPLIES = ['all', 'milestones', 'final'] as const
 
 /** Which Assistant replies stay visible while a completed Turn folds its process. */
 export type FoldedReplies = typeof FOLDED_REPLIES[number]
 
-/** Fold intermediate Assistant replies into the work-details disclosure by default. */
-export const DEFAULT_FOLDED_REPLIES: FoldedReplies = 'final'
+/** Keep milestones alongside the final answer by default. */
+export const DEFAULT_FOLDED_REPLIES: FoldedReplies = 'milestones'
 
 /** Work-details presentation modes a user can choose. */
 export const TRANSCRIPT_VIEW_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
@@ -76,7 +76,7 @@ export interface ChatSettings {
   transcriptView?: TranscriptViewMode | typeof LEGACY_TRANSCRIPT_VIEW_MODE | typeof LEGACY_EXPANDED_TRANSCRIPT_VIEW_MODE | null
   /** Independent collapse timing; absence preserves completion-time folding. */
   collapseTiming?: CollapseTiming
-  /** Replies kept visible in a folded Turn; absence keeps only the final answer. */
+  /** Replies kept visible in a folded Turn; absence keeps milestones and the final answer. */
   foldedReplies?: FoldedReplies
   /** Detail level for composer statistics and completed-Turn usage. */
   performanceUsage: PerformanceUsageMode

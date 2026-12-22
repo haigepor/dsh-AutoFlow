@@ -10,6 +10,7 @@ import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-sessi
 // Retains ui-session's Context and Slot prop declarations for every consumer of this face.
 export type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { taskPolicy } from '../task-policy.ts'
 import { followTaskNotices } from './read.ts'
 import { SessionReadModel } from './model.ts'
 
@@ -52,6 +53,9 @@ declare module '@deepseek-ai/dsh-client-ui-session/client' {
  * [package reference](../../README.md#use-this-package) states when each field is set and cleared.
  */
 export class UiSessionStatus extends Service implements HostObservable<SessionStatusSnapshot> {
+  /** Shared classification of task results and pending interactions. */
+  readonly taskPolicy = taskPolicy
+
   /** Attach an owner-authorized task feed to the subscriber's lifetime. */
   readonly followTaskNotices = followTaskNotices
 

@@ -17,8 +17,12 @@ const EASING = 'cubic-bezier(0.4, 0, 0.2, 1)'
 
 /** Row-local operations supplied by the containing viewport. */
 export interface FlowMotionRows {
-  /** @param element - visible row. @param done - commits hidden state before idle callbacks run. */
-  collapse(element: HTMLElement, done: () => void): void
+  /**
+   * @param element - visible row.
+   * @param done - commits hidden state before idle callbacks run.
+   * @param disclosure - a reader closing details lets the native scroll range shrink.
+   */
+  collapse(element: HTMLElement, done: () => void, disclosure?: boolean): void
   /** @param element - newly visible row to grow to its natural size. */
   reveal(element: HTMLElement): void
   /** @param element - row whose active transition should be cancelled without hiding it. */
@@ -122,6 +126,7 @@ function revealedShare(box: OwnedBox, progress: number): number {
 /** A box this viewport owns until it finishes or is cancelled. */
 interface OwnedBox {
   readonly element: HTMLElement
+  readonly disclosure?: boolean
   /**
    * Full size: a closing box shrinks from it, a revealing box grows to it. A batch re-measures a closing
    * box's current size when it takes the box over.
@@ -153,6 +158,7 @@ export function createFlowMotion(
   beforeInstantHide?: (element: HTMLElement) => void,
 ): FlowMotion {
   const running = new Map<HTMLElement, () => void>()
+  const disclosures = new Map<HTMLElement, (() => void) | undefined>()
   let folding = 0
   const foldIdleListeners = new Set<() => void>()
   let batchScheduled = false
@@ -315,11 +321,18 @@ export function createFlowMotion(
     return () => { foldIdleListeners.delete(listener) }
   }
 
+  // Only automatic folds reserve space to keep the reader's position. A manual
+  // disclosure runs its own CSS transition unless an enclosing fold takes it over.
+  function needsBatch(box: OwnedBox): boolean {
+    return box.closing && !box.disclosure && batchMember(box)
+  }
+
   function flushBatch(): void {
     batchScheduled = false
     // Rows that change during a batch are held until it settles, which flushes again.
     if (batch) return
-    const current = [...boxes.values()].some(box => box.closing) ? driver() : null
+    flushDisclosures()
+    const current = [...boxes.values()].some(needsBatch) ? driver() : null
     if (current !== null && runBatch(current)) return
     const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
     // Without a batch, a held closing row finishes at once and a held revealing row starts its own transition.
@@ -379,35 +392,86 @@ export function createFlowMotion(
   }
 
   function cancelMotion(element: HTMLElement): void {
+    const closing = disclosures.get(element)
+    if (disclosures.delete(element) && closing) {
+      delete element.dataset.chatMotion
+      foldEnded()
+    }
     running.get(element)?.()
     cancelEmptyBatch?.()
   }
 
-  function collapse(element: HTMLElement, done: () => void): void {
+  // A Turn button toggles many sibling groups and messages in one commit. Read all natural
+  // sizes first, then install all start styles before the single transition layout.
+  function flushDisclosures(): void {
+    if (!disclosures.size) return
+    const rows = Array.from(disclosures, ([element, done]) => ({ element, done, size: measure(element) }))
+    disclosures.clear()
+    const starts: (() => void)[] = []
+    for (const { element, done, size } of rows) {
+      if (done) closeRow(element, done, true, size, starts)
+      else openRow(element, size, starts)
+    }
+    if (starts.length) {
+      void rows[0]?.element.offsetHeight
+      for (const start of starts) start()
+    }
+  }
+
+  function measure(element: HTMLElement) {
+    return { height: element.offsetHeight, marginTop: Number.parseFloat(getComputedStyle(element).marginTop) || 0 }
+  }
+
+  function turnRow(element: HTMLElement): boolean {
+    return !batch && element.matches('[data-step-process], [data-turn-process-member]')
+      && !element.parentElement?.closest('[data-step-process]')
+  }
+
+  function collapse(element: HTMLElement, done: () => void, disclosure = false): void {
     cancelMotion(element)
-    const height = element.offsetHeight
-    const marginTop = Number.parseFloat(getComputedStyle(element).marginTop) || 0
-    if (height === 0 && marginTop === 0) {
-      done()
+    if (disclosure && turnRow(element)) {
+      disclosures.set(element, done)
+      element.dataset.chatMotion = 'collapse'
+      foldStarted()
+      scheduleBatch()
       return
     }
+    closeRow(element, done, disclosure, measure(element))
+  }
+
+  function closeRow(element: HTMLElement, done: () => void, disclosure: boolean,
+    { height, marginTop }: ReturnType<typeof measure>, starts?: (() => void)[]): void {
+    if (height === 0 && marginTop === 0) {
+      if (starts) delete element.dataset.chatMotion
+      done()
+      if (starts) foldEnded()
+      return
+    }
+    const delay = starts ? 0 : CLOSE_DELAY_MS
     const { style } = element
     // A running batch owns the scrollport; a row closing now keeps its size until the next batch drives it.
     const held = batch
-    element.dataset.chatMotion = 'collapse'
-    foldStarted()
-    scheduleBatch()
+    if (!starts) {
+      element.dataset.chatMotion = 'collapse'
+      foldStarted()
+      scheduleBatch()
+    }
     style.transition = 'none'
     style.overflow = 'hidden'
     style.height = `${height}px`
     style.marginTop = `${marginTop}px`
-    if (!held) {
-      void element.offsetHeight
+    const start = () => {
       style.transition = `opacity ${FADE_OUT_MS}ms ${EASING}, `
-        + `height ${CLOSE_MS}ms ${EASING} ${CLOSE_DELAY_MS}ms, margin-top ${CLOSE_MS}ms ${EASING} ${CLOSE_DELAY_MS}ms`
+        + `height ${CLOSE_MS}ms ${EASING} ${delay}ms, margin-top ${CLOSE_MS}ms ${EASING} ${delay}ms`
       style.opacity = '0'
       style.height = '0px'
       style.marginTop = '0px'
+    }
+
+    if (starts) starts.push(start)
+    else if (!held) {
+      void element.offsetHeight
+      start()
     }
 
     // The hidden state must land before fold-idle listeners measure the flow.
@@ -420,24 +484,32 @@ export function createFlowMotion(
     const onEnd = (event: TransitionEvent): void => {
       if (event.target === element && event.propertyName === 'height') finish()
     }
-    const timer = held ? undefined : setTimeout(finish, CLOSE_DELAY_MS + CLOSE_MS + SETTLE_SLACK_MS)
+    const timer = held ? undefined : setTimeout(finish, delay + CLOSE_MS + SETTLE_SLACK_MS)
     const cancel = (): void => {
       clearMotion(element, onEnd, timer)
       foldEnded()
     }
     if (!held) element.addEventListener('transitionend', onEnd)
     running.set(element, cancel)
-    boxes.set(element, { element, height, marginTop, fromHeight: height, fromMarginTop: marginTop, closing: true, held, finish,
+    boxes.set(element, { element, height, marginTop, fromHeight: height, fromMarginTop: marginTop, closing: true, disclosure, held, finish,
       release: () => {},
       take: () => { element.removeEventListener('transitionend', onEnd); clearTimeout(timer) } })
   }
 
   function reveal(element: HTMLElement): void {
     cancelMotion(element)
-    const height = element.offsetHeight
+    if (turnRow(element)) {
+      disclosures.set(element, undefined)
+      scheduleBatch()
+      return
+    }
+    openRow(element, measure(element))
+  }
+
+  function openRow(element: HTMLElement, { height, marginTop }: ReturnType<typeof measure>, starts?: (() => void)[]): void {
     if (height === 0) return
-    const marginTop = Number.parseFloat(getComputedStyle(element).marginTop) || 0
-    scheduleBatch()
+    if (!starts) scheduleBatch()
+    const delay = starts ? 0 : CLOSE_DELAY_MS
     const { style } = element
     element.dataset.chatMotion = 'reveal'
     style.transition = 'none'
@@ -454,18 +526,19 @@ export function createFlowMotion(
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     const startTransition = (): void => {
-      void element.offsetHeight
-      style.transition = `height ${CLOSE_MS}ms ${EASING} ${CLOSE_DELAY_MS}ms, margin-top ${CLOSE_MS}ms ${EASING} ${CLOSE_DELAY_MS}ms, `
-        + `opacity ${CLOSE_MS}ms ${EASING} ${CLOSE_DELAY_MS}ms`
+      if (!starts) void element.offsetHeight
+      style.transition = `height ${CLOSE_MS}ms ${EASING} ${delay}ms, margin-top ${CLOSE_MS}ms ${EASING} ${delay}ms, `
+        + `opacity ${CLOSE_MS}ms ${EASING} ${delay}ms`
       style.height = `${height}px`
       style.marginTop = `${marginTop}px`
       style.opacity = '1'
-      timer = setTimeout(finish, CLOSE_DELAY_MS + CLOSE_MS + SETTLE_SLACK_MS)
+      timer = setTimeout(finish, delay + CLOSE_MS + SETTLE_SLACK_MS)
       element.addEventListener('transitionend', onEnd)
     }
     // A running batch owns the scrollport; a row revealed now waits at zero size until the next flush.
     const held = batch
-    if (!held) startTransition()
+    if (starts) starts.push(startTransition)
+    else if (!held) startTransition()
     running.set(element, finish)
     const box: OwnedBox = { element, height, marginTop, fromHeight: 0, fromMarginTop: 0, closing: false, held, finish,
       release: () => {
@@ -487,6 +560,7 @@ export function createFlowMotion(
     batchCleanup = null
     cancelEmptyBatch = null
     foldIdleListeners.clear()
+    for (const element of disclosures.keys()) cancelMotion(element)
     for (const cancel of [...running.values()]) cancel()
   }
 
@@ -498,7 +572,7 @@ export function createFlowMotion(
   return {
     collapse, reveal, cancelMotion, foldActive, onFoldIdle, cancelInput, resumeInput, clear, hideNow,
     active: () => running.size > 0 || batchScheduled || batch || settling,
-    inputActive: () => batch || (batchScheduled && [...boxes.values()].some(box => box.closing && batchMember(box))),
+    inputActive: () => batch || (batchScheduled && [...boxes.values()].some(needsBatch)),
   }
 }
 
@@ -510,13 +584,21 @@ function useFlowTransition(motion: FlowMotionRows | undefined, grow?: 'scoped' |
   }, [motion])
   const transition = useCallback<HiddenTransition>((element, hidden, commit) => {
     const mounted = current.current === element
+    current.current = element
+    // A searchable hidden ancestor still exposes child sizes. Reading them forces layout
+    // for every invisible tool and reasoning row when an entire Turn changes visibility.
+    if (mounted && element.parentElement?.closest('[hidden]')) {
+      motion?.cancelMotion(element)
+      commit()
+      return
+    }
     const animateDisclosure = grow === 'disclosure'
     const animate = mounted && grow !== undefined && motionEnabled(element, animateDisclosure)
-    current.current = element
     if (hidden) {
       if (hiddenOrCollapsing(element)) return
-      if (mounted && (animateDisclosure || element.closest(MOTION_SCOPE) !== null) && motion !== undefined) motion.collapse(element, commit)
-      else if (mounted && motion?.hideNow !== undefined) motion.hideNow(element, commit)
+      if (mounted && (animateDisclosure || element.closest(MOTION_SCOPE) !== null) && motion !== undefined) {
+        motion.collapse(element, commit, animateDisclosure)
+      } else if (mounted && motion?.hideNow !== undefined) motion.hideNow(element, commit)
       else commit()
       return
     }

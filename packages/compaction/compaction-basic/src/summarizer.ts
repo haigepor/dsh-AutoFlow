@@ -41,7 +41,7 @@ const COMPACTION_INSTRUCTION = [
   '- What remains to be done (clear next steps)',
   '- Any critical data, examples, or references needed to continue',
   '',
-  'Be concise, structured, and focused on helping the next LLM seamlessly continue the work.',
+  'Aim for at most 1,200 tokens. Use more only to preserve exact constraints, unresolved work, critical evidence and recovery details. Collapse repeated attempts into their outcome; omit superseded plans and raw logs.',
   '',
   '- Output only the checkpoint text: do not call any tool.',
   `- If the conversation contains an earlier ${SUMMARY_OPEN_TAG} block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.`,

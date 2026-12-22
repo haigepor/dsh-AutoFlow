@@ -40,6 +40,25 @@ export interface SessionStatsProjection {
   decodeTokens: number
 }
 
+/** One settled step, measured from admission rather than network dispatch. */
+export interface RequestSample {
+  turn: number
+  step: number
+  elapsedMs: number
+  firstTokenMs: number | null
+  preparationMs: number | null
+  inputTokens: number | null
+  cacheReadTokens: number | null
+}
+
+/** Fixed-size timing for the active step, latest response and first response on a changed route. */
+export interface RequestTiming {
+  preparingSince: number | null
+  open: { turn: number; step: number; since: number; switched: boolean } | null
+  latest: RequestSample | null
+  afterSwitch: RequestSample | null
+}
+
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /**
@@ -48,5 +67,7 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
      * no list row renders these figures.
      */
     sessionStats: SessionProjectionSummaryExcluded<SessionStatsProjection>
+    /** Live step timing and settled samples for the current conversation. */
+    requestTiming: SessionProjectionSummaryExcluded<RequestTiming>
   }
 }

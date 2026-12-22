@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-仅限所有者访问的 `sessionStatus/notifications` 流先返回每个任务或会话的最新结果（最多 200 项），再推送实时更新。用户取消、分叉补记和恢复标记不产生完成通知。每项包含跳转目标，不包含消息正文。会话阅读位置与通知历史分别维护。
+仅限所有者访问的 `sessionStatus/notifications` 流先返回每个任务或会话的最新结果（最多 200 项），再推送实时更新。用户取消、分叉补记和恢复标记不产生完成通知。后台作业可以单独报告结果。仅由该结果唤醒的轮次不再额外发送会话回复通知。每项包含跳转目标，不包含消息正文。会话阅读位置与通知历史分别维护。
 
 Web bundle 中唯一的 `ui-session-status` 行同时加载两个面：宿主阅读服务 `ctx.sessionStatus`，以及在 [`dsh-client-ui-session`](../ui-session/README.zh.md) 之后加载、被 Web 前端列为启动必需入口的前端插件。不加载本包的组合没有状态表，也没有 `useSessionStatus` hook；不含 Web bundle 的 profile 不运行阅读服务。本包没有配置项，也不使用持久化存储。重启宿主或重新加载本插件会丢弃全部记录：历史重新按已读处理，之前的轮次结果不再保留。
 

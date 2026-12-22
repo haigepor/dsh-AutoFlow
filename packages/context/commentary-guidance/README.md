@@ -29,14 +29,16 @@ Agents open a tool-using turn with a brief plan. The opening detail setting chan
   name: '@deepseek-ai/dsh-commentary-guidance'
 ```
 
-Settings → General controls the opening note (enabled by default) and its detail (standard by default). The profile also accepts `quietSteps` (4), `minResults` (8), `minSeconds` (90) and `longWaitSeconds` (180). After a note, routine updates wait for four steps, eight results and 90 seconds. A first successful edit after eight earlier results can trigger a checkpoint sooner. A slow result after three minutes also qualifies. If the model ignores a checkpoint for two steps, the next request asks once more. Further requests wait for new evidence of a first successful edit or a second tool error and respect the minimum interval. A final answer takes priority.
+Step title language (`titleLanguage`) defaults to English. The required `step-title-language` context asks the model to summarize each new action in the selected language in task-list entries, tool descriptions and step headings. The next model request picks up the change even when opening notes are off. Existing titles stay in their original language.
+
+Settings → General controls the opening note (on by default) and its detail (standard by default). With `periodicCheckpoints` off by default, the model gets one optional check after eight minutes and 14 tool results, or ten minutes and one result. Intermediate measurements and routine adjustments stay in step descriptions until the results change the decision. After twelve minutes of silence, it must report progress or identify the wait. Checks run on the next model request after work returns. A reminder alone does not reset the silence timer. Manual continuation asks for a short note on where work resumes. With periodic checks on, routine checkpoints default to eight steps (`quietSteps`), 15 results (`minResults`) and 180 seconds (`minSeconds`). A first successful edit can qualify earlier. A slow result also qualifies after 300 seconds (`longWaitSeconds`). An unanswered checkpoint gets one retry after two steps. Final answers take priority.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
 The plugin registers a required runtime context named `commentary-guidance` at the shared `COMMENTARY_GUIDANCE` order. A context is not a section: an effective `complete: true` persona — the red-team preset registers one — replaces the whole section list, while runtime contexts still render. Every preset, and every child Agent composed under it, therefore keeps the paragraph.
 
-`required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect and disappears when its plugin unloads. Turning the switch off keeps the registration and returns empty text on the next request.
+`required: true` keeps it when a composition disables optional runtime context. The registration is a Cordis effect and disappears when its plugin unloads. Turning off opening notes withdraws only the commentary text and reminders. The required `final-answer-guidance` and `step-title-language` contexts remain active.
 
 The `commentaryCadence` projection tracks requests separately from distinct assistant prose. It records a digest to detect repeats and counts successful edits only when matching tool results arrive. Recovery rebuilds these facts from recorded events. The pre-step hook logs reminders in the session and gives new user messages priority.
 
@@ -47,7 +49,7 @@ The `commentaryCadence` projection tracks requests separately from distinct assi
 
 #### What the model sees
 
-The [guidance](src/index.ts) distinguishes user requests from tool results and reminders. It asks the model to batch routine operations and report only information that affects the expected outcome. Questions, material changes of plan and final answers can interrupt the quiet period. The model controls its output.
+The [guidance](src/index.ts) distinguishes user requests from tool results and reminders. It asks the model to batch routine operations and report only information that affects the expected outcome. Questions, material changes of plan and final answers can interrupt the quiet period. Final answers lead with the result. Simple answers usually take one to three sentences. Reports put unresolved issues next to the outcome, compare key measurements in a short Markdown table when useful and give a concrete recommendation only when needed. The answer stays visible without expandable sections. An explicit request for a different format or more detail takes priority. The model controls its output.
 
 ##### Shared guidance
 

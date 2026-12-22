@@ -30,9 +30,12 @@ describe('commentary guidance in the shipped headless profile', () => {
             'guidance concise',
             'guidance detailed',
             'guidance standard',
+            'guidance standard',
           ],
           // The second turn repeats identical text, so the session records no new context row.
-          snapshotStates: [true, false, true, true, true, true],
+          finalAnswers: Array<boolean>(7).fill(true),
+          snapshotStates: [true, false, true, true, true, true, true],
+          titleLanguages: [...Array<string>(6).fill('English'), 'Simplified Chinese'],
           sameFiber: true,
           removed: true,
         })

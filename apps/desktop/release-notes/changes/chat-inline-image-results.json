@@ -1,0 +1,8 @@
+{
+  "id": "chat-inline-image-results",
+  "category": "improvements",
+  "text": {
+    "en": "Generated images appear below the step title at their original aspect ratio. Open an image directly or expand the title to review screenshots, references and generation details.",
+    "zh-CN": "生成的图片按原比例直接显示在步骤标题下方。点击图片可放大，展开标题可查看截图、参考图和生图过程。"
+  }
+}

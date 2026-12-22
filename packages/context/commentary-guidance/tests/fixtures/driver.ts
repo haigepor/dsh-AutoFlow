@@ -32,7 +32,7 @@ try {
     outputs.push(result.output)
   }
   /** Write one setting without remounting the entry, then run a turn. */
-  const apply = async (config: { enabled?: boolean; detail?: string }) => {
+  const apply = async (config: { enabled?: boolean; detail?: string; titleLanguage?: string }) => {
     fiber.resolveConfig(config)
     await entry.update({ config })
     await ctx.loader.await()
@@ -42,12 +42,15 @@ try {
   await turn()
   for (const enabled of [false, true]) await apply({ enabled, detail: 'standard' })
   for (const detail of ['concise', 'detailed', 'standard']) await apply({ enabled: true, detail })
+  await apply({ titleLanguage: 'zh' })
   await fiber.dispose()
-  const removed = !(await ctx.systemPrompt.assemble()).contexts.some(context => context.name === 'commentary-guidance')
+  const removed = !(await ctx.systemPrompt.assemble()).contexts.some(context => ['commentary-guidance', 'final-answer-guidance', 'step-title-language'].includes(context.name))
   await writeFile('commentary-report.json', JSON.stringify({
     outputs,
     trace,
+    finalAnswers: snapshots.map(text => text.includes('one compact Markdown table') && text.includes('no collapsible panels')),
     snapshotStates: snapshots.map(text => text.includes('# Responsiveness')),
+    titleLanguages: snapshots.map(text => /verb-noun titles in ([^,]+) for new work steps/.exec(text)?.[1]),
     sameFiber: entry.fiber === fiber,
     removed,
   }))

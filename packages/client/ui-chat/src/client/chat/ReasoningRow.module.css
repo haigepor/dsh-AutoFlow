@@ -63,12 +63,13 @@
 }
 
 .summary[data-streaming] {
-  mask-image: linear-gradient(to right, black calc(100% - 48px), transparent);
+  display: flex;
+  flex: 0 1 auto;
+  justify-content: flex-end;
 }
 
 .summary[data-streaming] .summaryText {
-  overflow: visible;
-  text-overflow: clip;
+  flex: none;
 }
 
 .root:not([data-preview]) .separator,
@@ -101,10 +102,10 @@
 
 .thinkBody [data-markdown-variant="compact"] :not(pre) > code:has(> a, > button),
 .thinkBody [data-markdown-variant="compact"] a > code {
-  color: var(--dsw-alias-markdown-inline-code-text);
-  padding: 0.5px 4px;
-  background-color: var(--dsw-alias-markdown-inline-code);
-  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-border);
+  color: var(--dsw-alias-link);
+  padding: 0.5px 4.5px;
+  background-color: var(--dsw-alias-markdown-inline-code-link);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-markdown-inline-code-link-border);
 }
 
 .thinkBody [data-markdown-variant="compact"] a > code {

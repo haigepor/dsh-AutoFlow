@@ -70,9 +70,9 @@ describe('sessionStats projection unit (registry drive)', () => {
 
   it('counts distinct turns and closed steps and notifies the change feed with the causing seq', async () => {
     const { ctx, session } = await harness(true)
-    const changes: { key: string; value: unknown; seq: number }[] = []
+    const notifications: { key: string; value: unknown; seq: number }[] = []
     ctx.sessionProjections.onChanged((_session, key, value, seq) => {
-      changes.push({ key, value, seq })
+      notifications.push({ key, value, seq })
     })
     session.append('turn/start', { turn: 1 })
     const firstSeq = closeStep(session, 1, 1)
@@ -85,9 +85,10 @@ describe('sessionStats projection unit (registry drive)', () => {
     // turn/end, user input) fold to the same reference and stay silent;
     // step/start opens a boundary (internal state) and step/end commits the
     // counts, so each closed step notifies twice with the step/end value last.
+    expect(new Set(notifications.map(change => change.key))).toEqual(new Set(['requestTiming', 'sessionStats']))
+    const changes = notifications.filter(change => change.key === 'sessionStats')
     const counted = changes.filter(change => (change.value as SessionStatsProjection).steps > 0
       || change.seq === firstSeq)
-    expect(changes.every(change => change.key === 'sessionStats')).toBe(true)
     expect(counted.map(change => ({ seq: change.seq, value: change.value }))).toContainEqual(
       { seq: firstSeq, value: totals({ turns: 1, steps: 1 }) },
     )

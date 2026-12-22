@@ -231,6 +231,13 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     this.resetViewBuilders()
   }
 
+  /** @returns An empty window with the same selected targets for a suspended binding. */
+  emptyWindow(): ConversationNodeAssembler {
+    const empty = new ConversationNodeAssembler(this.eventDefinitions, this.viewDefinitions, this.groupDefinitions)
+    for (const target of this.activeTargets) empty.activeTargets.add(target)
+    return empty
+  }
+
   /**
    * Read the current open turn without activating a View.
    * @returns the latest turn number when its start is loaded and it remains open, otherwise undefined.
@@ -289,7 +296,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
         this.timelineDirty = true
         publication = 'immediate'
       }
-      this.replayContexts(this.refreshMatchLocations(changed))
+      this.replayContexts(this.refreshMatchLocations(changed, 'append'))
       if (changed.size > 0) publication = 'immediate'
     } else {
       this.locationIndex.appendNonBoundary(event)
@@ -361,7 +368,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     const previousTimeline = this.locationIndex.snapshot()
     const changedLocations = this.locationIndex.rebuild(this.sortedInputs())
     if (this.locationIndex.snapshot() !== previousTimeline) this.timelineDirty = true
-    const affected = this.refreshMatchLocations(changedLocations)
+    const affected = this.refreshMatchLocations(changedLocations, 'prepend')
     const pending = new Map<string, PendingMatch[]>()
     for (const entry of fresh) {
       publication = maximumPublication(publication, this.collectInput(entry, pending))
@@ -947,7 +954,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     return replayed
   }
 
-  private refreshMatchLocations(changedSeqs: ReadonlySet<number>): Set<InternalContext> {
+  private refreshMatchLocations(changedSeqs: ReadonlySet<number>, change: 'append' | 'prepend'): Set<InternalContext> {
     const affected = new Set<InternalContext>()
     if (changedSeqs.size === 0) return affected
     for (const seq of changedSeqs) {
@@ -955,20 +962,25 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     }
     for (const context of affected) {
       let start = context.start
-      const matches = context.matches.map((match): ConversationMatch => {
+      let reuse = change === 'append' && context.definition.reuseStateOnStepRefresh === true
+        && context.state !== undefined && context.dependencies.size === 0
+      context.matches = context.matches.map((match): ConversationMatch => {
         if (!changedSeqs.has(match.event.seq)) return match
-        if (match.role === 'start') {
-          const refreshed: ConversationStartMatch = {
-            ...match,
-            location: this.locationIndex.locationOf(match.event),
-          }
-          if (match === start) start = refreshed
-          return refreshed
-        }
-        return { ...match, location: this.locationIndex.locationOf(match.event) }
+        const location = this.locationIndex.locationOf(match.event)
+        reuse &&= location.kind === 'step' && match.location.kind === 'step'
+          && location.step.turn === match.location.step.turn && location.step.step === match.location.step.step
+        const refreshed = { ...match, location }
+        if (match === start && refreshed.role === 'start') start = refreshed
+        return refreshed
       })
-      context.matches = matches
       context.start = start
+      if (reuse) {
+        // Readers can observe refreshed Matches even when the reducer State is unchanged.
+        context.revision++
+        this.revised.add(context)
+        this.markDirty(context)
+        affected.delete(context)
+      }
     }
     return affected
   }

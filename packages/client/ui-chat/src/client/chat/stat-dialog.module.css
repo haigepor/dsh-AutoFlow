@@ -76,6 +76,16 @@
   flex: none;
 }
 
+.request {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+
+.request dd {
+  overflow-wrap: anywhere;
+}
+
 .details {
   display: grid;
   grid-template-columns: minmax(76px, auto) minmax(0, 1fr);

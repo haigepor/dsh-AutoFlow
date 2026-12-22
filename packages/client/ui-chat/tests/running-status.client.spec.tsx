@@ -24,6 +24,17 @@ function statusHarness(startTime?: number) {
 }
 
 describe('RunningStatus', () => {
+  it('distinguishes a route wait from compaction and retires the wait on stream output', () => {
+    const timing = { preparingSince: null, latest: null, afterSwitch: null, open: { turn: 2, step: 1, since: 3000, switched: true } }
+    const props = { timing, startTime: 1000, paused: false, t }
+    const view = render(<RunningStatus {...props} />)
+    expect(view.getByRole('status').textContent).toBe('已切换模型，等待响应')
+    view.rerender(<RunningStatus {...props} compactingSince={4000} />)
+    expect(view.getByRole('status').textContent).toBe('正在压缩上下文')
+    view.rerender(<RunningStatus {...props} streaming />)
+    expect(view.getByRole('status').textContent).toBe('深度求索中')
+  })
+
   it('waits for an open Turn start before allocating its clock', () => {
     const view = statusHarness()
     expect(view.content()?.textContent).toBe('深度求索中')

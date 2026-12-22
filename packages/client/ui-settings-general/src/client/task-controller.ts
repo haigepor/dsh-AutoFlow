@@ -8,7 +8,6 @@ import type { TaskAttention, TaskAttentionBridge, TaskSoundChoice, TaskSoundPres
 import { acknowledge, defaults, put, restore, type Entry, type Preferences } from './task-inbox.ts'
 import { describe, type CopyKey } from './task-copy.ts'
 import {
-  pickBatchSoundScenario,
   playWebTaskSound,
   resolveTaskSound,
   resolveTestTaskSound,
@@ -48,6 +47,7 @@ interface State {
 export function createTaskController(ctx: Context, t: (key: CopyKey) => string) {
   const bridge = (window as Window & { dshDesktop?: { taskAttention?: TaskAttentionBridge } }).dshDesktop?.taskAttention
   const status = ctx.uiSession.sessionStatus
+  const policy = status.taskPolicy
   const initial: State = { prefs: defaults, entries: [], open: false, native: !!bridge }
   let restoredFromStorage = false
   if (bridge) {
@@ -73,9 +73,14 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
   const present = async (banner?: TaskAttention['banner'], sound?: TaskSoundPreset): Promise<void> => {
     if (!bridge || !active) return
     const { prefs, entries } = get()
-    const count = entries.filter(item => item.unread).length
+    const unread = entries.filter(item => item.unread)
+    // Background commands can have inbox entries, but belong to the parent task on the taskbar.
+    const count = unread.filter(item => item.source !== 'job').length
+    const cardIds = prefs.banners
+      ? unread.filter(item => prefs.enabled[item.source] && policy.classify(item).card).map(item => item.id)
+      : []
     try {
-      const ok = await bridge.present({ count, badge: prefs.badge, description: `${count} ${t('unread')}`,
+      const ok = await bridge.present({ count, cardIds, badge: prefs.badge, description: `${count} ${t('unread')}`,
         center: t('center'), ...(sound ? { sound } : {}), ...(banner ? { banner } : {}) })
       if (!ok) patch({ error: 'unavailable' })
       else if (banner?.test) patch({ feedback: t('sent'), error: undefined })
@@ -98,56 +103,46 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     timer = undefined
     const { prefs, entries } = get()
     const batch = entries.filter(item => item.unread && pending.has(item.id) && prefs.enabled[item.source])
+      .map(item => ({ item, level: policy.classify(item) }))
+      .sort((a, b) => b.level.priority - a.level.priority)
     pending.clear()
     const first = batch[0]
     if (!first) return
     const isFocused = focused()
-    const sound = resolveTaskSound(prefs, pickBatchSoundScenario(batch), isFocused)
-    if (!prefs.banners) {
-      if (!sound) return
-      if (!isFocused && bridge) void present(undefined, sound)
-      else void playWebTaskSound(sound)
+    const sound = resolveTaskSound(prefs, first.level.scenario, isFocused)
+    const cards = prefs.banners ? batch.filter(entry => entry.level.card) : []
+    if (isFocused || !bridge) {
+      if (sound) void playWebTaskSound(sound)
+      if (isFocused && cards.length) patch({ feedback: prefs.private ? t('update') : describe(t, first.item) })
       return
     }
-    let title = t('update')
-    let body = t('detail')
-    if (!prefs.private) {
-      title = batch.length === 1 ? t(first.source) : `${batch.length} ${t('many')}`
-      if (batch.length === 1) body = describe(t, first)
-      else {
-        const check = batch.filter(item => item.outcome !== 'completed').length
-        if (check) body = `${t('check')} ${check}`
-      }
-    }
-    if (isFocused) {
-      patch({ feedback: title + ' · ' + body })
-      if (sound) void playWebTaskSound(sound)
-    } else {
-      void present({ title, body, test: false, id: batch.length === 1 ? first.id : 'center', silent: sound !== null || !prefs.sound }, sound ?? undefined)
+    if (!cards.length && sound) void present(undefined, sound)
+    for (const { item } of cards) {
+      const source = item.source === 'interaction' ? 'session' : item.source
+      const action = source === 'afp' || source === 'curator' ? 'openTask' : 'openSession'
+      void present({
+        id: item.id, test: false, close: t('close'),
+        title: prefs.private ? t('center') : t(source),
+        body: prefs.private ? t('update') : describe(t, item),
+        action: prefs.private ? t('view') : t(action),
+      }, item === first.item && sound ? sound : undefined)
     }
   }
   const isPluginSubsession = (sessionId: Entry['sessionId']): boolean => {
     if (!sessionId) return false
-    const preset = (ctx.sessions.list.getSnapshot().byId[sessionId]?.projectionValues as { agentPreset?: unknown } | undefined)?.agentPreset
-    return typeof preset === 'string' && (
-      preset.startsWith('visual-curator-')
-      || preset.startsWith('afp-batch')
-      || preset.startsWith('afp-worker')
-    )
+    const values = ctx.sessions.list.getSnapshot().byId[sessionId]?.projectionValues
+    return policy.isInternal((values as { agentPreset?: unknown } | undefined)?.agentPreset)
   }
   const receive = (item: Entry, live: boolean): void => {
     const { prefs, entries } = get()
     if (!prefs.enabled[item.source]) return
-    if ((item.source === 'session' || item.source === 'job' || item.source === 'interaction') && isPluginSubsession(item.sessionId)) return
+    if (item.source !== 'afp' && item.source !== 'curator' && isPluginSubsession(item.sessionId)) return
     const next = put(entries, item)
     if (next === entries) return
     save(next)
     if (!live || (!prefs.banners && !prefs.sound) || !item.unread) return
     pending.add(item.id)
-    if (item.source === 'interaction' || item.outcome === 'pending') {
-      clearTimeout(timer)
-      timer = setTimeout(flush, 250)
-    } else timer ??= setTimeout(flush, 2000)
+    timer ??= setTimeout(flush, 250)
   }
 
   const seen = (notice: Pick<TaskNotice, 'turn' | 'sessionId'>): boolean => {
@@ -179,7 +174,7 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
       || (item.sessionId && requests.get(item.sessionId)?.key === item.target))
     if (remaining.length !== entries.length) save(remaining)
     for (const request of requests.values()) {
-      if (!['approval', 'question', 'plan-review'].includes(request.kind)
+      if (!policy.isRequest(request.kind)
         || isPluginSubsession(request.sessionId)
         || get().entries.some(item => item.source === 'interaction' && item.target === request.key)) continue
       receive({ source: 'interaction', sessionId: request.sessionId, target: request.key, operation: request.kind,
@@ -251,11 +246,14 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
       window.removeEventListener('dsh:task-result-viewed', onViewed)
     }
   }, 'task notifications: native and reading lifecycle')
+  let firstBaseline = true
   status.followTaskNotices(ctx, (frame) => {
     if (!active) return
     if (!frame) { save([]); return }
     const batch = frame.type === 'baseline' ? frame.items : [frame.item]
-    for (const item of batch) receive({ ...item, unread: !isNoticeViewed(item) }, frame.type === 'changed')
+    const historical = bridge && firstBaseline && frame.type === 'baseline'
+    if (frame.type === 'baseline') firstBaseline = false
+    for (const item of batch) receive({ ...item, unread: !historical && !isNoticeViewed(item) }, frame.type === 'changed')
   })
   return {
     hooks: { inbox: store },
@@ -269,7 +267,9 @@ export function createTaskController(ctx: Context, t: (key: CopyKey) => string) 
     test: () => {
       const sound = resolveTestTaskSound(get().prefs)
       if (bridge) {
-        void present({ title: t('center'), body: t('testBody'), test: true, id: 'center', silent: true }, sound ?? undefined)
+        void present({
+          title: t('center'), body: t('testBody'), action: t('openCenter'), test: true, id: 'center', close: t('close'),
+        }, sound ?? undefined)
       } else if (sound) {
         void playWebTaskSound(sound)
       }

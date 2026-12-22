@@ -1089,16 +1089,18 @@ export interface Config {
 
 - `inject`: `systemPrompt` · `sessionProjections`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/context/commentary-guidance/src/index.ts:111`](../packages/context/commentary-guidance/src/index.ts)
+- `source`: [`packages/context/commentary-guidance/src/index.ts:136`](../packages/context/commentary-guidance/src/index.ts)
 
 ```ts config-catalog
-/** Settings-backed switches for the shipped paragraph and its quiet window. */
+/** Settings for step titles, opening notes and progress updates. */
 export interface Config {
   /**
    * Whether the guidance reaches Agents. Marked volatile so Settings can flip
    * it without a restart; the entry re-applies and the registration follows.
    */
   enabled: Volatile<boolean>
+  /** Use the configured periodic checkpoints instead of adaptive reminders. */
+  periodicCheckpoints: Volatile<boolean>
   /**
    * Minimum routine work steps before requesting a progress note. A model may still
    * ask for input or finish the turn.
@@ -1112,10 +1114,15 @@ export interface Config {
   longWaitSeconds: Volatile<number>
   /** How much the opening note says; `standard` is the shipped default. */
   detail: Volatile<CommentaryDetail>
+  /** Language for new step titles: en (default), zh, ja, es, fr, de, ru or pt. */
+  titleLanguage: Volatile<TitleLanguage>
 }
 
 /** How much the opening note says; chosen in Settings. */
 export type CommentaryDetail = 'concise' | 'standard' | 'detailed'
+
+/** Language of one generated heading. */
+export type TitleLanguage = typeof TITLE_LANGUAGES[number]
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-commentary-guidance -->
 

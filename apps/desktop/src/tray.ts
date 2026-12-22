@@ -1,7 +1,7 @@
 /** Windows system tray: the always-present way back to a hidden window and the explicit quit entry. */
 
 import { Menu, nativeImage, Tray } from 'electron'
-import { taskBadge } from './task-badge.ts'
+import { trayBadge } from './task-badge.ts'
 import type { DesktopLocale } from './locale.ts'
 
 /** Main-process actions the tray triggers; both run the same paths as the window and application menu. */
@@ -41,7 +41,7 @@ export class DesktopTray {
       const icon = nativeImage.createFromPath(this.options.iconPath)
       const size = { width: 16, height: 16 }
       this.tray.setImage(description
-        ? nativeImage.createFromBitmap(taskBadge('', icon.resize(size).toBitmap()), size)
+        ? nativeImage.createFromBitmap(trayBadge(icon.resize(size).toBitmap()), size)
         : icon)
     }
     this.description = description

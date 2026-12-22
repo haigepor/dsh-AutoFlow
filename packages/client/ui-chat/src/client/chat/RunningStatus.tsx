@@ -1,19 +1,21 @@
 /** Running Turn clock isolated from the transcript's render cycle. */
 import { memo, useEffect, useState } from 'react'
 import { TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { ProgressFallback } from './ProgressFallback.tsx'
-import type { ChatFlowSlotProps, ChatViewSlotProps } from '../contract/slots.ts'
+import type { RequestTiming } from '@deepseek-ai/dsh-session-stats/client'
+import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { formatRunDuration, LIVE_RUN_CLOCK_INTERVAL_MS } from './message-chrome.ts'
 import { RunningWhaleTail } from './RunningWhaleTail.tsx'
 import a11yCss from './accessibility.module.css'
 import css from './ChatView.module.css'
 
-interface RunningStatusProps extends Partial<Pick<ChatFlowSlotProps, 'entries' | 'useChat'>> {
-  readonly turn?: number | undefined
+interface RunningStatusProps {
   readonly startTime: number | undefined
   /** Freeze the shown duration while the Client cannot observe the Session. */
   readonly paused: boolean
   /** Keep the slot without showing or announcing the status: the Session stopped before its Turn closed. */
+  readonly timing?: RequestTiming | undefined
+  readonly compactingSince?: number | null | undefined
+  readonly streaming?: boolean
   readonly holding?: boolean
   readonly t: ChatViewSlotProps['t']
 }
@@ -25,30 +27,41 @@ interface RunningStatusProps extends Partial<Pick<ChatFlowSlotProps, 'entries' |
  * Turn's actions row replaces it.
  */
 export const RunningStatus = memo(function RunningStatus({
-  startTime, paused, holding = false, t, entries, turn, useChat,
+  startTime, paused, timing, compactingSince, streaming, holding = false, t,
 }: RunningStatusProps) {
   const [now, setNow] = useState(Date.now)
+  const open = timing?.open
+  const waiting = !streaming && open != null
+  const phaseStart = compactingSince ?? timing?.preparingSince ?? (waiting ? open.since : undefined)
+  const clock = phaseStart ?? startTime
   useEffect(() => {
-    if (startTime === undefined || paused || holding) return
+    if (clock === undefined || paused || holding) return
     setNow(Date.now())
     const timer = setInterval(() => { setNow(Date.now()) }, LIVE_RUN_CLOCK_INTERVAL_MS)
     return () => { clearInterval(timer) }
-  }, [startTime, paused, holding])
-  const label = startTime === undefined ? t('chat.deepDiving') : t('chat.deepDivingFor', {
+  }, [clock, paused, holding])
+  let phase: string | undefined
+  if (compactingSince != null) phase = t('chat.compacting')
+  else if (waiting && open.switched) phase = t('chat.switched')
+  else if (phaseStart !== undefined && now - phaseStart >= 1000) {
+    phase = waiting ? t('chat.waiting') : t('chat.preparing')
+  }
+  let label = startTime === undefined ? t('chat.deepDiving') : t('chat.deepDivingFor', {
     duration: formatRunDuration(Math.max(1000, now - startTime), t).map(part => part.text).join(''),
   })
+  if (phase && phaseStart !== undefined) {
+    const elapsed = now - phaseStart
+    label = elapsed < 1000 ? phase : `${phase} · ${formatRunDuration(elapsed, t).map(part => part.text).join('')}`
+  }
   return (
     <div className={css.running} data-chat-running data-holding={holding ? '' : undefined} aria-hidden={holding || undefined}>
       {holding ? null : (
-        <span className={a11yCss.visuallyHidden} role="status" aria-live="polite" aria-atomic="true">{t('chat.deepDiving')}</span>
+        <span className={a11yCss.visuallyHidden} role="status" aria-live="polite" aria-atomic="true">{phase ?? t('chat.deepDiving')}</span>
       )}
       <span className={css.runningDivider} aria-hidden="true" />
-      {!holding && !paused && turn !== undefined && startTime !== undefined && entries && useChat
-        ? <ProgressFallback turn={turn} startTime={startTime} now={now} entries={entries} useChat={useChat} t={t} />
-        : null}
       <span className={css.runningContent}>
         <RunningWhaleTail />
-        <TextShimmer active={!holding} className={css.runningText}>{label}</TextShimmer>
+        <TextShimmer key={phase} active={!holding} className={css.runningText}>{label}</TextShimmer>
       </span>
     </div>
   )

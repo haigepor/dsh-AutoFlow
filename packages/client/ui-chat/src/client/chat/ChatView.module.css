@@ -112,8 +112,11 @@
   margin-top: var(--dsh-chat-flow-gap, 4px);
 }
 
-/* Process rows sit 4px apart; an Assistant response is separated from its
-   neighbours by 10px. */
+/* Leave more room between summaries without spreading out the tools inside them. */
+:global([data-quiet-process]):not([hidden]) + :global([data-quiet-process]) {
+  --dsh-chat-flow-gap: 12px;
+}
+
 .flowItem[data-chat-group-part="response"] {
   --dsh-chat-flow-gap: 10px;
 }
@@ -143,10 +146,17 @@
   --dsh-chat-flow-gap: 4px;
 }
 
-/* Settled-flow identity boundary. It is neutral until it becomes the natural
-   measurement/mount unit for a virtualizer without changing the column gap. */
 .flowItem {
   min-width: 0;
+}
+
+/* Only measured history can skip layout. The current exchange and folded rows
+   retain their normal sizing throughout disclosure and streaming. */
+@media screen {
+  .flowItem[data-chat-history-row][data-chat-offscreen]:not([hidden], [data-chat-motion]) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--dsh-history-height);
+  }
 }
 
 /* Bottom room: sized by the viewport owner while rows above the reader close,
@@ -312,15 +322,8 @@
 }
 
 /* Same offset and height as the completed Turn's tail actions row. */
-.progressFallback {
-  color: var(--dsw-alias-label-secondary);
-  font-size: calc(var(--dsh-content-font-size, 14px) - 1px);
-  line-height: 1.65;
-  margin-block-end: 6px;
-  overflow-wrap: anywhere;
-}
-
 .runningContent {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   min-width: 0;
@@ -330,8 +333,22 @@
 }
 
 .runningText {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .runningText {
+    animation: phaseIn 160ms ease-out;
+  }
+}
+
+@keyframes phaseIn {
+  from { opacity: 0.5; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .runningIcon {

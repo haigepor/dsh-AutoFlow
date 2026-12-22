@@ -318,6 +318,39 @@ describe('AppFrame', () => {
     }
   })
 
+  it.each(['windows', 'darwin'] as const)('collapses AFP and Visual Curator into a 56px icon rail on %s desktop while keeping ordinary collapse hidden', (platform) => {
+    if (platform === 'windows') document.documentElement.setAttribute('data-windows-titlebar', '')
+    else document.documentElement.dataset.platform = 'darwin'
+    try {
+      const f = mountFrame()
+      const { frame, instance, sidebarOwner, queryByTestId } = f
+      const layout = new LayoutController(instance.actions, () => true, {
+        getSnapshot: () => instance.getSnapshot().panelInfo,
+        subscribe: listener => instance.subscribe(listener),
+      })
+      act(() => { layout.selectPanel('afp-workbench' as MainPanelId) })
+      expect(tracks(frame)[0]).toBe(56)
+      expect(sidebarOwner()).toMatchObject({ collapsed: true, width: 56, drawer: false })
+      expect(frame.getAttribute('data-sidebar-rail')).toBe('true')
+      expect(queryByTestId('shell.leading-content')).toBeNull()
+
+      act(() => { layout.selectPanel('visual-curator-page' as MainPanelId) })
+      expect(tracks(frame)[0]).toBe(56)
+      expect(frame.getAttribute('data-sidebar-rail')).toBe('true')
+
+      act(() => { layout.selectPanel(null) })
+      expect(frame.getAttribute('data-sidebar-rail')).toBeNull()
+      expect(sidebarOwner().collapsed).toBe(false)
+
+      act(() => { layout.toggleSidebar() })
+      expect(tracks(frame)[0]).toBe(0)
+      expect(frame.getAttribute('data-sidebar-rail')).toBeNull()
+    } finally {
+      document.documentElement.removeAttribute('data-windows-titlebar')
+      delete document.documentElement.dataset.platform
+    }
+  })
+
   it('keeps the closed sidebar mounted at its 56px rail without a handle', () => {
     const { frame, instance, sidebarOwner, getByTestId, queryByTestId } = mountFrame()
     act(() => { instance.actions.toggleSidebar() })

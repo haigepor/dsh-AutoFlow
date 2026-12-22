@@ -57,7 +57,7 @@ export class TranscriptViewPolicy {
 
   /**
    * Publish and persist which Assistant replies stay visible in a folded Turn.
-   * @param replies - every reply, or only the final answer.
+   * @param replies - all replies, milestones and the final answer, or the final answer only.
    */
   setFoldedReplies(replies: FoldedReplies): void {
     if (this.foldedReplies.getSnapshot() === replies) return

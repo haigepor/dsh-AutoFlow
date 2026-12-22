@@ -45,8 +45,8 @@ class PausedReasoningAdapter extends LlmAdapter {
   }
 }
 
-it.each(['plain', 'signature'])('shows completed paragraph first lines with a right-edge fade (%s)', async (format) => {
-  const scaffold = await launchWebScaffold()
+it.each(['plain', 'signature'])('keeps the growing end of unfinished reasoning visible (%s)', async (format) => {
+  const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml' })
   const adapter = new PausedReasoningAdapter(format === 'signature' ? '<signature>metadata.payload</signature>\n\n' : '')
   try {
     scaffold.ctx.effect(() => scaffold.ctx.llm.registerAdapter(['reasoning-preview-test'], adapter))
@@ -133,22 +133,28 @@ it.each(['plain', 'signature'])('shows completed paragraph first lines with a ri
       } finally {
         await page.emulateMedia({ reducedMotion: null, forcedColors: null })
       }
-      expect(await reasoning.getAttribute('data-preview')).toBeNull()
+      const preview = reasoning.locator('[data-streaming]:not([inert] *)')
+      await expect.poll(() => preview.textContent()).toBe('First paragraph')
+      expect(await reasoning.getAttribute('data-preview')).toBe('true')
       expect(await reasoning.textContent()).not.toContain('metadata.payload')
 
       first.proceed.resolve(undefined)
       await second.arrived.promise
-      const preview = reasoning.locator('[data-streaming]:not([inert] *)')
-      await expect.poll(() => preview.textContent()).toBe('First paragraph')
+      await expect.poll(() => preview.textContent()).toBe('…' + SUMMARY.slice(-159))
       expect(await preview.isVisible()).toBe(true)
       await preview.evaluate((element) => { element.setAttribute('data-retained-preview', 'true') })
 
       second.proceed.resolve(undefined)
       await third.arrived.promise
-      await expect.poll(() => preview.textContent()).toBe(SUMMARY)
+      await expect.poll(() => preview.textContent()).toBe('…' + (SUMMARY + ' More detail').slice(-159))
       expect(await preview.getAttribute('data-retained-preview')).toBe('true')
-      expect(await preview.evaluate(element => getComputedStyle(element).maskImage)).toContain('linear-gradient')
-      expect(await preview.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
+      const bounds = await preview.evaluate((element) => {
+        const text = element.firstElementChild!.getBoundingClientRect()
+        const clip = element.getBoundingClientRect()
+        return { clipped: text.width > clip.width, end: text.right - clip.right }
+      })
+      expect(bounds.clipped).toBe(true)
+      expect(Math.abs(bounds.end)).toBeLessThan(1)
       expect(await reasoning.getByRole('button').getAttribute('aria-expanded')).toBe('false')
       await compareOrRefreshGolden(UI_EXPECTED,
         await captureStableAria(page, '[data-variant="think"]', scaffold.workspaceCwd), webSnapshotMode())

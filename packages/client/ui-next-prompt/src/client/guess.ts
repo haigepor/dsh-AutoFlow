@@ -5,7 +5,7 @@
  * boundary is what expires it.
  */
 
-import type { SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionEventLikeEntry, SessionEventSource } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { NextPrompt } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { GUESS_RECORD_NAME, SUGGESTION_CHARS, SUGGEST_TOOL_NAME } from './tool-contract.ts'
 
@@ -99,4 +99,42 @@ export function guessFromEntries(entries: readonly SessionEventLikeEntry[]): Nex
     if (record?.type === GUESS_RECORD_NAME) pending = guessFromRecord(record.data)
   }
   return pending === undefined ? undefined : { message: pending, turn: -1 }
+}
+
+/**
+ * Follow the two guess writers and the boundary that expires a guess. Reading
+ * window.entries flattens the history, so ordinary stream deltas never touch it.
+ * @param source - one binding's ordered event window.
+ * @param publish - composer registry writer for this Session.
+ * @returns release for this binding's subscription.
+ */
+export function followGuess(source: SessionEventSource, publish: (guess: NextPrompt | undefined) => void): () => void {
+  let active = true
+  const sync = (initial = false) => {
+    if (!active) return
+    const window = source.getSnapshot()
+    const change = window.change
+    if (!initial) {
+      if (change.kind === 'settle-assistant') return
+      if (change.kind === 'append') {
+        const relevant = change.entries.findLast(entry => entry.type === 'event' && (
+          entry.event.type === 'turn/start'
+          || (entry.event.type === 'tool/call' && entry.event.data.name === SUGGEST_TOOL_NAME)
+          || recordOf(entry.event)?.type === GUESS_RECORD_NAME
+        ))
+        if (!relevant) return
+        if (relevant.event.type === 'turn/start') {
+          publish(undefined)
+          return
+        }
+      }
+    }
+    publish(guessFromEntries(window.entries))
+  }
+  const off = source.subscribe(sync)
+  sync(true)
+  return () => {
+    active = false
+    off()
+  }
 }

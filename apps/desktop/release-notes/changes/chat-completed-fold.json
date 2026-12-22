@@ -1,0 +1,8 @@
+{
+  "id": "chat-completed-fold",
+  "category": "fixes",
+  "text": {
+    "en": "Expanding and collapsing completed replies with many tool calls is smoother.",
+    "zh-CN": "修复工具调用较多时，展开或收起已完成回复的过程面板会卡顿的问题。"
+  }
+}

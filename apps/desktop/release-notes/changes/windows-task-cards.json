@@ -1,0 +1,8 @@
+{
+  "id": "windows-task-cards",
+  "category": "improvements",
+  "text": {
+    "en": "With desktop notifications enabled, Windows shows a card for requests and failures while the app is in the background. Open the conversation from the card or hide notification details in General settings.",
+    "zh-CN": "开启桌面通知后，应用在后台时，Windows 会用卡片提醒待处理事项和异常。可从卡片打开对应会话，也可在通用设置中隐藏通知内容。"
+  }
+}

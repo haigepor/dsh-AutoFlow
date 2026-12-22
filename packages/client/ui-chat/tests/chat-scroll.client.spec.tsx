@@ -493,6 +493,25 @@ it('keeps one active fold when the local echo becomes its durable input', async 
 })
 
 describe('Chat scroll collapse timing', () => {
+  it('follows a burst of live commits once and yields to a wheel gesture before the next frame', () => {
+    const h = mountScroll(false, { running: true })
+    h.grow(1200)
+    h.update({ order: ['live'] })
+    h.grow(1400)
+    h.update({ order: ['live', 'tool'] })
+    expect(h.scroller.scrollTop).toBe(0)
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(h.scroller.scrollTop).toBe(1000)
+
+    h.grow(1600)
+    h.update({ order: ['live', 'tool', 'answer'] })
+    fireEvent.wheel(h.scroller, { deltaY: -80 })
+    h.scroller.scrollTop = 920
+    fireEvent.scroll(h.scroller)
+    act(() => { vi.advanceTimersToNextFrame() })
+    expect(h.scroller.scrollTop).toBe(920)
+  })
+
   it.each(['resize', 'scroll', 'history', 'input', 'preference'] as const)(
     'waits for initial history before initializing a running view after %s', (change) => {
       const h = mountScroll(true, { isOpen: false, running: true })

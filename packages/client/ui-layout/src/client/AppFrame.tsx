@@ -21,6 +21,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CENTER_MIN, clampWidth, computeColumns, defaultRightbarWidth, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT } from './columns.ts'
 import { DocumentTitle } from './DocumentTitle.tsx'
+import { WORKBENCH_RAIL_PANELS } from './service.ts'
 import type { createLayoutStore } from './stores.ts'
 import css from './AppFrame.module.css'
 import bottomCss from './BottomRow.module.css'
@@ -157,6 +158,9 @@ export function AppFrame({
   t,
 }: AppFrameProps) {
   const layoutInfo = useStore(state => state.layoutInfo)
+  const workbenchRailPanel = usePanelInfo(
+    info => info.activePanelId !== null && WORKBENCH_RAIL_PANELS.has(info.activePanelId),
+  )
   const frameRef = useRef<HTMLDivElement | null>(null)
   const viewport = layoutInfo.viewportWidth
   const foldedLandscape = useFoldedLandscape(matches => matches)
@@ -207,9 +211,12 @@ export function AppFrame({
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
   const rightbarPreference = layoutInfo.rightbar ?? defaultRightbarWidth(viewport)
   // Desktop reopen controls occupy the frame's shell.leading seat (macOS) or
-  // the Windows caption row; neither platform keeps an icon rail.
+  // the Windows caption row; ordinary pages hide the collapsed sidebar to 0px,
+  // while AFP and Visual Curator keep a Web-style 56px icon rail for fast switching.
   const darwin = document.documentElement.dataset.platform === 'darwin'
-  const collapsedWidth = !sidebarOccupied || drawer || darwin || windowsTitlebar ? 0 : SIDEBAR_COLLAPSED
+  const workbenchRail = !fullWindow && !drawer && sidebarOccupied && workbenchRailPanel
+  const collapsedWidth = !sidebarOccupied || drawer || ((darwin || windowsTitlebar) && !workbenchRail)
+    ? 0 : SIDEBAR_COLLAPSED
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.
   const normal = computeColumns(
@@ -309,7 +316,7 @@ export function AppFrame({
   // Windows native captions keep their controls in the caption row instead.
   // AppFrame.module.css reserves clearance for the seat's rendered controls.
   const leading = useMemo(() => renderSlot('shell.leading', {}), [renderSlot])
-  const leadingMounted = !fullWindow && (drawer || darwin && sidebarCollapsed)
+  const leadingMounted = !fullWindow && (drawer || (darwin && sidebarCollapsed && !workbenchRail))
 
   return (
     <div
@@ -325,6 +332,7 @@ export function AppFrame({
       data-app-frame=""
       data-full-window={fullWindow || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
+      data-sidebar-rail={(workbenchRail && sidebarCollapsed) || undefined}
       data-sidebar-drawer={drawer || undefined}
       data-sidebar-instant={drawer && sidebarCollapsed && sidebarTransition.instant || undefined}
       data-rightbar-collapsed={cols.rightbar === 0 || undefined}

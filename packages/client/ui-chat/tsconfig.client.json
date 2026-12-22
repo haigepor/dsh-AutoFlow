@@ -37,6 +37,9 @@
       "path": "../../compaction/compaction"
     },
     {
+      "path": "../../context/commentary-guidance"
+    },
+    {
       "path": "../../core/agent"
     },
     {

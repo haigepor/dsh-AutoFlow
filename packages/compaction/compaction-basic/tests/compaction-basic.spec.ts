@@ -330,6 +330,20 @@ async function compactIfNeeded(
 }
 
 describe('compact configuration and defaults', () => {
+  it('keeps summary output independent of the 360K pressure reserve and honors explicit policy', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const policy = resolveTargetPolicy(resolveConfig(), target)
+    expect(resolveCompactSpec(policy, 360_000, 65_536)).toMatchObject({
+      thresholdTokens: 273_984, headroomTokens: 20_480, maxTokens: 65_536,
+    })
+    expect(resolveCompactSpec(policy, 360_000, 8192).thresholdTokens).toBe(277_200)
+    const overridden = resolveTargetPolicy(resolveConfig({
+      modelPolicies: [{ ...target, headroomTokens: 65_536, thresholdRatio: 0.8 }],
+    }), target)
+    expect(resolveCompactSpec(overridden, 360_000, 65_536).thresholdTokens).toBe(228_928)
+    expect(resolveCompactSpec(overridden, 360_000, 8192).thresholdTokens).toBe(286_272)
+  })
+
   it('uses low-friction service-wide defaults', () => {
     const resolved = resolveConfig({})
 
@@ -1573,7 +1587,7 @@ describe('default one-shot summarizer', () => {
       - What remains to be done (clear next steps)
       - Any critical data, examples, or references needed to continue
 
-      Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+      Aim for at most 1,200 tokens. Use more only to preserve exact constraints, unresolved work, critical evidence and recovery details. Collapse repeated attempts into their outcome; omit superseded plans and raw logs.
 
       - Output only the checkpoint text: do not call any tool.
       - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.

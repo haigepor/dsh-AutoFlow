@@ -25,7 +25,7 @@ Show each Session's running state, highest-precedence pending interaction, and r
 <a id="use-this-package"></a>
 ## Use this package
 
-The owner-only `sessionStatus/notifications` stream sends the latest result per task or session, up to 200 entries, followed by live updates. It excludes user cancellations, fork seeds and recovery markers. Each item identifies a navigation target and contains no message text. Session reading positions remain separate from notification history.
+The owner-only `sessionStatus/notifications` stream sends the latest result per task or session, up to 200 entries, followed by live updates. It excludes user cancellations, fork seeds and recovery markers. A background job can report its own result. A Turn woken solely by that result does not also send a reply notification. Each item identifies a navigation target and contains no message text. Session reading positions remain separate from notification history.
 
 The Web bundle's single `ui-session-status` row loads both faces: the Host reading service `ctx.sessionStatus` and, after [`dsh-client-ui-session`](../ui-session/README.md), the Client plugin, which the Web client requires at startup. A composition without this package has no status table and no `useSessionStatus` hook, and profiles without the Web bundle run no reading service. The package has no configuration fields or persistent storage. Restarting the Host or reloading this plugin discards every record: history reads as read again, and no earlier turn outcome survives.
 

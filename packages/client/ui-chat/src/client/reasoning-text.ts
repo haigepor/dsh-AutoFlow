@@ -21,3 +21,17 @@ export function reasoningText(text: string): string {
   }
   return text.slice(start)
 }
+
+const previewSegments = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/**
+ * @param text - display text after signature removal.
+ * @returns the latest visible paragraph, keeping its growing end on one line.
+ */
+export function liveReasoningPreview(text: string): string {
+  const paragraph = text.trimEnd().slice(-1024).split(/\r?\n[\t ]*\r?\n/u).at(-1) ?? ''
+  const line = paragraph.replaceAll('**', '').trim().replace(/^#{1,6}\s+/u, '').replace(/\s+/gu, ' ')
+  if (line.length <= 160) return line
+  const chars = Array.from(previewSegments.segment(line), part => part.segment)
+  return chars.length <= 160 ? line : '…' + chars.slice(-159).join('')
+}

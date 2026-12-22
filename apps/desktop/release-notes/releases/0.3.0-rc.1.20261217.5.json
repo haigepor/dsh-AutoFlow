@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261217.5",
+  "items": [
+    {
+      "id": "step-title-language",
+      "category": "features",
+      "text": {
+        "en": "Choose the language for new AI-generated step titles in Settings → General. It defaults to English and is independent of the interface language.",
+        "zh-CN": "可在「设置 → 通用设置」单独选择 AI 生成步骤标题时使用的语言，默认为英文，不影响界面语言和已有标题。"
+      }
+    }
+  ]
+}

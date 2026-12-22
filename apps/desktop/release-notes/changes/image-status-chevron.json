@@ -1,0 +1,8 @@
+{
+  "id": "image-status-chevron",
+  "category": "fixes",
+  "text": {
+    "en": "The arrow beside an image generation or editing status now follows the text without a large gap.",
+    "zh-CN": "修复生成或编辑图片时，状态文字和展开箭头之间留白过大的问题。"
+  }
+}

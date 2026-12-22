@@ -90,23 +90,27 @@ export type TaskSoundScenario = 'attention' | 'completed' | 'error' | 'update'
 
 /** Desktop-only outputs. No file paths, rich markup, or executable actions cross this bridge. */
 export interface TaskAttention {
+  /** Unread results and requests excluding background jobs, for the taskbar and tray. */
   readonly count: number
   readonly badge: 'number' | 'dot' | 'off'
   readonly description: string
   readonly center: string
+  /** Outstanding intervention targets; retire cards as their results are read or replaced. */
+  readonly cardIds: readonly string[]
   readonly sound?: TaskSoundPreset
   readonly banner?: {
     readonly id: string
     readonly title: string
     readonly body: string
     readonly test: boolean
-    readonly silent?: boolean
+    readonly action: string
+    readonly close: string
   }
 }
 
 /** Desktop task attention and activation for the main application frame. */
 export interface TaskAttentionBridge {
-  /** @param state - current unread total and an optional new banner. @returns whether presentation was available. */
+  /** @param state - current badge count and an optional new banner. @returns whether presentation was available. */
   present(state: TaskAttention): Promise<boolean>
   /** @param listener - receives a notice id or the center action. @returns unsubscribe. */
   subscribe(listener: (id: string) => void): () => void

@@ -1,0 +1,8 @@
+{
+  "id": "live-step-preview",
+  "category": "fixes",
+  "text": {
+    "en": "The step disclosure arrow stays beside the status while long live previews scroll smoothly.",
+    "zh-CN": "实时思考预览更新时，展开箭头固定在步骤状态旁，长文本平滑向左滚动。"
+  }
+}

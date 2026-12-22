@@ -41,6 +41,8 @@ const LIVE_TEXT_FIRST = 'CHAT_SCROLL_LIVE_FIRST'
 const LIVE_TEXT_DONE = 'CHAT_SCROLL_LIVE_DONE'
 const LIVE_TOOL_PROMPT = 'CHAT_SCROLL_TOOL_USER Run the requested diagnostic and then summarize it.'
 const LIVE_TOOL_CALL_ID = brandString<ToolCallId>('chat-scroll-live-tool-call')
+const LIVE_TOOL_NAME = process.platform === 'win32' ? 'pwsh' : 'bash'
+const LIVE_TOOL_ROW = `[data-chat-call-id="${LIVE_TOOL_CALL_ID}"] [data-variant="bash"]`
 const LIVE_TOOL_RESULT = 'CHAT_SCROLL_LIVE_TOOL_RESULT'
 const LIVE_TOOL_FIRST = 'CHAT_SCROLL_TOOL_STREAM_FIRST'
 const LIVE_TOOL_DONE = 'CHAT_SCROLL_TOOL_STREAM_DONE'
@@ -155,7 +157,12 @@ function holdTextAfter(world: ScrollWorld, initialDeltas: number): () => void {
 }
 
 function toolStream(): StreamChunk[] {
-  const command = [
+  const name = LIVE_TOOL_NAME
+  const command = name === 'pwsh' ? [
+    `Set-Content -LiteralPath '${TOOL_READY_FILE}' -Value ready`,
+    `while (!(Test-Path -LiteralPath '${TOOL_RELEASE_FILE}')) { Start-Sleep -Milliseconds 20 }`,
+    `1..64 | ForEach-Object { '${LIVE_TOOL_RESULT} line {0:D2}' -f $_ }`,
+  ].join('; ') : [
     `: > ${TOOL_READY_FILE}`,
     `while [ ! -f ${TOOL_RELEASE_FILE} ]; do sleep 0.02; done`,
     'line=1',
@@ -168,13 +175,13 @@ function toolStream(): StreamChunk[] {
       type: 'tool-call-delta',
       index: 0,
       id: LIVE_TOOL_CALL_ID,
-      name: 'bash',
+      name,
       argumentsDelta: args,
     },
     {
       type: 'block-end',
       index: 0,
-      block: { type: 'tool-call', id: LIVE_TOOL_CALL_ID, name: 'bash', arguments: args },
+      block: { type: 'tool-call', id: LIVE_TOOL_CALL_ID, name, arguments: args },
     },
     { type: 'usage', usage: { inputTokens: 256, outputTokens: 48 } },
     { type: 'finish', reason: { kind: 'tool-calls' } },
@@ -195,6 +202,7 @@ async function launchScrollWorld(options: ScrollWorldOptions): Promise<ScrollWor
       const replayOverride = join(replayDir, 'replay.override.json')
       await writeFile(replayOverride, JSON.stringify(options.replay))
       scaffold = await launchWebScaffold({
+        extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml',
         replayFixture: join(replayDir, 'override-only.jsonl'),
         replayOverride,
         paceMs: options.paceMs ?? STREAM_PACE_MS,
@@ -325,7 +333,7 @@ async function openSeed(page: Page, fixture: ChatScrollFixture, tailMarker?: str
   const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await expect.poll(() => results.count(), { timeout: 60_000 }).toBe(1)
   await results.click()
-  await page.getByRole('tab', { name: 'Chat', exact: true }).waitFor({ timeout: 30_000 })
+  await page.locator('[data-conversation-scroll] [data-chat-flow-key]').first().waitFor({ state: 'attached', timeout: 30_000 })
   if (tailMarker !== undefined) {
     await page.getByText(tailMarker, { exact: false }).last().waitFor({ timeout: 30_000 })
   }
@@ -1103,7 +1111,8 @@ describe('web e2e: long Chat scroll contract', () => {
       }
       await expect.poll(() => world.scaffold.ctx.settings.describe().find(row => row.ns === 'ui-chat')?.value)
         .toMatchObject({ transcriptView: 'standard' })
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
       await openSeed(page, fixtureA, fixtureA.markers.assistant(fixtureA.turns))
       await expectBottom(page)
 
@@ -1552,6 +1561,7 @@ describe('web e2e: long Chat scroll contract', () => {
         await group.locator('[data-process-activity]').click()
         await group.locator('[data-variant="think"][data-state="running"] [data-disclosure-row]').click()
         const body = group.locator('[data-step-process-body]')
+        await expect.poll(() => body.getAttribute('data-chat-motion')).toBeNull()
         await nextPaint(world.page)
         expect(await body.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true)
         const height = () => body.evaluate(element => element.scrollHeight)
@@ -1617,8 +1627,14 @@ describe('web e2e: long Chat scroll contract', () => {
         expect(Math.abs(await top() - readerTop)).toBeLessThanOrEqual(GEOMETRY_TOLERANCE)
         await expectBottom(world.page)
 
-        await group.locator('[data-process-activity]').click()
-        await group.locator('[data-process-activity]').click()
+        const header = group.locator('[data-process-activity]')
+        const spacer = world.page.locator('[data-chat-turn-spacer]').first()
+        await header.click()
+        await body.waitFor({ state: 'hidden' })
+        await nextPaint(world.page)
+        expect(await spacer.evaluate(element => element.getBoundingClientRect().height)).toBeLessThanOrEqual(1)
+        await expectBottom(world.page)
+        await header.click()
         await expectGroupBottom()
 
         await body.hover()
@@ -1741,7 +1757,7 @@ describe('web e2e: long Chat scroll contract', () => {
         await composer.fill(LIVE_TOOL_PROMPT)
         await world.page.getByRole('button', { name: 'Send message', exact: true }).click()
         await expect.poll(() => fileExists(readyPath), { timeout: 15_000 }).toBe(true)
-        const liveRow = world.page.locator(`[data-chat-call-id="${LIVE_TOOL_CALL_ID}"] [data-sample="bash"]`)
+        const liveRow = world.page.locator(LIVE_TOOL_ROW)
         await expandOwningTurnProcess(world.page, liveRow)
         await liveRow.waitFor({ timeout: 15_000 })
         expect(await liveRow.getAttribute('data-state')).toBe('running')
@@ -1784,9 +1800,15 @@ describe('web e2e: long Chat scroll contract', () => {
       await expectBottom(world.page)
       await expectMarkerAboveComposer(world.page, LIVE_TOOL_DONE)
 
-      const liveRowSelector = `[data-chat-call-id="${LIVE_TOOL_CALL_ID}"] [data-sample="bash"] [data-disclosure-row]`
+      const liveRowSelector = `${LIVE_TOOL_ROW} [data-disclosure-row]`
       const liveRow = world.page.locator(liveRowSelector)
-      await expandOwningTurnProcess(world.page, liveRow)
+      // The closed detail tree does not exist until its group is expanded.
+      const turn = String(TOOL_FIXTURE.turns + 1)
+      const outer = world.page.locator(`[data-turn-process="${turn}"][aria-expanded="false"]`)
+      if (await outer.isVisible()) await outer.click()
+      const header = world.page.locator(`[data-step-process][data-chat-turn="${turn}"] [data-process-activity]`).last()
+      if (await header.isVisible() && await header.getAttribute('aria-expanded') === 'false') await header.click()
+      await liveRow.waitFor({ state: 'attached' })
       await wheelUntilVisible(world.page, liveRowSelector, -300)
       const toolAnchor = await liveRow.evaluate((row) => {
         const flow = row.closest<HTMLElement>('[data-chat-anchor-key]')

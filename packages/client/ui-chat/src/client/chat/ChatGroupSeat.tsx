@@ -1,28 +1,29 @@
 /** Stable process container; display policy changes visibility, never member parents. */
-import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import {
-  IconCheckCircleOutlineRegular, IconWarningOutlineRegular, IconClockOutlineRegular, IconAgentsOutlineRegular,
-  IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
-  IconChevronRightOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
-  IconGlobeOutlineRegular, IconPlanOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular,
-  IconThinkOutlineRegular, IconPluginPinwheelOutlineRegular, LinkIconRegular, TextShimmer,
+  IconCheckCircleOutlineRegular, IconClockOutlineRegular, IconChevronDownOutlineRegular,
+  IconChevronRightOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular,
+  IconPluginPinwheelOutlineRegular, LinkIconRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { LogicalProcessSection, ProcessActivity, RunningProcessActivity } from '../contract/process-groups.ts'
+import type { LogicalProcessSection, ProcessActivity, ProcessGroupData, ProcessSymbol, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatStoreState } from '../contract/store.ts'
-import type { ChatFlowSlotProps } from '../contract/slots.ts'
+import type { ChatFlowSlotProps, ChatProcessStatusOwnerProps } from '../contract/slots.ts'
 import { turnProcessOpen } from '../stores.ts'
 import { ChatLogicalGroupNode, ChatNodeSeat } from './ChatNodeSeat.tsx'
-import { hiddenOrCollapsing } from './flow-motion.ts'
+import { hiddenOrCollapsing, motionEnabled } from './flow-motion.ts'
 import { chatRenderKey } from './render-entry.ts'
-import { processTitle, stepRunsGrouped, thinkingTitle } from './step-process.ts'
+import { semanticHeading } from './step-title.ts'
+import { hasSemanticProcessTitle, processTitle, stepRunsGrouped, thinkingTitle } from './step-process.ts'
 import { useDisclosure } from './use-disclosure.ts'
 import { useProcessScroll } from './use-process-scroll.ts'
 import { inputNotificationGroups } from './notification-groups.ts'
+import { ProcessIcon } from './ProcessIcon.tsx'
 import css from './ChatGroupSeat.module.css'
 
 type SeatProps = Omit<ComponentProps<typeof ChatNodeSeat>, 'nodeKey' | 'groupPart'>
 type ChatGroupSeatProps = SeatProps & Pick<ChatFlowSlotProps, 'renderFactorySlot'> & {
+  readonly deferHistory: boolean
   readonly groupKey: GroupKey
   readonly useChatGroup: ChatFlowSlotProps['useChatGroup']
   readonly useChatProcessStatus: ChatFlowSlotProps['useChatProcessStatus']
@@ -30,9 +31,11 @@ type ChatGroupSeatProps = SeatProps & Pick<ChatFlowSlotProps, 'renderFactorySlot
 }
 const PROCESS_TITLE_MINIMUM_MS = 150
 
-type ProcessTitleActivity = ProcessActivity | 'thinking'
+type ProcessTitleActivity = ProcessActivity | 'thinking' | 'structure'
 
 interface LiveProcessTitle {
+  readonly heading: string | undefined
+  readonly symbol: ProcessSymbol
   readonly activity: RunningProcessActivity | 'thinking'
   readonly detail: string
   readonly preparing: boolean
@@ -40,27 +43,9 @@ interface LiveProcessTitle {
   readonly thinking: string
 }
 
-const PROCESS_ICONS: Record<ProcessTitleActivity, ReactNode> = {
-  thinking: <IconThinkOutlineRegular />,
-  read: <IconBrowseOutlineRegular size={14} />,
-  readImage: <LinkIconRegular kind="image" />,
-  search: <IconSearchOutlineRegular size={14} />,
-  edit: <IconEditOutlineRegular size={14} />,
-  write: <IconEditOutlineRegular size={14} />,
-  commands: <IconApiOutlineRegular size={14} />,
-  code: <IconCodeOutlineRegular size={14} />,
-  webSearch: <IconGlobeOutlineRegular />,
-  webFetch: <IconBrowseOutlineRegular size={14} />,
-  subagents: <IconAgentsOutlineRegular size={14} />,
-  plan: <IconPlanOutlineRegular />,
-  questions: <IconQuestionOutlineRegular />,
-  tools: <IconSparkleRegular size={14} />,
-  context: <IconContextInjectionOutlineRegular size={14} />,
-}
-
 function sameLiveProcessTitle(left: LiveProcessTitle, right: LiveProcessTitle): boolean {
-  return left.activity === right.activity && left.detail === right.detail && left.preparing === right.preparing
-    && left.thinking === right.thinking
+  return left.heading === right.heading && left.symbol === right.symbol && left.activity === right.activity
+    && left.detail === right.detail && left.preparing === right.preparing && left.thinking === right.thinking
 }
 
 function useStableLiveProcessTitle(desired: LiveProcessTitle, active: boolean): LiveProcessTitle {
@@ -84,7 +69,7 @@ function useStableLiveProcessTitle(desired: LiveProcessTitle, active: boolean): 
     }
     const timer = setTimeout(commit, remaining)
     return () => { clearTimeout(timer) }
-  }, [active, desired.activity, desired.detail, desired.preparing, desired.thinking])
+  }, [active, desired.heading, desired.symbol, desired.activity, desired.detail, desired.preparing, desired.thinking])
   return active ? displayed : desired
 }
 
@@ -108,7 +93,7 @@ const LogicalExecutionRows = memo(function LogicalExecutionRows({ members, ...pr
 }) {
   const { expanded, setExpanded, toggle } = useDisclosure()
   const id = useId()
-  const reveal = useCallback(() => setExpanded(true), [setExpanded])
+  const reveal = useCallback(() => { setExpanded(true) }, [setExpanded])
   const ref = props.useGroupAction(!expanded, reveal, true)
   return <div data-chat-logical-details>
     <button type="button" className={`${css.title} ${css.logicalDetailsTitle}`} aria-expanded={expanded} aria-controls={id}
@@ -128,7 +113,7 @@ const LogicalSection = memo(function LogicalSection({ section, ...props }: SeatP
 }) {
   const { expanded, setExpanded, toggle } = useDisclosure()
   const id = useId()
-  const reveal = useCallback(() => setExpanded(true), [setExpanded])
+  const reveal = useCallback(() => { setExpanded(true) }, [setExpanded])
   const ref = props.useGroupAction(!expanded, reveal, true)
   const evidence: NodeReference[] = []
   const execution: NodeReference[] = []
@@ -163,6 +148,183 @@ const LogicalSection = memo(function LogicalSection({ section, ...props }: SeatP
   </section>
 })
 
+function processIcon({ closed, summary }: ProcessGroupData, activity: ProcessTitleActivity, live: LiveProcessTitle): ReactNode {
+  if (!closed) {
+    if (live.activity === 'questions') return <ProcessIcon symbol="questions" />
+    const active = live.activity !== 'thinking' || (live.symbol === 'thinking' && summary.counts.length === 0)
+    return <ProcessIcon symbol={live.symbol} active={active} />
+  }
+  if (summary.interrupted) return <ProcessIcon symbol="cancelled" />
+  const failed = summary.hasToolError || summary.outcome === 'failed'
+  if (!failed && (summary.outcome === 'passed' || summary.outcome === 'retried')) return <IconCheckCircleOutlineRegular size={14} />
+  if (!failed && summary.outcome === 'background') return <IconClockOutlineRegular size={14} />
+  const symbol = summary.settledSymbol ?? (summary.outcome === 'structure' ? 'structure' : activity)
+  if (symbol === 'context') return <IconContextInjectionOutlineRegular size={14} />
+  if (symbol === 'tools' && summary.integrations?.length) {
+    if (summary.integrations[0] === 'GitHub') return <LinkIconRegular kind="url" href="https://github.com" />
+    return <IconPluginPinwheelOutlineRegular size={14} />
+  }
+  return <ProcessIcon symbol={symbol} />
+}
+
+function liveAction(live: LiveProcessTitle, t: ChatFlowSlotProps['t']): string {
+  if (live.activity === 'thinking') return live.thinking
+  if (live.preparing) return t(`message.stepProcess.prepare.${live.activity}`)
+  switch (live.symbol) {
+    case 'test': return t('message.stepProcess.testing')
+    case 'analysis': case 'dependencies': case 'structure': case 'download': case 'diff': case 'retry':
+    case 'webFetch': case 'subagents': case 'build': case 'poll': case 'device': case 'capture': case 'performance': case 'repository':
+    case 'browser': case 'jobs': case 'stopJob': case 'skill': case 'present': case 'read': case 'search':
+      return t(`message.stepProcess.${live.symbol}`)
+    default: return t(`message.stepProcess.${live.activity}`)
+  }
+}
+
+const rollEase = 'cubic-bezier(.28, .06, .16, 1)'
+
+function StepSymbol({ symbol, live, children, previous }: {
+  previous: RefObject<ProcessSymbol | undefined>
+  symbol: ProcessSymbol
+  live: boolean
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [outgoing, setOutgoing] = useState<ProcessSymbol>()
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = symbol
+    const slot = ref.current
+    if (!live || !before || symbol === before || !slot?.animate || !motionEnabled(slot, true)) {
+      setOutgoing(undefined)
+      return
+    }
+    setOutgoing(before)
+    const fade = slot.animate([{ opacity: .15 }, { opacity: 1 }], { duration: 210, easing: rollEase })
+    fade.onfinish = () => { setOutgoing(undefined) }
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const finish = () => { fade.finish() }
+    motion.addEventListener('change', finish)
+    return () => {
+      motion.removeEventListener('change', finish)
+      fade.cancel()
+    }
+  }, [symbol, live, previous])
+  return <span className={css.leading} aria-hidden="true" data-step-process-icon>
+    {outgoing && <span key={outgoing} className={css.oldSymbol}><ProcessIcon symbol={outgoing} /></span>}
+    <span ref={ref} className={css.symbol}>{children}</span>
+  </span>
+}
+
+function StepLabel({ title, suffix, active, preparing, previous, transition = active }: {
+  transition?: boolean
+  previous: RefObject<{ title: string; suffix: string; width: number }>
+  title: string
+  suffix: string
+  active: boolean
+  preparing: boolean
+}) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const old = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const before = previous.current
+    const label = ref.current
+    const outgoing = old.current
+    if (!transition || !label?.animate || !outgoing || !motionEnabled(label, true)) {
+      previous.current = { title, suffix, width: 0 }
+      return
+    }
+    const width = label.offsetWidth
+    previous.current = { title, suffix, width }
+    const same = title === before.title
+    if (!width || !before.width || preparing || (same && suffix === before.suffix)) return
+    // A streamed argument extends the current step; it is not a new carousel item.
+    if (!same && title.startsWith(before.title) && suffix === before.suffix) return
+    const wrapped = label.clientHeight > parseFloat(getComputedStyle(label).lineHeight) * 1.5
+    const local = same && !wrapped
+    const incoming = label.querySelectorAll<HTMLElement>(local ? `.${css.action}` : ':scope > :first-child')
+    const timing = { duration: wrapped ? 140 : local ? 230 : 320, easing: rollEase }
+    const animations: Animation[] = []
+    if (!wrapped) {
+      // Generated text stays out of selection, browser find and the button's accessible name.
+      outgoing.dataset.title = local ? '' : before.title
+      outgoing.dataset.suffix = before.suffix
+      outgoing.style.left = local ? `${incoming[0]?.offsetLeft ?? width}px` : '0'
+      const leave = outgoing.animate([
+        { transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-100%)', opacity: .16 },
+      ], timing)
+      animations.push(leave)
+      const arrow = label.closest('button')?.querySelector<HTMLElement>('[data-step-process-chevron]')
+      if (arrow && width !== before.width) {
+        animations.push(arrow.animate([{ translate: `${before.width - width}px` }, { translate: '0px' }], timing))
+      }
+    }
+    for (const part of incoming) {
+      animations.push(part.animate(wrapped ? [{ opacity: .4 }, { opacity: 1 }] : [
+        { transform: 'translateY(100%)', opacity: .42 }, { transform: 'translateY(0)', opacity: 1 },
+      ], timing))
+    }
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const cancel = () => {
+      for (const animation of animations) animation.cancel()
+    }
+    motion.addEventListener('change', cancel)
+    return () => {
+      motion.removeEventListener('change', cancel)
+      cancel()
+      delete outgoing.dataset.title
+      delete outgoing.dataset.suffix
+    }
+  }, [transition, preparing, title, suffix, previous])
+  return <span ref={ref} className={css.label}>
+    <TextShimmer active={active} contentClassName={css.line}>
+      <TextShimmer>{title}</TextShimmer>
+      {suffix && <TextShimmer className={css.action}>{suffix}</TextShimmer>}
+    </TextShimmer>
+    {transition && <span ref={old} className={css.outgoing} aria-hidden="true" />}
+  </span>
+}
+
+// The preview keeps a bounded tail. Match the surviving text even as the left edge is trimmed.
+function sharedPreviewLength(before: string, text: string): number {
+  if (text.startsWith(before)) return before.length
+  if (!text.startsWith('…')) return 0
+  for (let i = 1; i < before.length; i++) {
+    if (text.startsWith(before.slice(i), 1)) return 1 + before.length - i
+  }
+  return 0
+}
+
+function StepPreview({ text }: { text: string }) {
+  const track = useRef<HTMLSpanElement>(null)
+  const previous = useRef<{ text: string; width: number; end: number; slide?: Animation }>(undefined)
+  useLayoutEffect(() => {
+    const line = track.current
+    const viewport = line?.parentElement
+    if (!line?.animate || !viewport || !line.firstChild) return
+    const before = previous.current
+    const { width, right } = viewport.getBoundingClientRect()
+    const bounds = line.getBoundingClientRect()
+    const end = Math.min(width, bounds.width)
+    previous.current = { text, width, end }
+    before?.slide?.cancel()
+    if (!before || before.width !== width || bounds.width <= width || !motionEnabled(line, true)) return
+
+    const shared = sharedPreviewLength(before.text, text)
+    if (!shared) return
+    // Follow the actual glyph advances, carrying over any unfinished travel between fast deltas.
+    const appended = document.createRange()
+    appended.setStart(line.firstChild, shared)
+    appended.setEnd(line.firstChild, text.length)
+    const remaining = bounds.right - right
+    const shift = appended.getBoundingClientRect().width - (end - before.end) + remaining
+    if (shift <= 0 || shift >= width) return
+    previous.current.slide = line.animate([
+      { transform: `translateX(${shift}px)` }, { transform: 'translateX(0)' },
+    ], { duration: 110, easing: 'ease-out' })
+  }, [text])
+  return <span className={css.preview} data-live-step-preview><span ref={track}>{text}</span></span>
+}
+
 const ProcessGroupHeader = memo(function ProcessGroupHeader({
   groupKey, useChatGroup, usePresentation, renderSlot, t, open, bodyId, toggle,
 }: {
@@ -175,58 +337,77 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
   readonly bodyId: string
   readonly toggle: () => void
 }) {
-  const data = useChatGroup(groupKey, group => group?.data)
+  // Slot ownership can change between a reference read and generation in the same run.
+  const previousLabel = useRef({ title: '', suffix: '', width: 0 })
+  const previousIcon = useRef<ProcessSymbol | undefined>(undefined)
+  const groupData = useChatGroup(groupKey, group => group?.data)
+  const data = groupData?.latestStep ? { ...groupData, summary: groupData.latestStep } : groupData
   const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail)
-  const previewReasoning = usePresentation(policy => policy.settledReasoningPreview)
+  const settled = data?.summary.settledSymbol ?? data?.summary.titleActivity ?? data?.summary.counts[0]?.kind
   const live = useStableLiveProcessTitle({
+    heading: data === undefined || data.closed ? undefined : semanticHeading(data.summary),
+    symbol: data?.summary.runningSymbol ?? data?.summary.running ?? (settled && settled !== 'context' ? settled : 'thinking'),
     activity: data?.summary.running ?? 'thinking',
-    detail: data?.summary.running === undefined && !previewReasoning ? '' : data?.summary.runningDetail ?? '',
+    detail: data?.summary.running === undefined ? '' : data?.summary.runningDetail ?? '',
     preparing: data?.summary.preparing === true,
     thinking: data === undefined || data.closed || data.summary.running !== undefined ? '' : thinkingTitle(data.summary, t),
   }, data !== undefined && !data.closed)
   if (data === undefined) return null
-  const label = data.closed ? processTitle(data.summary, t)
-    : live.preparing ? t(`message.stepProcess.prepare.${live.activity === 'thinking' ? 'tools' : live.activity}`)
-      : live.activity === 'thinking' ? live.thinking : t(`message.stepProcess.${live.activity}`)
-  const detail = detailed && !data.closed ? live.detail : ''
+  const liveSemantic = live.heading
+  let action = data.closed ? '' : liveAction(live, t)
+  if (live.activity === 'thinking' && liveSemantic) {
+    action = data.summary.outcome === 'background'
+      ? t('message.recap.background', { count: data.summary.amount ?? 0 })
+      : t('message.stepProcess.analyzing')
+  }
+  const label = data.closed ? processTitle(data.summary, t) : liveSemantic ?? action
+  if (action === label) action = ''
+  const detail = detailed && live.detail !== label && liveSemantic === data.summary.semanticTitle ? live.detail : ''
   const title = detail === '' ? label : `${label}${t('message.turnProcess.separator')}${detail}`
   const outcome = data.summary.outcome
+  const thinking = !data.closed && live.activity === 'thinking' && outcome !== 'background'
+  const preview = detailed && thinking && data.summary.running === undefined
+    && data.summary.runningDetail !== label ? data.summary.runningDetail : ''
   const activity = !data.closed ? live.activity
     : outcome === 'dependencies' || outcome === 'structure' ? 'read'
       : outcome === 'editedTested' || outcome === 'files' ? 'edit'
         : data.summary.counts[0]?.kind ?? 'thinking'
-  const renderLeadingIcon = (icon: ReactNode) => (
-    <span className={css.leading} aria-hidden="true" data-step-process-icon>{icon}</span>
+  const renderLeadingIcon: ChatProcessStatusOwnerProps['renderLeadingIcon'] = (icon, status) => (
+    <StepSymbol previous={previousIcon} symbol={status ?? live.symbol} live={!data.closed && (status ? status === 'generate' || status === 'retouch' : live.activity !== 'questions')}>
+      {status && status !== 'failed' ? <ProcessIcon symbol={status} active={!data.closed && (status === 'generate' || status === 'retouch')} /> : icon}
+    </StepSymbol>
   )
-  const integration = data.closed ? data.summary.integrations?.[0] : undefined
-  const icon = data.closed && (outcome === 'passed' || outcome === 'retried') ? <IconCheckCircleOutlineRegular size={14} />
-    : data.closed && outcome === 'failed' ? <IconWarningOutlineRegular size={14} />
-      : data.closed && outcome === 'background' ? <IconClockOutlineRegular size={14} />
-        : integration === 'GitHub' ? <LinkIconRegular kind="url" href="https://github.com" />
-          : integration === 'Playwright' ? <IconGlobeOutlineRegular size={14} />
-            : integration ? <IconPluginPinwheelOutlineRegular size={14} /> : PROCESS_ICONS[activity]
+  const semantic = data.closed ? hasSemanticProcessTitle(data.summary) : liveSemantic !== undefined
+  const iconActivity = semantic ? data.summary.titleActivity ?? activity : activity
   const fallback = <>
-    {renderLeadingIcon(icon)}
-    <TextShimmer active={!data.closed}>
-      <TextShimmer className={css.label}>{title}</TextShimmer>
-    </TextShimmer>
+    {renderLeadingIcon(processIcon(data, iconActivity, live))}
+    <StepLabel previous={previousLabel} title={title} suffix={action && t('message.turnProcess.separator') + action}
+      active={!data.closed && live.activity !== 'questions' && !(live.activity === 'thinking' && outcome === 'background')}
+      preparing={live.preparing} />
+    {preview && <StepPreview text={preview} />}
   </>
   const tool = data.lastTool
   const toolName = tool === undefined ? undefined : 'phase' in tool ? tool.name : tool.call?.name ?? tool.name
   return (
     <button type="button" className={css.title} aria-expanded={open} aria-controls={bodyId}
-      data-process-activity={activity} onClick={(event) => { event.currentTarget.focus(); toggle() }}>
+      data-process-activity={activity} data-semantic-title={semantic || undefined}
+      onClick={(event) => { event.currentTarget.focus(); toggle() }}>
       {tool !== undefined && toolName != null ? renderSlot('conversation.chat.process.status', {
         turn: data.turn, tool, closed: data.closed, fallback, renderLeadingIcon,
+        ...data.generation && { generation: data.generation },
+        renderLabel: (heading, status, active) => <StepLabel previous={previousLabel}
+          title={heading} suffix={status && t('message.turnProcess.separator') + status} active={active} transition={!data.closed} preparing={false} />,
       }, { entryKey: toolName, fallback }) : fallback}
-      {data.closed && data.summary.hasToolError && <span className={css.errorStatus}>{t('message.toolError')}</span>}
+      {data.summary.hasToolError && !data.summary.running && <span className={css.errorStatus}>{t('message.toolError')}</span>}
       <span className={css.chevron} aria-hidden="true" data-step-process-chevron><IconChevronDownOutlineRegular size={14} /></span>
     </button>
   )
 })
 
 /** Render a process group with local disclosure and the existing outer-Turn visibility. */
-export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGroup, useGroupHeaderAction, ...props }: ChatGroupSeatProps) {
+export const ChatGroupSeat = memo(function ChatGroupSeat({
+  deferHistory, groupKey, useChatGroup, useGroupHeaderAction, ...props
+}: ChatGroupSeatProps) {
   const members = useChatGroup(groupKey, group => group?.members)
   const images = useChatGroup(groupKey, group => group?.data.summary.images)
   const quiet = props.usePresentation(policy => policy.mode === 'compact' || policy.mode === 'standard')
@@ -248,37 +429,44 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   const bottom = props.useChatNodeBottom(firstKey)
   const deferCollapse = bottom === true && props.deferCollapse
   const presentation = props.useChatNodeProcess(firstKey)
-  const turnLocation = props.useChatNode(firstKey, (node) => {
+  const turnState = props.useChatNode(firstKey, (node) => {
     const location = node?.location
-    return location?.kind === 'turn' || location?.kind === 'step' ? location.turn : undefined
+    if (location?.kind !== 'turn' && location?.kind !== 'step') return undefined
+    return location.turn.status === 'open' ? 'open' : location.turn.end?.data.reason.kind
   })
   // Detailed keeps the latest completed Turn flat, like a running one, until the next input.
   const grouped = props.usePresentation(policy => !props.expandProcess && !contextOnly
     && (logicalMarker !== undefined || presentation?.compact === true || featureStatus
-      || stepRunsGrouped(policy.stepGrouping, turnLocation?.status === 'open', deferCollapse)))
-  const reason = turnLocation?.end?.data.reason.kind
+      || stepRunsGrouped(policy.stepGrouping, turnState === 'open', deferCollapse)))
   const alwaysOpen = presentation?.turnClosed === false || presentation?.hasInterleavedInput === true
-    || reason === 'aborted' || reason === 'interrupted' || reason === 'error'
+    || turnState === 'aborted' || turnState === 'interrupted' || turnState === 'error'
   const spec = presentation?.spec
-  const selectOpen = useCallback((state: Readonly<ChatStoreState>) => spec !== undefined
-    && turnProcessOpen(state, spec, deferCollapse), [spec, deferCollapse])
-  const storedOpen = props.useStore(selectOpen)
+  const selectChoice = useCallback((state: Readonly<ChatStoreState>) => spec === undefined
+    ? undefined : turnProcessOpen(state, spec), [spec])
+  const choice = props.useStore(selectChoice)
+  const storedOpen = choice ?? deferCollapse
   const outerHidden = foldCompleted && presentation?.turnClosed === true && spec !== undefined
     && logicalMarker === undefined && presentation.compact !== true && !alwaysOpen && !storedOpen
   const revealOuter = useCallback(() => {
     if (spec !== undefined && !alwaysOpen) props.actions.setTurnProcessOpen(spec.turn, spec.answerStep ?? 0, true)
   }, [props.actions, spec, alwaysOpen])
-  const rootRef = props.useGroupAction(outerHidden, revealOuter)
-  // The header appears when a flat latest Turn becomes historical; it grows on the fold clock while the
-  // body closes. A group whose whole Turn is folding never shows one in the frame it starts closing.
+  const rootRef = props.useGroupAction(outerHidden, revealOuter, choice !== undefined)
+  // An automatic fold suppresses the new header when a flat Turn becomes historical.
+  // On manual toggles the group root owns the transition, including its existing header.
   const headerRef = useRef<HTMLDivElement>(null)
   const deferCompletedTurns = props.usePresentation(policy => policy.collapseTiming === 'next-input')
-  useGroupHeaderAction(headerRef, !grouped || (deferCompletedTurns && outerHidden))
+  useGroupHeaderAction(headerRef, !grouped || (deferCompletedTurns && outerHidden && choice === undefined))
   useEffect(() => {
     if (outerHidden && rootRef.current !== null && hiddenOrCollapsing(rootRef.current)) setOpen(false)
   }, [outerHidden, rootRef, setOpen])
   const reveal = useCallback(() => { setOpen(true) }, [setOpen])
-  const bodyRef = props.useGroupAction(grouped && !open, reveal, logicalMarker !== undefined)
+  // A flat Turn becoming historical closes automatically. Only an open
+  // disclosure had a height cap before the reader toggled it shut.
+  const shownCap = grouped && !open ? undefined : grouped
+  const [closingCap, setClosingCap] = useState(shownCap ?? true)
+  if (shownCap !== undefined && shownCap !== closingCap) setClosingCap(shownCap)
+  const readerDisclosure = grouped && !outerHidden && (shownCap ?? closingCap)
+  const bodyRef = props.useGroupAction(grouped && !open, reveal, readerDisclosure)
   const contentRef = useRef<HTMLDivElement>(null)
   const bodyId = useId()
   const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, open, grouped)
@@ -286,12 +474,24 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
     if (!open) initialize(closed === false ? 'bottom' : 'top')
     setOpen(!open)
   }, [closed, initialize, open, setOpen])
-  // With next-input timing the height cap applies only to a group the reader opened. A closing body keeps
-  // the cap it was last shown with, so the transition starts from what is on screen: a reader-opened group
-  // closes from its cap, and a flat latest Turn becoming historical closes from its flat height.
-  const shownCap = !grouped ? false : open ? true : undefined
-  const [closingCap, setClosingCap] = useState(shownCap ?? true)
-  if (shownCap !== undefined && shownCap !== closingCap) setClosingCap(shownCap)
+  // Keep the searchable shell and the closing animation. Release only a fully
+  // hidden history body, never a running group or an expanded disclosure.
+  const deferMembers = deferHistory && grouped && !open && closed === true && logicalMarker === undefined
+  const [mounted, setMounted] = useState(!deferMembers)
+  if (!mounted && !deferMembers) setMounted(true)
+  useEffect(() => {
+    const body = bodyRef.current
+    if (!mounted || !deferMembers || !body) return
+    if (body.hidden) {
+      setMounted(false)
+      return
+    }
+    const observer = new MutationObserver(() => {
+      if (body.hidden) setMounted(false)
+    })
+    observer.observe(body, { attributes: true, attributeFilter: ['hidden'] })
+    return () => { observer.disconnect() }
+  }, [bodyRef, mounted, deferMembers])
   if (members === undefined) return null
   const capped = grouped && (!deferCompletedTurns || (shownCap ?? closingCap))
   const classes = [css.body, !capped ? css.expandedBody : '', logicalMarker !== undefined ? css.logicalBody : '',
@@ -330,7 +530,8 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
           </div>}
           {logicalMarker !== undefined && logicalSections !== undefined &&
             <ChatLogicalGroupNode {...props} nodeKey={logicalMarker} groupPart="logical-process-actions" />}
-          {logicalSections === undefined ? <GroupMembers {...props} members={members} compactNotifications={logicalMarker === undefined} />
+          {logicalSections === undefined
+            ? mounted && <GroupMembers {...props} members={members} compactNotifications={logicalMarker === undefined} />
             : logicalSections.map(section => <LogicalSection {...props} key={section.key} section={section} />)}
         </div>
       </div>

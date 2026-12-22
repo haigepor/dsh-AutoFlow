@@ -12,6 +12,7 @@
  */
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
+import { TITLE_LANGUAGES, titleDirective, type TitleLanguage } from './shared.ts'
 import z from '@deepseek-ai/schemastery'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
@@ -21,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import {
   cadenceProjection, MAX_QUIET_REMINDERS, PROGRESS_SECTION, progressDue,
-  QUIET_SECTION, quietWindowOpen, RETRY_SECTION, retryDue,
+  QUIET_SECTION, quietWindowOpen, RETRY_SECTION, retryDue, silenceDue, SOFT_CHECK_SECTION, softCheckDue,
 } from './cadence.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -67,26 +68,32 @@ function responsiveness(): string {
     '',
     '# Work plan',
     '',
-    'For three or more distinct milestones, use todo_write when available. Keep one item active, and whenever a milestone finishes, piggyback a todo_write call alongside your next tool call to mark it completed and advance the next item rather than leaving the checklist stale. Leave blocked items open. Do not repeat the checklist or announce each status change in chat.',
+    'For three or more distinct milestones, use todo_write when available with concise, human-readable milestone titles. Keep one item active, and whenever a milestone finishes, piggyback a todo_write call alongside your next tool call to mark it completed and advance the next item rather than leaving the checklist stale. Leave blocked items open. Do not repeat the checklist or announce each status change in chat.',
     '',
     '# Sharing progress updates',
     '',
-    'Keep mid-turn commentary sparse and high-signal. Let a batch of related operations finish before reporting. Time alone never warrants a message. Stay quiet during routine work until a major phase boundary. Follow only the reminder in the current request. A checkpoint overrides earlier silence instructions.',
+    'Keep mid-turn commentary sparse, natural, and high-signal. Let a batch of related operations finish silently inside the same sub-task. Between explicit checkpoints, skip time-based updates. Use tool descriptions for intermediate findings, partial measurements and retries within the same experiment. Compare the results together once they change the decision. Reserve standalone mid-turn commentary for genuine macro-phase milestones (a major discovery, strategy shift, or completed major stage after substantial work) or blockers: share one natural sentence in the user’s language without fixed prefixes like "阶段进展 —", "总结：" or "Update:", and never repeat what the collapsed step heading already says.',
     'When a protocol exposes separate `commentary` and `final_answer` phases, send opening notes and mid-turn updates in `commentary` and reserve `final_answer` exclusively for the completed turn closeout. Never ask user-facing questions or preview the closing summary inside mid-turn commentary.',
-    'At a major phase boundary or progress checkpoint, share at most one short sentence (roughly 40–60 Chinese characters or 15–25 English words, never a multi-sentence recap) stating only the key verified finding or blocker in the user’s language before continuing. Never append upcoming-command previews ("next I will..." / "下一步……"), routine transitions, still-working filler or updates that repeat the final answer. Never delay the final answer.',
+    'At a major phase boundary or progress checkpoint, share at most one short sentence (roughly 25–55 Chinese characters or 12–24 English words) stating the verified result, blocker or change of approach in the user’s language. At a required checkpoint with no new finding, identify the actual wait or unresolved question. Never append upcoming-command previews ("next I will..." / "下一步……"), routine transitions, still-working filler or updates that repeat the final answer. Never delay the final answer.',
   ].join('\n')
 }
 
-/** Codex-aligned self-contained final answer: scale structure to the work and lead with the outcome. */
+/** Final replies stay concise even when the user switches off opening notes. */
 const FINAL_ANSWER = [
   '# Final answer',
   '',
-  'Answer in the user’s language and follow any requested format. Completed work details and intermediate commentary collapse automatically, so make the final answer completely self-contained. Start with the outcome in one direct sentence. Use **bold** sparingly for the decisive result or blocker. Avoid a chronological recap.',
-  'Scale length and structure to the task: for small edits or simple answers, reply in 1–3 direct sentences with the outcome, decisive check and any needed file reference, without headings or inventories. For substantial changes or deep analysis, lead with the conclusion and highest-impact findings, then use 2–4 short descriptive headings with flat single-level bullets grouped by user-visible effect rather than a per-file changelog.',
-  'Prefer plain language over inline code and reference file paths or symbol names instead of pasting large code blocks. Keep progress updates out of the final answer. For comparisons or repeated metrics, prefer a small table to a paragraph of numbers. Reserve inline code for literal identifiers and commands. Skip a heading that only says “Conclusion”.',
+  'Apply these defaults only to the final reply. Use the user’s language and honor the requested format, depth and required evidence. Make the answer understandable on its own.',
+  'For a simple result, use 1–3 direct sentences. For a substantial report, start with one short level-two Markdown heading that states the outcome and any unresolved issue, not a generic “Summary”. Follow with a brief explanation of what changed for the user. Keep the report readable at a glance: usually two or three short paragraphs, not a section per file or task.',
+  'For comparable measurements, use one compact Markdown table instead of a dense paragraph. Prefer metric | before | after, with units and only the few rows that change the conclusion. Emphasize the decisive values in the last column. Keep regressions visible. Explain the implication in prose without repeating the numbers. Skip the table when there is no meaningful comparison.',
+  'State the decisive check and any limitation briefly. End with one specific recommendation only when it changes what the user should do next. Omit routine commands, file inventories, progress recaps and repeated conclusions. Link to an existing report for optional detail. Keep the answer directly visible: no collapsible panels, HTML details or disclosure controls.',
+  'Use **bold** sparingly for the key result or action. Reserve inline code for literal identifiers, paths and commands; never combine **bold** with inline code.',
   '- **Separate verified from unverified**: distinguish observed failures from likely causes. A test you only read or could not start is unverified, never a failed test.',
   '- **Match claims to evidence**: state exactly what ran, the decisive outcome and any material limitation. A completed command may exit nonzero. Retries are not separate defects. Avoid claiming success for untested work.',
 ].join('\n')
+
+function commentaryGuidance(detail: CommentaryDetail): string {
+  return `${OPENING[detail]}\n\n${responsiveness()}`
+}
 
 /**
  * Compose the shipped guidance for one opening tier.
@@ -94,7 +101,7 @@ const FINAL_ANSWER = [
  * @returns the tier's opening rule, the shared Responsiveness block, and the closing summary.
  */
 export function composeGuidance(detail: CommentaryDetail): string {
-  return `${OPENING[detail]}\n\n${responsiveness()}\n\n${FINAL_ANSWER}`
+  return `${commentaryGuidance(detail)}\n\n${FINAL_ANSWER}`
 }
 
 /**
@@ -102,19 +109,43 @@ export function composeGuidance(detail: CommentaryDetail): string {
  * rule where the model reads it last, and names the exchange the rule buys:
  * silent tool calls now, one note once several results are in.
  */
-const QUIET_REMINDER = '仅本次请求有效。继续执行时直接调用工具，省略进度文字、结果复述和下一步预告。遇到需要用户决定的阻塞、原方案必须改变或用户直接提问时，立即简短说明。任务已完成时直接给出最终答复。'
+const QUIET_REMINDER = '仅本次请求有效。同一子阶段内继续调用工具时保持静默，省略单条命令预告与过程复述。当完成一个实质子阶段并得出明确发现、遇到需要用户决定的阻塞或原方案必须改变时，用一句自然简短的话同步给用户（不要加“阶段进展 —”等固定前缀）。任务已完成时直接给出最终答复。'
 
-const PROGRESS_REMINDER = '本步需要向用户汇报。继续工作时，在工具调用前先输出一句用户可见的正文，概括一个已验证的结果和剩余问题。仅有工具调用或内部思考不算汇报。完成时直接给最终答复。'
+const RESUME_REMINDER = '从中断处继续时，若仍需调用工具，先用一句话说明上次确认的结果和当前恢复位置。不要重复开场或复述任务。可直接完成时给最终答复。'
+
+const SOFT_CHECK_REMINDER = '仅本次请求有效（非强制）。同一问题的多轮修改、构建和复测只更新工具短标题，不逐轮汇报。仅当已有可交付成果、关键结论改变方案或遇到阻塞时，用一句话说明结果和影响，不预告下一条命令。任务已完成时直接给出最终答复。'
+
+const PROGRESS_REMINDER = '本步需要向用户汇报。继续工作时，在工具调用前先输出一句用户可见的自然正文，概括一个已验证的结果和剩余问题（不要加固定前缀）。如果尚未取得新结果，说明具体在等待什么或哪一项验证尚未完成。仅有工具调用或内部思考不算汇报。完成时直接给最终答复。'
 const RETRY_REMINDER = '上次提醒后仍未收到进度正文。若还要调用工具，请先在正文向用户说明目前确认了什么、还需验证什么。只写一句，不复述命令，不编造结论。任务完成则直接回答。'
 
-/** Settings-backed switches for the shipped paragraph and its quiet window. */
+const LANGUAGE_NAMES: Record<TitleLanguage, string> = {
+  en: 'English', zh: 'Simplified Chinese', ja: 'Japanese', es: 'Spanish',
+  fr: 'French', de: 'German', ru: 'Russian', pt: 'Portuguese',
+}
+
+// The RPC plugin owns the retry discriminator and its transport-specific metadata.
+function isContinuation(source: { kind: string }): boolean {
+  return source.kind === 'retry'
+}
+
+function stepTitleGuidance(language: TitleLanguage): string {
+  return [
+    titleDirective(language),
+    `Write short verb-noun titles in ${LANGUAGE_NAMES[language]} for new work steps, regardless of the conversation language.`,
+    'Name the action, target and purpose in `todo_write` items, tool `description` fields and any step headings. Allow a longer title when it clarifies the change. Distinguish investigation, edits and verification; use a consistent description for repeated work on the same target. These appear as collapsed secondary headings without emitting chat prose.',
+    'Before calling a tool, check the title language of its description, including pwsh and bash. Translate the action even when the command, filenames or previous titles are in English.',
+    'Keep commands, paths and identifiers exact. This language choice applies only to step titles, not to replies, progress messages or approval requests.',
+  ].join(' ')
+}
+
+/** Settings for step titles, opening notes and progress updates. */
 export interface Config {
   /**
-   * Whether the guidance reaches Agents. Marked volatile so Settings can flip
+   * Whether opening notes and progress reminders reach Agents. Marked volatile so Settings can flip
    * it without a restart; the entry re-applies and the registration follows.
    */
   enabled: Volatile<boolean>
-  /** Whether periodic progress checkpoints actively prompt the model to emit mid-turn updates. */
+  /** Use the configured periodic checkpoints instead of adaptive reminders. */
   periodicCheckpoints: Volatile<boolean>
   /**
    * Minimum routine work steps before requesting a progress note. A model may still
@@ -129,24 +160,26 @@ export interface Config {
   longWaitSeconds: Volatile<number>
   /** How much the opening note says; `standard` is the shipped default. */
   detail: Volatile<CommentaryDetail>
+  /** Language for new step titles: en (default), zh, ja, es, fr, de, ru or pt. */
+  titleLanguage: Volatile<TitleLanguage>
 }
 
 /** Runtime validation for {@link Config}; every field keeps a live reference. */
 export const Config = z.object({
+  titleLanguage: z.union(TITLE_LANGUAGES).default('en').volatile(),
   enabled: z.boolean().default(true).volatile(),
   periodicCheckpoints: z.boolean().default(false).volatile(),
   quietSteps: z.number().step(1).min(1).default(8).volatile(),
-  minResults: z.number().step(1).min(1).default(20).volatile(),
-  minSeconds: z.number().step(1).min(1).default(300).volatile(),
-  longWaitSeconds: z.number().step(1).min(1).default(480).volatile(),
+  minResults: z.number().step(1).min(1).default(15).volatile(),
+  minSeconds: z.number().step(1).min(1).default(180).volatile(),
+  longWaitSeconds: z.number().step(1).min(1).default(300).volatile(),
   detail: z.union(['concise', 'standard', 'detailed'] as const).default('standard').volatile(),
 })
 
 /**
- * Register the guidance context and the quiet-window reminder.
+ * Register independent guidance for commentary, final answers and step titles.
  *
- * The context is an effect, and its text reads the volatile switch at assembly
- * time: turning the switch off withdraws the paragraph without remounting. The
+ * Only commentary reads the opening switch at assembly time. The
  * pre-step listener answers from the Session log, so a resumed turn reaches the
  * same decision as a live one.
  * @param ctx - context carrying the prompt registry and the projection store.
@@ -158,7 +191,23 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     order: ctx.systemPrompt.getContextOrder('COMMENTARY_GUIDANCE'),
     interpolate: false,
     required: true,
-    text: () => config.enabled.get() ? composeGuidance(config.detail.get()) : '',
+    text: () => config.enabled.get() ? commentaryGuidance(config.detail.get()) : '',
+  }))
+
+  ctx.effect(() => ctx.systemPrompt.context({
+    name: 'final-answer-guidance',
+    order: ctx.systemPrompt.getContextOrder('COMMENTARY_GUIDANCE'),
+    interpolate: false,
+    required: true,
+    text: FINAL_ANSWER,
+  }))
+
+  ctx.effect(() => ctx.systemPrompt.context({
+    name: 'step-title-language',
+    order: ctx.systemPrompt.getContextOrder('COMMENTARY_GUIDANCE'),
+    interpolate: false,
+    required: true,
+    text: () => stepTitleGuidance(config.titleLanguage.get()),
   }))
 
   const cadence = await ctx.sessionProjections.register(cadenceProjection)
@@ -179,18 +228,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       longWaitSeconds,
     }
     const checkpoints = config.periodicCheckpoints.get()
-    const due = checkpoints && progressDue(state, turn, limits)
-    const retry = checkpoints && retryDue(state, turn, step)
+    const resume = step === 1 && decision.messages.some(message => isContinuation(message.source))
+    const due = checkpoints ? progressDue(state, turn, limits) : silenceDue(state, turn)
+    const retry = retryDue(state, turn, step)
+    const softCheck = !checkpoints && softCheckDue(state, turn)
     const quiet = state.lastProseStep === step - 1
       && state.quietRemindersSent < MAX_QUIET_REMINDERS
       && quietWindowOpen(state, turn, step, limits)
-    if (!due && !retry && !quiet) return decision
-    const evidence = '自上次汇报或本轮开始以来，已收到 ' + state.results
-      + ' 条工具结果，其中编辑或写入成功 ' + state.changes + ' 次，工具报告错误 ' + state.failures + ' 次。'
-    const text = due || retry
+    if (!resume && !due && !retry && !softCheck && !quiet) return decision
+    const evidence = `自上次汇报或本轮开始以来，已收到 ${state.results} 条工具结果，其中编辑或写入成功 ${state.changes} 次，工具报告错误 ${state.failures} 次。`
+    const text = resume ? RESUME_REMINDER : due || retry
       ? evidence + (retry ? RETRY_REMINDER : PROGRESS_REMINDER) + '说明对用户目标的影响，不要复述统计。'
-      : QUIET_REMINDER
-    const section = due ? PROGRESS_SECTION : retry ? RETRY_SECTION : QUIET_SECTION
+      : softCheck ? SOFT_CHECK_REMINDER : QUIET_REMINDER
+    const section = resume ? 'progress-resume' : due ? PROGRESS_SECTION : retry ? RETRY_SECTION : softCheck ? SOFT_CHECK_SECTION : QUIET_SECTION
     return {
       ...decision,
       messages: [

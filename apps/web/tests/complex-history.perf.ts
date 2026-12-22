@@ -244,7 +244,7 @@ function appendToolStep(
   toolCount: number,
 ): void {
   const calls = Array.from({ length: toolCount }, (_, index) => {
-    const callId = brandString<ToolCallId>(`perf-call-${String(turn)}-${String(index)}`)
+    const callId = brandString<ToolCallId>(`perf-call-${String(turn)}-${String(step)}-${String(index)}`)
     const args = JSON.stringify({
       turn,
       index,
@@ -338,13 +338,13 @@ async function smallSidebarFixture(): Promise<string> {
   session.append('turn/start', {
     turn: 1,
   })
+  session.append('step/start', { turn: 1, step: 1 })
+  appendSystemPrompt(session, 1, 1)
   const user = session.append('user/message', createUserMessage({
     content: text('Inspect this compact synthetic session.'),
     source: { kind: 'user' },
   }), { surfaceOp: 'append' })
   appendTitle(session, 'Synthetic sidebar session', user.seq)
-  session.append('step/start', { turn: 1, step: 1 })
-  appendSystemPrompt(session, 1, 1)
   appendRequestHeader(session, 1, 1)
   appendToolStep(session, 1, 1, 2)
   session.append('step/end', { turn: 1, step: 1 })
@@ -356,13 +356,15 @@ async function smallSidebarFixture(): Promise<string> {
   return fixtureLog(session)
 }
 
-async function longHistoryFixture(): Promise<string> {
+async function longHistoryFixture(turns = LONG_HISTORY_TURNS): Promise<string> {
   await using fixture = await openSyntheticSession(LONG_SESSION_ID)
   const { session } = fixture
-  for (let turn = 1; turn <= LONG_HISTORY_TURNS; turn += 1) {
+  for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', {
       turn,
     })
+    session.append('step/start', { turn, step: 1 })
+    if (turn === 1) appendSystemPrompt(session, turn, 1)
     const user = session.append('user/message', createUserMessage({
       content: text(
         `LONG_PERF_SENTINEL turn ${String(turn)}: analyze payload ${'u'.repeat(200)}`,
@@ -371,8 +373,6 @@ async function longHistoryFixture(): Promise<string> {
     }), { surfaceOp: 'append' })
     if (turn === 1) appendTitle(session, LONG_SESSION_TITLE, user.seq)
 
-    session.append('step/start', { turn, step: 1 })
-    if (turn === 1) appendSystemPrompt(session, turn, 1)
     appendRequestHeader(session, turn, 1)
     if (turn % TOOL_TURN_INTERVAL === 0) {
       appendToolStep(session, turn, 1, TOOLS_PER_TOOL_TURN)
@@ -843,7 +843,7 @@ async function launchPerformanceWorld(
   let page: Page | undefined
   try {
     if (options.replay === undefined) {
-      scaffold = await launchWebScaffold()
+      scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml' })
     } else {
       replayDir = await mkdtemp(join(tmpdir(), 'dsh-web-perf-replay-'))
       const replayOverride = join(replayDir, 'replay.override.json')
@@ -851,6 +851,7 @@ async function launchPerformanceWorld(
       scaffold = await launchWebScaffold({
         // The override-only fixture supplies one positional script for this
         // world's single live session.
+        extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml',
         replayFixture: join(replayDir, 'override-only.jsonl'),
         replayOverride,
         paceMs: STREAM_PACE_MS,
@@ -1207,6 +1208,147 @@ describe('manual web performance: complex workspace and history', () => {
 
   afterAll(async () => {
     await browser?.close()
+  })
+
+  it('reports repeated tool-heavy session switches and streaming after resume', async () => {
+    const turnCount = 2
+    const calls = 96
+    const markdown = STREAM_DELTAS.map((delta, index) => {
+      if (index === 0) return delta + '\n\n## Results\n\n'
+      if (index === 30) return '\n\n- first\n- second\n\n```ts\n'
+      if (index > 30 && index < 60) return `const row${String(index)} = ${String(index)}\n`
+      if (index === 60) return '```\n\n'
+      if (index > 60 && index < STREAM_DELTAS.length - 1) return '长段落渲染检查 ' + delta.repeat(6)
+      return delta
+    })
+    const turnSpec = (): ConversationTurnSpec => ({
+      prompt: LIVE_PROMPT, userMarker: LIVE_PROMPT_MARKER, deltas: markdown,
+      firstMarker: STREAM_FIRST_MARKER, doneMarker: STREAM_DONE_MARKER,
+    })
+    const world = await launchPerformanceWorld({ browser, replay: performanceReplayOverride(1, turnSpec) })
+    const { page, scaffold } = world
+    try {
+      const small = 'switch-compact'
+      const large = 'switch-tools'
+      const other = 'switch-other'
+      const shortLog = await smallSidebarFixture()
+      await seedSession(scaffold, shortLog, small)
+      await seedSession(scaffold, shortLog, other)
+      await seedSession(scaffold, await longHistoryFixture(DEFAULT_HISTORY_TURNS), LONG_SESSION_ID)
+      await using fixture = await openSyntheticSession(large)
+      const { session } = fixture
+      for (let turn = 1; turn <= turnCount; turn++) {
+        session.append('turn/start', { turn })
+        session.append('step/start', { turn, step: 1 })
+        if (turn === 1) appendSystemPrompt(session, turn, 1)
+        const user = session.append('user/message', createUserMessage({
+          content: text(`Inspect the layout for case ${String(turn)}`), source: { kind: 'user' },
+        }), { surfaceOp: 'append' })
+        if (turn === 1) appendTitle(session, 'Tool-heavy history', user.seq)
+        for (let step = 1; step <= calls + 1; step++) {
+          if (step > 1) session.append('step/start', { turn, step })
+          appendRequestHeader(session, turn, step)
+          if (step === calls + 1) appendAssistant(session, turn, step, `Layout complete ${String(turn)}`)
+          else appendToolStep(session, turn, step, 1)
+          session.append('step/end', { turn, step })
+        }
+        session.append('turn/end', { turn, reason: { kind: 'completed' } })
+      }
+      await seedSession(scaffold, fixtureLog(session), large)
+      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await page.getByText('Ungrouped', { exact: true }).waitFor({ timeout: 30_000 })
+      const folder = page.locator('[role="treeitem"][aria-expanded]').filter({ hasText: 'Ungrouped' }).first()
+      await folder.waitFor()
+      if (await folder.getAttribute('aria-expanded') === 'false') await folder.click()
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Performance.enable')
+      const paint = () => page.evaluate(() => new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      let from = 'initial'
+      for (const id of [
+        small, other, small, other, small, LONG_SESSION_ID, small, LONG_SESSION_ID, small, large, small, large, small, large,
+      ]) {
+        const result = await measure(cdp, async () => {
+          await page.locator('[data-row-key="session:' + id + '"]').click({ timeout: 15_000 })
+          const body = page.locator('[data-conversation-content][data-conversation-session="' + id + '"]')
+          const answer = id === LONG_SESSION_ID ? `Synthetic assistant response for turn ${String(DEFAULT_HISTORY_TURNS)}.`
+            : id === large ? `Layout complete ${String(turnCount)}` : 'Synthetic sidebar fixture complete.'
+          await body.getByText(answer, { exact: id !== LONG_SESSION_ID }).first().waitFor({ timeout: 15_000 })
+          await paint()
+        })
+        const elements = await page.evaluate(() => ({
+          dom: document.querySelectorAll('*').length,
+          hiddenRows: document.querySelectorAll('[data-step-process-body][hidden] [data-chat-node-key]').length,
+        }))
+        console.info('SWITCH_PERF', JSON.stringify({ from, id, ...result.measurement, ...elements }))
+        from = id
+      }
+      const toggles = page.locator(`button[data-turn-process-tool-calls="${String(calls)}"]`)
+      expect(await toggles.count()).toBe(turnCount)
+      const rows = page.locator('[data-step-process-body][hidden] [data-chat-node-key]')
+      expect(await rows.count()).toBe(0)
+      console.info('SWITCH_HEAP', JSON.stringify(await retainedBrowserState(cdp, page)))
+      const stream = await continueConversation(world, cdp, {
+        startingTurns: turnCount, turnCount: 1, expectedSessionId: brandString<SessionId>(large), turnSpec,
+      })
+      console.info('STREAM_PERF', JSON.stringify(stream.turns))
+      const answer = page.locator('[data-chat-flow-kind="assistant-step"]').filter({ hasText: STREAM_DONE_MARKER }).last()
+      expect(await answer.locator('li').count()).toBe(2)
+      expect(await answer.locator('h2').textContent()).toBe('Results')
+      expect(await answer.textContent()).toContain('row59')
+      expect(await answer.textContent()).toContain('chunk-118')
+      expect(await rows.count()).toBe(0)
+      const code = answer.locator('pre code').first()
+      await code.scrollIntoViewIfNeeded()
+      await expect.poll(() => code.locator('.line span').count()).toBeGreaterThan(0)
+      expect(await code.textContent()).toBe(markdown.slice(31, 60).join('').trimEnd())
+      const workerNames = await Promise.all(page.workers().map(worker => worker.evaluate(() => Reflect.get(globalThis, 'name'))))
+      expect(workerNames).toContain('dsh-markdown-highlight')
+      const screenshot = process.env.DSH_STEP_PREVIEW
+      if (screenshot) {
+        await answer.locator('h2').scrollIntoViewIfNeeded()
+        await paint()
+        await page.screenshot({ path: join(screenshot, 'markdown.png') })
+      }
+      await toggles.last().click()
+      const group = page.locator(`[data-chat-turn="${String(turnCount)}"][data-step-process]`).last()
+      const button = group.locator('button[data-process-activity]')
+      await button.click()
+      await group.locator('[data-step-process-body] [data-chat-node-key]').first().waitFor()
+      await expect.poll(() => group.locator('[data-chat-motion]').count()).toBe(0)
+      if (screenshot) await page.screenshot({ path: join(screenshot, 'details.png') })
+      await button.click()
+      await toggles.last().click()
+      await expect.poll(() => group.getAttribute('hidden')).toBe('until-found')
+      await expect.poll(() => rows.count()).toBe(0)
+      await page.keyboard.press('Control+f')
+      await expect.poll(() => rows.count()).toBe(turnCount * calls * 2)
+      await group.locator('[data-step-process-body]').dispatchEvent('beforematch', { bubbles: true })
+      await expect.poll(() => button.getAttribute('aria-expanded')).toBe('true')
+      await expect.poll(() => toggles.last().getAttribute('aria-expanded')).toBe('true')
+
+      await page.locator(`[data-row-key="session:${LONG_SESSION_ID}"]`).click()
+      const history = page.locator(`[data-conversation-content][data-conversation-session="${LONG_SESSION_ID}"]`)
+      const old = history.locator('[data-chat-history-row][data-chat-flow-kind="assistant-step"]').first()
+      await old.waitFor({ state: 'attached', timeout: 8000 })
+      const transcript = history.locator('[data-chat-history-row]')
+      const skipped = () => transcript.evaluateAll(items => items.filter(row =>
+        row.hasAttribute('data-chat-offscreen') && getComputedStyle(row).contentVisibility === 'auto'
+        && row.querySelector('p')?.checkVisibility({ contentVisibilityAuto: true }) === false).length)
+      await expect.poll(skipped).toBeGreaterThan(0)
+      console.info('HISTORY_LAYOUT', { historical: await transcript.count(), skipped: await skipped() })
+      const top = await old.textContent()
+      await old.scrollIntoViewIfNeeded()
+      await expect.poll(() => old.getAttribute('data-chat-offscreen')).toBeNull()
+      expect(await old.textContent()).toBe(top)
+      await paint()
+      if (screenshot) await page.screenshot({ path: join(screenshot, 'history.png') })
+      await history.getByText(`Synthetic assistant response for turn ${String(DEFAULT_HISTORY_TURNS)}.`).scrollIntoViewIfNeeded()
+      await expect.poll(() => old.getAttribute('data-chat-offscreen')).toBe('')
+      expect(world.tripwire.pageErrors).toEqual([])
+    } finally {
+      await closePerformanceWorld(world)
+    }
   })
 
   it('reports workspace, history, and trajectory cardinality costs', async () => {

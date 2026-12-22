@@ -514,6 +514,39 @@ describe('Conversation registries', () => {
     unsubscribe()
   })
 
+  it('reuses the last settled window only until its events or registry change', async () => {
+    const { uiConversation, binding, retained, events, views } = await bootRegistries()
+    const match = vi.fn(() => null)
+    events.register({ ...eventDefinition('probe'), match })
+    views.register(viewDefinition('chat'))
+    await Promise.resolve()
+    const source = binding.eventSource as MutableSessionEventSource
+    source.replace([
+      { type: 'event', event: { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } } },
+      { type: 'event', event: {
+        type: 'turn/end', seq: SessionSeq(2), time: 2, data: { turn: 1, reason: { kind: 'completed' } },
+      } },
+    ], false)
+    const conversation = uiConversation.binding(binding)
+    conversation.activate('chat')
+    const initial = conversation.snapshot.getSnapshot()
+    match.mockClear()
+    retained.set(false)
+    retained.set(true)
+    expect(conversation.snapshot.getSnapshot().views).toBe(initial.views)
+    expect(match).not.toHaveBeenCalled()
+    retained.set(false)
+    events.register(eventDefinition('new-rule'))
+    await Promise.resolve()
+    retained.set(true)
+    expect(match).toHaveBeenCalledTimes(2)
+    retained.set(false)
+    source.append({ type: 'event', event: { type: 'turn/start', seq: SessionSeq(3), time: 3, data: { turn: 2 } } })
+    expect(conversation.openTurn.getSnapshot()).toBeUndefined()
+    retained.set(true)
+    expect(conversation.openTurn.getSnapshot()).toBe(2)
+  })
+
   it('applies activations and registry changes made while not following once retention resumes', async () => {
     const { uiConversation, binding, retained, events, views } = await bootRegistries()
     retained.set(false)

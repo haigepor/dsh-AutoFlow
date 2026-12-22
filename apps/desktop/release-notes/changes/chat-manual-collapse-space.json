@@ -1,0 +1,8 @@
+{
+  "id": "chat-manual-collapse-space",
+  "category": "fixes",
+  "text": {
+    "en": "Closing step details at the bottom of a chat now removes the extra space immediately, without scrolling up and back down.",
+    "zh-CN": "修复在会话底部收起步骤详情后仍留有大片空白、需要上下滚动才能消除的问题。"
+  }
+}

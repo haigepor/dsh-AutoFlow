@@ -1,17 +1,11 @@
-/**
- * Accepted switch and detail state for the shipped turn-commentary guidance.
- *
- * Both values live in the Host settings document under the guidance entry;
- * this class exposes them to the renderer as observable facts and owns the
- * ordered writes.
- */
+/** Accepted values and ordered Host writes for commentary and step titles. */
 
 /** The three tiers the Host accepts. */
 export type CommentaryDetail = 'concise' | 'standard' | 'detailed'
 
 /** The slice of a Host form this preference reads and writes. */
 interface CommentaryForm {
-  getSnapshot(): { readonly value: { readonly enabled?: boolean; readonly detail?: string } | undefined }
+  getSnapshot(): { readonly value: { readonly enabled?: boolean; readonly detail?: string; readonly titleLanguage?: string } | undefined }
   subscribe(listener: () => void): () => void
   set(field: string, value: unknown): Promise<boolean>
 }
@@ -31,6 +25,12 @@ export class CommentaryPreference {
       return value === 'concise' || value === 'detailed' ? value : 'standard'
     },
     subscribe: (listener: () => void): (() => void) => this.watch(() => this.detail.getSnapshot(), listener),
+  }
+
+  /** Step headings default to English even when the UI uses another language. */
+  readonly titleLanguage = {
+    getSnapshot: (): string => this.form.getSnapshot().value?.titleLanguage ?? 'en',
+    subscribe: (listener: () => void): (() => void) => this.watch(() => this.titleLanguage.getSnapshot(), listener),
   }
 
   /**
@@ -54,6 +54,14 @@ export class CommentaryPreference {
    */
   async setDetail(detail: CommentaryDetail): Promise<void> {
     if (!await this.form.set('detail', detail)) throw new Error('Commentary detail was not saved')
+  }
+
+  /**
+   * @param language - selected language for new step titles.
+   * @returns settlement after the Host accepts the language.
+   */
+  async setTitleLanguage(language: string): Promise<void> {
+    if (!await this.form.set('titleLanguage', language)) throw new Error('Step title language was not saved')
   }
 
   /**

@@ -16,8 +16,8 @@ import { join } from 'node:path'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { StreamChunk } from '@deepseek-ai/dsh-llm'
-import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
@@ -144,7 +144,8 @@ async function choosePreferences(page: Page): Promise<void> {
   const details = dialog.getByText('Work details', { exact: true }).locator('../..')
   await details.getByRole('button').click()
   await page.getByRole('menuitem', { name: 'Standard', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 /** Open the latest Turn's process group and expand its reasoning until the group body caps its height. */
@@ -220,6 +221,7 @@ async function sendFromOpenedGroup(browser: Browser, id: string, answerParagraph
   const replayDir = await mkdtemp(join(tmpdir(), 'dsh-open-fold-'))
   await writeFile(join(replayDir, 'replay.override.json'), JSON.stringify([reply()]))
   const scaffold = await launchWebScaffold({
+    extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml',
     replayFixture: join(replayDir, 'override-only.jsonl'),
     replayOverride: join(replayDir, 'replay.override.json'),
     paceMs: 16,
@@ -298,6 +300,247 @@ describe.skipIf(MODE === 'record')('web e2e: next-message fold of an opened proc
 
   afterAll(async () => {
     await browser?.close()
+  })
+
+  it.each([72, 87])('toggles %i completed tool calls without laying out each group separately', async (calls) => {
+    const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml' })
+    const page = await newEnglishPage(browser, 940)
+    const consoleLog = watchConsole(page)
+    try {
+      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await choosePreferences(page)
+      const base = await createChatScrollFixture({ markerPrefix: 'MANYTOOLS', title: 'Many tools', turns: TURNS })
+      const { headerLine, events } = parseSeedFixture(base.log)
+      const turn = TURNS
+      const drafts: object[] = events.slice(0, events.findIndex(event => event.type === 'turn/start' && event.data.turn === turn))
+      const source = { provider: 'fixture', model: 'fixture' }
+      drafts.push({ type: 'turn/start', data: { turn } })
+      for (let step = 1; step <= calls; step++) {
+        const id = brandString<ToolCallId>('work-' + String(step))
+        const args = JSON.stringify({ command: 'Get-Date', description: 'Inspect layout sample ' + String(step) })
+        drafts.push({ type: 'step/start', data: { turn, step } })
+        if (step === 1) drafts.push({ type: 'user/message', surfaceOp: 'append', data: createUserMessage({
+          content: [{ type: 'text', text: 'Check layout timing.' }], source: { kind: 'user' },
+        }) })
+        drafts.push({ type: 'assistant/message', surfaceOp: 'append', data: {
+          turn, step, stream: [], message: createAssistantMessage({ source, content: [
+            ...calls === 87 && step % 5 === 1 ? [{ type: 'text' as const, phase: 'commentary' as const, text: 'Confirmed **layout** sample ' + String(step) + ' passed. Checking the next set of measurements.' }] : [],
+            { type: 'reasoning', text: 'Compare the next measurement with the baseline.' },
+            { type: 'tool-call', id, name: 'pwsh', arguments: args },
+          ] }),
+        } })
+        const call = drafts.length
+        drafts.push(
+          { type: 'tool/call', data: { turn, step, callId: id, name: 'pwsh', arguments: args } },
+          { type: 'tool/result', surfaceOp: 'append', sourceEventSeqs: [call], data: {
+            turn, step, message: createToolResultMessage({ callId: id, content: [{ type: 'text', text: 'Ready' }], isError: false }),
+          } },
+          { type: 'step/end', data: { turn, step } },
+        )
+      }
+      const step = calls + 1
+      drafts.push(
+        { type: 'step/start', data: { turn, step } },
+        { type: 'assistant/message', surfaceOp: 'append', data: {
+          turn, step, stream: [], message: createAssistantMessage({ source, content: [{ type: 'text', text: 'Measurements complete.' }] }),
+        } },
+        { type: 'step/end', data: { turn, step } },
+        { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } },
+      )
+      const log = [headerLine, ...drafts.map((event, seq) => JSON.stringify({ ...event, seq, time: seq + 1 })), ''].join('\n')
+      await seedSession(scaffold, log, brandString<SessionId>('many-tools'))
+      await page.reload({ waitUntil: 'load' })
+      await openSessionBySearch(page, base.markers.user(1))
+      const chat = page.locator(ROOT)
+      const answer = chat.getByText('Measurements complete.', { exact: true })
+      await answer.waitFor()
+      await toBottom(page)
+      const toggle = chat.locator(`button[data-turn-process-tool-calls="${calls}"]`)
+      const groups = chat.locator('[data-chat-turn="7"][data-step-process] button[data-process-activity]')
+      await expect.poll(() => groups.count()).toBe(calls === 72 ? 8 : 19)
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Performance.enable')
+      const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'LayoutCount')!.value
+      for (let i = 0; i < 4; i++) {
+        const before = await layouts()
+        const sample = await toggle.evaluate(async (button) => {
+          if (!(button instanceof HTMLButtonElement)) throw new Error('Missing Turn disclosure button')
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+          const start = performance.now()
+          button.click()
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+          return {
+            ms: performance.now() - start,
+            nested: document.querySelectorAll('[data-step-process-body][hidden] [data-chat-motion]').length,
+          }
+        })
+        const count = await layouts() - before
+        if (process.env.DSH_STEP_PREVIEW) process.stdout.write(JSON.stringify({ calls, i, count, sample }) + '\n')
+        // Allow incidental viewport work, but not one synchronous layout per group.
+        expect(count).toBeLessThan(8)
+        expect(sample.nested).toBe(0)
+        await stableScroll(page)
+        expect(await toggle.getAttribute('aria-expanded')).toBe(String(i % 2 === 1))
+        expect(await groups.first().isVisible()).toBe(i % 2 === 1)
+        expect(await answer.isVisible()).toBe(true)
+      }
+      expect(consoleLog.pageErrors).toEqual([])
+    } finally {
+      await page.context().close()
+      await scaffold.close()
+    }
+  })
+
+  it('keeps early milestones outside collapsed work and uses the recorded language for off-language titles', async () => {
+    const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml' })
+    const page = await newEnglishPage(browser, 940)
+    const consoleLog = watchConsole(page)
+    try {
+      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await choosePreferences(page)
+      await openSettings(page, 'en')
+      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+      const setLanguage = async (label: string, code: string) => {
+        await dialog.getByRole('button', { name: 'Step title language', exact: true }).click()
+        await page.getByRole('menuitem', { name: label, exact: true }).click()
+        const guidance = async () => (await scaffold.ctx.systemPrompt.assemble()).contexts
+          .find(entry => entry.name === 'step-title-language')?.text
+        await expect.poll(guidance).toContain('Step title language: ' + code + '.')
+        return (await guidance())!
+      }
+      const chinese = await setLanguage('中文', 'zh')
+      const japanese = await setLanguage('日本語', 'ja')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      const base = await createChatScrollFixture({ markerPrefix: 'EARLYRESULT', title: 'Progress and titles', turns: TURNS })
+      const { headerLine, events } = parseSeedFixture(base.log)
+      const turn = TURNS
+      const drafts: object[] = events.slice(0, events.findIndex(event => event.type === 'turn/start' && event.data.turn === turn))
+      drafts.push({ type: 'turn/start', data: { turn } })
+      const routine = '接下来我会检查测试环境。'
+      const result = '全量 522 项测试已通过。'
+      const blocker = '真机连接中断，无法继续采集。'
+      const stages = [
+        { note: '我会先检查项目配置。', description: 'Read project settings', language: chinese },
+        { note: routine, description: 'Re-run targeted Flutter tests' },
+        { note: '148 项定向测试全部通过。', description: 'Check event log for app process death reason' },
+        { note: result, description: 'Wait for home reload and screenshot' },
+        { note: blocker, description: 'Check device status', language: japanese },
+      ]
+      const source = { provider: 'fixture', model: 'fixture' }
+      let step = 0
+      for (const { note, description, language } of stages) {
+        step++
+        drafts.push({ type: 'step/start', data: { turn, step } })
+        if (step === 1) drafts.push({ type: 'user/message', surfaceOp: 'append', data: createUserMessage({
+          content: [{ type: 'text', text: '检查测试结果和设备状态。' }], source: { kind: 'user' },
+        }) })
+        if (language) drafts.push({ type: 'user/message', surfaceOp: 'append', data: createUserMessage({
+          content: [{ type: 'text', text: language }],
+          source: { kind: 'runtime-context', form: 'snapshot', sections: [{ name: 'step-title-language', text: language }] },
+        }) })
+        const id = brandString<ToolCallId>('status-' + String(step))
+        const args = JSON.stringify({ command: 'Get-Date', description })
+        drafts.push({ type: 'assistant/message', surfaceOp: 'append', data: {
+          turn, step, stream: [], message: createAssistantMessage({ source, content: [
+            { type: 'text', text: note, phase: 'commentary' }, { type: 'tool-call', id, name: 'pwsh', arguments: args },
+          ] }),
+        } })
+        const call = drafts.length
+        drafts.push(
+          { type: 'tool/call', data: { turn, step, callId: id, name: 'pwsh', arguments: args } },
+          { type: 'tool/result', surfaceOp: 'append', sourceEventSeqs: [call], data: {
+            turn, step, message: createToolResultMessage({ callId: id, content: [{ type: 'text', text: 'Ready' }], isError: false }),
+          } },
+          { type: 'step/end', data: { turn, step } },
+        )
+      }
+      step++
+      drafts.push(
+        { type: 'step/start', data: { turn, step } },
+        { type: 'assistant/message', surfaceOp: 'append', data: {
+          turn, step, stream: [], message: createAssistantMessage({ source, content: [{ type: 'text', text: '已记录设备状态。' }] }),
+        } },
+        { type: 'step/end', data: { turn, step } },
+        { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } },
+      )
+      const log = [headerLine, ...drafts.map((event, seq) => JSON.stringify({ ...event, seq, time: seq + 1 })), ''].join('\n')
+      await seedSession(scaffold, log, brandString<SessionId>('step-language-history'))
+      await page.reload({ waitUntil: 'load' })
+      await openSessionBySearch(page, base.markers.user(1))
+      const chat = page.locator(ROOT)
+      await chat.getByText('已记录设备状态。', { exact: true }).waitFor()
+      await toBottom(page)
+      const buttons = chat.locator('[data-chat-turn="7"][data-step-process] button[data-process-activity]')
+      const expected = ['Flutter · 运行测试', '检查运行日志', '检查页面截图', '実行状態を確認']
+      await expect.poll(() => buttons.allTextContents()).toEqual(expected)
+      expect(await chat.getByText(routine, { exact: true }).isVisible()).toBe(false)
+      for (const text of ['148 项定向测试全部通过。', result, blocker]) {
+        expect(await chat.getByText(text, { exact: true }).isVisible()).toBe(true)
+      }
+      await buttons.first().click()
+      await chat.getByText(routine, { exact: true }).waitFor()
+      await buttons.first().click()
+      await stableScroll(page)
+      expect(await chat.getByText(result, { exact: true }).isVisible()).toBe(true)
+      expect(await buttons.allTextContents()).toEqual(expected)
+      const turnHeader = chat.locator('button[data-turn-process="7"]')
+      const room = () => chat.locator('[data-chat-turn-spacer]').evaluate(element => element.getBoundingClientRect().height)
+      const before = await room()
+      await turnHeader.click()
+      await stableScroll(page)
+      expect(await turnHeader.getAttribute('aria-expanded')).toBe('false')
+      expect(await buttons.first().isVisible()).toBe(false)
+      for (const text of [result, blocker]) expect(await chat.getByText(text, { exact: true }).isVisible()).toBe(true)
+      expect(await room()).toBeLessThanOrEqual(before + 1)
+      expect(await chat.getByText('我会先检查项目配置。', { exact: true }).isVisible()).toBe(false)
+      await openSettings(page, 'en')
+      await dialog.getByRole('button', { name: 'Milestones and final answer', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Final answer only', exact: true }).click()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      await stableScroll(page)
+      expect(await chat.getByText(result, { exact: true }).isVisible()).toBe(false)
+      expect(await chat.getByText('已记录设备状态。', { exact: true }).isVisible()).toBe(true)
+      expect(consoleLog.pageErrors).toEqual([])
+    } finally {
+      await page.context().close()
+      await scaffold.close()
+    }
+  })
+
+  it('reclaims the full group height when a reader closes it at the bottom', async () => {
+    const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml' })
+    const page = await newEnglishPage(browser, 826)
+    try {
+      const { log, search } = await seededLog('manual', 2)
+      await seedSession(scaffold, log, brandString<SessionId>('open-fold-manual'))
+      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await openSessionBySearch(page, search)
+      await page.locator(ROOT).getByText('OPENFOLD_ANSWER', { exact: false }).last().waitFor()
+      await choosePreferences(page)
+      await toBottom(page)
+      const group = page.locator(`${ROOT} [data-chat-group-key][data-chat-turn="${String(TURNS)}"]`).last()
+      const header = group.locator('button[aria-expanded]').first()
+      const room = () => page.locator(`${ROOT} [data-chat-turn-spacer]`).evaluate(element => element.getBoundingClientRect().height)
+      const before = await room()
+      await openLatestGroup(page)
+      await toBottom(page)
+      await header.click()
+      await stableScroll(page)
+      expect(await header.getAttribute('aria-expanded')).toBe('false')
+      expect(await room()).toBeLessThanOrEqual(before + 1)
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.setViewportSize({ width: 1000, height: 830 })
+      await openLatestGroup(page)
+      await toBottom(page)
+      await header.click()
+      await stableScroll(page)
+      expect(await room()).toBeLessThanOrEqual(before + 1)
+    } finally {
+      await page.context().close()
+      await scaffold.close()
+    }
   })
 
   it('folds the opened group above a long answer without scrolling away and back', async () => {

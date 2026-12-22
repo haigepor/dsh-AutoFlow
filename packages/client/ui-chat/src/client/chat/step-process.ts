@@ -1,4 +1,5 @@
 /** Step-run grouping and localized titles for projected step-process activity. */
+import { semanticHeading, titleTranslator } from './step-title.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import type { ProcessActivitySummary } from '../contract/process-groups.ts'
 import type { ChatPresentationPolicy } from '../presentation-policy.ts'
@@ -19,17 +20,41 @@ export function stepRunsGrouped(
   return grouping === 'collapsed' || (grouping === 'history' && !turnOpen && !deferCollapse)
 }
 
+const DECISIVE_OUTCOMES = new Set<NonNullable<ProcessActivitySummary['outcome']>>([
+  'passed', 'retried', 'failed', 'editedTested',
+])
+
 /**
- * Prefer a concrete outcome, then combine up to two types of work.
+ * Whether this settled group renders a model- or tool-authored semantic sub-heading.
  * @param summary - ranked work and phase evidence for this range.
- * @param t - Chat namespace translator.
+ * @returns true when a semantic heading replaces the generic category label.
+ */
+export function hasSemanticProcessTitle(summary: ProcessActivitySummary): boolean {
+  return summary.semanticTitle !== undefined
+    && (summary.outcome === undefined || !DECISIVE_OUTCOMES.has(summary.outcome))
+}
+
+/**
+ * Prefer decisive test outcomes, then a semantic sub-heading, then other concrete
+ * outcomes, and finally combine up to two types of work.
+ * @param summary - ranked work and phase evidence for this range.
+ * @param ui - Chat namespace translator.
  * @returns the secondary disclosure title.
  */
 export function processTitle(
   summary: ProcessActivitySummary,
-  t: ChatViewSlotProps['t'],
+  ui: ChatViewSlotProps['t'],
 ): string {
+  const t = titleTranslator(summary.titleLanguage, ui)
   const { outcome, amount, integrations } = summary
+  if (outcome && DECISIVE_OUTCOMES.has(outcome)) {
+    const result = t(`message.recap.${outcome}`, { count: amount ?? 0 })
+    const target = summary.settledSymbol === 'test' ? semanticHeading(summary) : undefined
+    if (target && target !== result) return target + t('message.turnProcess.separator') + result
+    return result
+  }
+  const heading = semanticHeading(summary)
+  if (heading) return heading
   if (outcome === 'integrationSearch' && integrations?.length === 1 && integrations[0]) {
     return t('message.recap.integrationSearch', { name: integrations[0] })
   }

@@ -30,14 +30,14 @@ export function storedTurnProcessEntry(
  * wins; otherwise the latest completed Turn stays open until the next input, and older Turns fold.
  * @param state - Chat store snapshot.
  * @param spec - the Turn's process specification.
- * @param defaultOpen - whether this Turn is exempt from automatic folding.
- * @returns the effective open state.
+ * @param defaultOpen - automatic state; omit to read only the manual choice.
+ * @returns the current choice, or the supplied default if there is no matching choice.
  */
 export function turnProcessOpen(
   state: Readonly<ChatStoreState>,
   spec: Pick<TurnProcessSpec, 'turn' | 'answerStep'>,
-  defaultOpen: boolean,
-): boolean {
+  defaultOpen?: boolean,
+): boolean | undefined {
   const stored = storedTurnProcessEntry(state, spec.turn)
   if (stored === undefined || stored.answerStep !== (spec.answerStep ?? 0)) return defaultOpen
   return stored.collapsed !== true

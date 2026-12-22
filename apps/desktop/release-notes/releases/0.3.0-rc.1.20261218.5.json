@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0-rc.1.20261218.5",
+  "items": [
+    {
+      "id": "background-job-badge",
+      "category": "fixes",
+      "text": {
+        "en": "Finished background jobs no longer add to the Windows taskbar badge.",
+        "zh-CN": "后台任务结束时不再增加 Windows 任务栏角标。"
+      }
+    },
+    {
+      "id": "chat-completed-fold",
+      "category": "fixes",
+      "text": {
+        "en": "Expanding and collapsing completed replies with many tool calls is smoother.",
+        "zh-CN": "修复工具调用较多时，展开或收起已完成回复的过程面板会卡顿的问题。"
+      }
+    },
+    {
+      "id": "chat-operation-strokes",
+      "category": "improvements",
+      "text": {
+        "en": "Step icons now show movement within the symbol, such as a pen tracing edits or a gauge measuring performance. Reading background output and waiting for results have distinct icons.",
+        "zh-CN": "会话步骤图标改用局部动效，编辑时笔尖划出笔迹，分析性能时仪表指针转动。读取后台输出和等待任务完成使用不同图标。"
+      }
+    }
+  ]
+}

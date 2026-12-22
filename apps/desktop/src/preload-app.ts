@@ -5,6 +5,8 @@ import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-
 import type { DesktopShortcutInput, DesktopZoomState, ShortcutConfigSnapshot, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
+import { taskCardTokens } from './task-card-theme.ts'
+import { badgeLabel, drawBadge } from './task-badge.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
@@ -15,10 +17,28 @@ import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 
 function createProductApi(): DshDesktopProductApi {
+  const badges = new Map<string, string[]>()
   return {
     protocolVersion: 1,
     taskAttention: {
-      present: state => ipcRenderer.invoke(DESKTOP_IPC.taskAttention, state) as Promise<boolean>,
+      async present(state) {
+        const label = process.platform === 'win32' ? badgeLabel(state) : undefined
+        let icons: string[] | undefined
+        if (label !== undefined) {
+          icons = badges.get(label)
+          if (!icons) {
+            icons = drawBadge(label)
+            badges.set(label, icons)
+          }
+        }
+        if (process.platform === 'win32' && state.banner) {
+          const style = getComputedStyle(document.body)
+          const theme = Object.fromEntries(taskCardTokens.map(name => [name, style.getPropertyValue(name).trim()]))
+          const banner = { ...state.banner, theme }
+          return ipcRenderer.invoke(DESKTOP_IPC.taskAttention, { ...state, banner }, icons) as Promise<boolean>
+        }
+        return ipcRenderer.invoke(DESKTOP_IPC.taskAttention, state, icons) as Promise<boolean>
+      },
       subscribe(listener) {
         const handle = (_event: Electron.IpcRendererEvent, id: string): void => { listener(id) }
         ipcRenderer.on(DESKTOP_IPC.taskOpen, handle)

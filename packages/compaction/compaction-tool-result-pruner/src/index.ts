@@ -122,18 +122,20 @@ export class ToolResultPruner extends Service {
   }
 
   /**
-   * Prune every over-budget tool result from one stable current-surface snapshot.
+   * Prune a stable snapshot of over-budget results. With a savings target, work
+   * backwards to leave the longest possible unchanged request prefix.
    * Each replacement preserves the complete event data except for `content`,
    * cites the shadowed node so replay can recover the replacement input, and is
    * immediately preceded by a `compaction/prune` shadow-price event pricing the
    * shadowed node through the injected token meter, so pure consumers can
    * subtract it without per-node state.
    * @param session - session whose current surface is rewritten.
+   * @param savingsTarget - estimated tokens to reclaim, or omit to prune all in surface order.
    * @returns landed replacements and aggregate Unicode-code-point savings.
    * @throws when the session rejects a replacement; replacements committed
    * earlier in the pass remain durable.
    */
-  pruneSession(session: Session): PruneResult {
+  pruneSession(session: Session, savingsTarget?: number): PruneResult {
     const candidates: SnapshotCandidate[] = []
     for (const seq of [...session.surface.nodes]) {
       // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
@@ -142,9 +144,12 @@ export class ToolResultPruner extends Service {
       if (event?.type === 'tool/result') candidates.push({ seq, event })
     }
 
+    if (savingsTarget !== undefined) candidates.reverse()
+    let saved = 0
     const pruned: PrunedEntry[] = []
     let charsRemoved = 0
     for (const { seq, event } of candidates) {
+      if (savingsTarget !== undefined && saved >= savingsTarget) break
       const original = session.deriveEventMessage(event) as ToolResultMessage
       const content = this.pruneContent(original.content)
       if (content === null) continue
@@ -157,10 +162,11 @@ export class ToolResultPruner extends Service {
       // Shadow-price protocol: the metering event and its replacement are
       // appended synchronously adjacent, so pure consumers subtract the
       // shadowed node's heuristic price without retaining per-node state.
+      const shadowedTokenCount = this.ctx.tokenMeter.estimateMessage(original)
       session.append('compaction/prune', {
         shadowedRange: { start: seq, end: seq },
         shadowedSeqs: [seq],
-        shadowedTokenCount: this.ctx.tokenMeter.estimateMessage(original),
+        shadowedTokenCount,
       })
       const replacement = session.append('tool/result', {
         ...event.data,
@@ -177,6 +183,7 @@ export class ToolResultPruner extends Service {
         charsAfter,
       })
       charsRemoved += charsBefore - charsAfter
+      if (savingsTarget !== undefined) saved += shadowedTokenCount - this.ctx.tokenMeter.estimateMessage(message)
     }
     return { pruned, charsRemoved }
   }

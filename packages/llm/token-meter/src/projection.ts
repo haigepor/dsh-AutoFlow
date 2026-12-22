@@ -67,12 +67,21 @@ export interface ContextBreakdownProjection {
   messageTokens: number
 }
 
+/** Active automatic budget for the recorded request, plus independent summary timing. */
+export interface ContextBudgetProjection {
+  budget: { contextWindow: number; thresholdTokens: number; headroomTokens: number; outputTokens: number } | null
+  compactingSince: number | null
+  lastCompactionMs: number | null
+}
+
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /** Provider-reported usage accumulated across the complete durable log. */
     tokenUsage: TokenUsageProjection
     /** Newest request pressure paired with the newest known route capacity. */
     contextPressure: SessionProjectionSummaryExcluded<ContextPressureProjection>
+    /** Supplied only by a compaction policy with a known request budget. */
+    contextBudget: SessionProjectionSummaryExcluded<ContextBudgetProjection>
     /** Heuristic system/tools/message composition of the next request. */
     contextBreakdown: SessionProjectionSummaryExcluded<ContextBreakdownProjection>
   }

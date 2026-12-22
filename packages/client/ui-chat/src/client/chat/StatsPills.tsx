@@ -10,7 +10,7 @@ import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, Tooltip } from '@d
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InjectFace, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: merges the sessionStats key into SessionProjectionMap for useProjection.
-import type {} from '@deepseek-ai/dsh-session-stats/client'
+import type { RequestSample } from '@deepseek-ai/dsh-session-stats/client'
 import type { TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
 import type { ChatViewSlotProps, PerformanceUsageInjected } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
@@ -244,6 +244,41 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
   )
 }
 
+function requestDuration(ms: number, t: Translate): string {
+  return ms < 1000 ? t('duration.milliseconds', { milliseconds: ms }) : formatDuration(ms, t)
+}
+
+function RequestDetails({ sample, t, switched }: { sample: RequestSample; t: Translate; switched: boolean }) {
+  return (
+    <section className={dialogCss.request} data-request-sample={switched ? 'switch' : 'latest'}>
+      <div className={dialogCss.title}>
+        <span>{t(switched ? 'stats.afterSwitch' : 'stats.latest')}</span>
+        <span className={dialogCss.titleValue}>{t('stats.position', { turn: sample.turn, step: sample.step })}</span>
+      </div>
+      <dl className={dialogCss.details}>
+        {sample.preparationMs !== null && <>
+          <dt>{t('stats.preparation')}</dt>
+          <dd>{requestDuration(sample.preparationMs, t)}</dd>
+        </>}
+        {sample.firstTokenMs !== null && <>
+          <dt>{t('stats.firstToken')}</dt>
+          <dd>{requestDuration(sample.firstTokenMs, t)}</dd>
+        </>}
+        <dt>{t('stats.dialog.llmTime')}</dt>
+        <dd>{requestDuration(sample.elapsedMs, t)}</dd>
+        {sample.inputTokens !== null && <>
+          <dt>{t('stats.requestInput')}</dt>
+          <dd>{exactCount(sample.inputTokens, t)}</dd>
+        </>}
+        {sample.cacheReadTokens !== null && <>
+          <dt>{t('message.turnUsage.cacheRead')}</dt>
+          <dd>{exactCount(sample.cacheReadTokens, t)}</dd>
+        </>}
+      </dl>
+    </section>
+  )
+}
+
 /**
  * Turn and step counts with whole-session speed, opening the time and speed
  * dialog; Compact keeps only the speed reading.
@@ -251,6 +286,11 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
 export const ActivityPill = memo(function ActivityPill({ useChat, useProjection, usePerformanceUsage, t }: StatPillProps) {
   const mode = usePerformanceUsage(value => value)
   const stats = useSessionStats(useChat, useProjection)
+  const timing = useProjection('requestTiming')
+  const budget = useProjection('contextBudget')
+  const latest = timing?.latest
+  const switched = timing?.afterSwitch
+  const latestIsSwitch = switched != null && switched.turn === latest?.turn && switched.step === latest.step
   const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
   const icon = <IconGaugeOutlineRegular />
   if (mode === 'compact') return speed === null ? null : <PlainPill stat="activity" icon={icon} {...reading(speed, null)} />
@@ -288,7 +328,13 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
             <dd>{speed}</dd>
           </>
         )}
+        {budget?.lastCompactionMs != null && <>
+          <dt>{t('stats.compaction')}</dt>
+          <dd>{requestDuration(budget.lastCompactionMs, t)}</dd>
+        </>}
       </dl>
+      {latest && <RequestDetails sample={latest} switched={latestIsSwitch} t={t} />}
+      {switched && !latestIsSwitch && <RequestDetails sample={switched} switched t={t} />}
     </DialogPill>
   )
 })

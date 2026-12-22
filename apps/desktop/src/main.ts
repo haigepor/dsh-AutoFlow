@@ -751,7 +751,11 @@ async function main(): Promise<void> {
   }
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
-  const taskAttention = new TaskAttentionController(() => { focusPrimaryWindow() })
+  const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+    : join(process.resourcesPath, 'icon.png')
+  const taskAttention = new TaskAttentionController(() => { focusPrimaryWindow() }, {
+    name: locale.messages.aboutProduct, iconPath: applicationIconPath,
+  })
   taskAttention.initialize(manifest)
   const packagedChannel = desktopUpdateChannel(manifest)
   const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), packagedChannel)
@@ -986,8 +990,8 @@ async function main(): Promise<void> {
       || !event.senderFrame.url.startsWith('dsh-app://app/')) throw new Error('Rejected Platform command')
     return owner
   }
-  ipcMain.handle(DESKTOP_IPC.taskAttention, (event, state: unknown) =>
-    taskAttention.present(assertMainApplication(event), tray, state))
+  ipcMain.handle(DESKTOP_IPC.taskAttention, (event, state: unknown, icons: unknown) =>
+    taskAttention.present(assertMainApplication(event), tray, state, icons))
   installFileActions(assertMainApplication, () => hostUrl)
   ipcMain.on(PLATFORM_IPC.bootstrap, (event) => {
     try { event.returnValue = platformView.bootstrap(event) }
@@ -1122,7 +1126,7 @@ async function main(): Promise<void> {
   ipcMain.on(DESKTOP_IPC.sharedTextureReleased, (event, id: unknown) => {
     if (fromProductDocument(event) && typeof id === 'number') textures.rendererReleased(id)
   })
-  ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
+  ipcMain.handle(DESKTOP_IPC.updatesOpen, (event) => {
     assertProductSender(event)
     // Acknowledging the UI request must not wait for the background download or installation decision.
     void openUpdatePrompt().catch((error: unknown) => { console.error('desktop update: open prompt failed', error) })
@@ -1322,8 +1326,6 @@ async function main(): Promise<void> {
     updates.dispose()
   })
 
-  const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-    : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
     applicationName: 'DeepSeek Harness',
     applicationVersion: app.getVersion(),

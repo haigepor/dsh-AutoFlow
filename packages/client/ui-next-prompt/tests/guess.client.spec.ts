@@ -2,12 +2,12 @@
 // tool call and the auxiliary plugin record — resolve to one line, and the turn
 // boundary is what expires it.
 
-import { describe, expect, it } from 'vitest'
-import type { AssistantLiveChunkEvent, SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
+import { describe, expect, it, vi } from 'vitest'
+import { MutableSessionEventSource, type AssistantLiveChunkEvent, type SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import { ToolCallId, type LlmAttemptId, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
 import {
-  guessFromArguments, guessFromEntries, guessFromPayload, guessFromRecord,
+  followGuess, guessFromArguments, guessFromEntries, guessFromPayload, guessFromRecord,
 } from '../src/client/guess.ts'
 import { SUGGESTION_CHARS, SUGGEST_TOOL_NAME } from '../src/client/tool-contract.ts'
 
@@ -119,4 +119,41 @@ describe('guessFromEntries', () => {
   it('keeps a guess from a window trimmed before its turn boundary', () => {
     expect(guessFromEntries([guessRecord('run the suite', 1)])).toEqual({ message: 'run the suite', turn: -1 })
   })
+})
+
+it('reads history only for a new suggestion or a changed window, including after replay', () => {
+  const feed = new MutableSessionEventSource()
+  feed.replace([guessRecord('continue', 2)], true)
+  const publish = vi.fn()
+  const stop = followGuess(feed, publish)
+  expect(publish).toHaveBeenLastCalledWith({ message: 'continue', turn: -1 })
+  feed.prepend([turnStart(1, 1)], false)
+  expect(publish).toHaveBeenLastCalledWith({ message: 'continue', turn: 1 })
+
+  feed.append(turnStart(2, 3))
+  expect(publish).toHaveBeenLastCalledWith(undefined)
+  feed.append(call(SUGGEST_TOOL_NAME, 'check', 2, 4))
+  expect(publish).toHaveBeenLastCalledWith({ message: 'check', turn: 2 })
+  feed.append(guessRecord('review', 5))
+  expect(publish).toHaveBeenLastCalledWith({ message: 'review', turn: 2 })
+  stop()
+  feed.replace([], false)
+  expect(publish).toHaveBeenCalledTimes(5)
+})
+
+it('leaves the full history lazy during a stream and assistant settlement', () => {
+  const feed = new MutableSessionEventSource()
+  const reads: Array<() => number> = []
+  feed.subscribe(() => {
+    const spy = vi.spyOn(feed.getSnapshot(), 'entries', 'get')
+    reads.push(() => spy.mock.calls.length)
+  })
+  const publish = vi.fn()
+  const stop = followGuess(feed, publish)
+  for (let index = 1; index <= 120; index++) feed.append(chunk(index))
+  feed.append(call('other', 'unrelated', 1, 121))
+  feed.settleAssistant('attempt-1' as LlmAttemptId)
+  expect(publish).toHaveBeenCalledTimes(1)
+  stop()
+  expect(reads.map(count => count())).toEqual(Array(122).fill(0))
 })

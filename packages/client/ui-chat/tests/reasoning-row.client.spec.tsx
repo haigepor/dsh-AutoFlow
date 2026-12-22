@@ -78,7 +78,7 @@ describe('AssistantMarkdown reasoning blocks', () => {
     const tailToggle = toggles[1]!
     const tailRow = tailToggle.closest('[data-variant="think"]')
     expect(tailRow?.getAttribute('data-state')).toBe('running')
-    expect(view.queryByText(tail.text)).toBeNull()
+    expect(view.getByText(tail.text)).toBeTruthy()
     fireEvent.click(tailToggle)
     expect(view.getByText(tail.text)).toBeTruthy()
     expect(earlierToggle.getAttribute('aria-expanded')).toBe('true')
@@ -181,20 +181,20 @@ describe('ReasoningRow', () => {
 
   it.each([
     ['', ''],
-    ['An unfinished line', ''],
-    ['A completed first line\nUnfinished continuation', 'A completed first line'],
-    ['First\nSecond\nThird\n', 'First'],
-    ['First\n\nNext unfinished', 'First'],
-    ['First\n\nNext complete\nDetails', 'Next complete'],
+    ['An unfinished line', 'An unfinished line'],
+    ['A completed first line\nUnfinished continuation', 'A completed first line Unfinished continuation'],
+    ['First\nSecond\nThird\n', 'First Second Third'],
+    ['First\n\nNext unfinished', 'Next unfinished'],
+    ['First\n\nNext complete\nDetails', 'Next complete Details'],
     ['First\n\n\nNext complete\n', 'Next complete'],
-    ['First\n \n\t\nNext complete\nDetails', 'Next complete'],
+    ['First\n \n\t\nNext complete\nDetails', 'Next complete Details'],
     ['First\r\n\r\n\r\nNext complete\r\n', 'Next complete'],
-    ['First\r\n \r\n\t\r\nNext complete\r\nDetails', 'Next complete'],
-    ['First\n\n\nNext unfinished', 'First'],
+    ['First\r\n \r\n\t\r\nNext complete\r\nDetails', 'Next complete Details'],
+    ['First\n\n\nNext unfinished', 'Next unfinished'],
     ['\n\n\nFirst complete\n', 'First complete'],
     ['First\r\n \t\r\nNext complete\r\n', 'Next complete'],
     ['First\n\n\n', 'First'],
-  ])('previews the completed paragraph first line for %j', (text, summary) => {
+  ])('previews the last nonempty paragraph as it streams for %j', (text, summary) => {
     const view = render(<ReasoningRow renderSlot={renderSlot} useDisclosure={useDisclosure}
       text={text} running usePresentation={useDetailedPresentation} t={t} />)
     const root = view.container.querySelector('[data-variant="think"]')!
@@ -285,7 +285,7 @@ describe('ReasoningRow', () => {
     expect(view.getByRole('button').getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('advances on completed paragraph first lines, then restores the settled first line', () => {
+  it('advances without waiting for a newline, then restores the settled first line', () => {
     const view = render(
       <AssistantMarkdown renderSlot={renderSlot} useDisclosure={useDisclosure} useGroupAction={useSearchableHidden}
         usePresentation={useDetailedPresentation}
@@ -309,9 +309,9 @@ describe('ReasoningRow', () => {
         loadImage={unusedImageLoader}
       />,
     )
-    expect(view.getByText('Newest reasoning tokens').closest('[data-streaming]')
+    expect(view.getByText('Checking boundaries').closest('[data-streaming]')
       ?.getAttribute('data-streaming')).toBe('true')
-    expect(view.queryByText('Checking boundaries')).toBeNull()
+    expect(view.queryByText('Newest reasoning tokens')).toBeNull()
 
     const text = 'Inspect the session\nDetails\n\nNewest reasoning tokens\nMore details\n\nChecking boundaries\n'
     view.rerender(

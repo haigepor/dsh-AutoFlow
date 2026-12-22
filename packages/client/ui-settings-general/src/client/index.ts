@@ -45,7 +45,7 @@ import type { DesktopUpdateBridge } from '../types.ts'
 import { DesktopChannelSource, type DesktopChannelSnapshot } from './desktop-channel-source.ts'
 import { DesktopChannelRow, DesktopChannelToast } from './DesktopChannelRow.tsx'
 import { CommentaryRow, type CommentaryRowInjected } from './CommentaryRow.tsx'
-import { CommentaryDetailRow, type CommentaryDetailRowInjected } from './CommentaryDetailRow.tsx'
+import { CommentaryDetailRow, TitleLanguageRow, type CommentaryDetailRowInjected, type TitleLanguageRowInjected } from './CommentaryDetailRow.tsx'
 import { CommentaryPreference } from './commentary-preference.ts'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
 import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
@@ -109,14 +109,19 @@ export function apply(ctx: ClientContext): void {
       },
     }),
   }, DeveloperToolsRow))
-  // The turn-commentary paragraph is a Host entry; its switch appears only where
-  // a deployment serves that entry, so an uncomposed plugin leaves no row behind.
-  ctx.effect(() => ctx.configForms.whileServed(['commentary-guidance'], () => ctx.slots.inject(
-    'settings.general.group.display.item',
-    function* () {
-      const commentary = new CommentaryPreference(
-        ctx.configForms.get<{ enabled: boolean; detail: string }>('commentary-guidance'),
-      )
+  ctx.effect(() => ctx.configForms.whileServed(['commentary-guidance'], () => {
+    const commentary = new CommentaryPreference(
+      ctx.configForms.get<{ enabled: boolean; detail: string; titleLanguage: string }>('commentary-guidance'),
+    )
+    const language = ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+      name: 'settings.general.item', id: 'step-title-language', order: 1, locale: NS,
+      label: () => ctx.locale.bind(NS)('commentary.titleLanguage.title'),
+      inject: (): TitleLanguageRowInjected => ({
+        hooks: { titleLanguage: commentary.titleLanguage, titleLocales: ctx.locale },
+        setTitleLanguage: value => commentary.setTitleLanguage(value),
+      }),
+    }, TitleLanguageRow))
+    const display = ctx.slots.inject('settings.general.group.display.item', function* () {
       yield ctx.slots.register({
         name: 'settings.general.group.display.item', id: 'commentary', order: 16, locale: NS,
         inject: (): CommentaryRowInjected => ({
@@ -131,8 +136,9 @@ export function apply(ctx: ClientContext): void {
           setDetail: detail => commentary.setDetail(detail),
         }),
       }, CommentaryDetailRow)
-    },
-  )))
+    })
+    return () => { display(); language() }
+  }))
   // Version information follows the core preferences; Desktop binds hidden 5-click channel unlock.
   const inactiveChannel = createSnapshotStore<DesktopChannelSnapshot>({ failed: false })
   let channel: DesktopChannelSource | undefined

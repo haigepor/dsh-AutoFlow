@@ -118,6 +118,8 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   return deepFreeze({
     thresholdRatio,
     headroomTokens,
+    ...config.headroomTokens === undefined ? {} : { fixedHeadroom: true as const },
+    ...config.thresholdRatio === undefined ? {} : { fixedRatio: true as const },
     ...retention,
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
@@ -154,6 +156,8 @@ export function resolveTargetPolicy(
     target: { provider: target.provider, model: target.model },
     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
     headroomTokens: override?.headroomTokens ?? config.headroomTokens,
+    ...config.fixedHeadroom || override?.headroomTokens !== undefined ? { fixedHeadroom: true as const } : {},
+    ...config.fixedRatio || override?.thresholdRatio !== undefined ? { fixedRatio: true as const } : {},
     ...resolveRetention(override ?? {}, inheritedRetention),
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
@@ -208,18 +212,21 @@ export function resolveCompactSpec(
       + "the adapter model's contextWindow above the effective request maxTokens",
     )
   }
-  const pressureBudgetTokens = messageBudgetTokens - policy.headroomTokens
+  // Keep the summary generation cap independent of this window's smaller safety reserve.
+  const headroomTokens = contextWindow === 360_000 && !policy.fixedHeadroom ? 20_480 : policy.headroomTokens
+  const thresholdRatio = contextWindow === 360_000 && !policy.fixedRatio ? 0.77 : policy.thresholdRatio
+  const pressureBudgetTokens = messageBudgetTokens - headroomTokens
   if (pressureBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
       `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
-      + `and ${policy.headroomTokens} headroom tokens of its ${contextWindow}-token context `
+      + `and ${headroomTokens} headroom tokens of its ${contextWindow}-token context `
       + 'window, leaving no pressure budget; reduce the effective request maxTokens or '
       + 'compaction headroomTokens, or configure a larger adapter model contextWindow',
     )
   }
   const thresholdTokens = Math.floor(Math.min(
-    contextWindow * policy.thresholdRatio,
+    contextWindow * thresholdRatio,
     pressureBudgetTokens,
   ))
   const retainTokens = policy.retainTokens === undefined
@@ -235,7 +242,8 @@ export function resolveCompactSpec(
   return deepFreeze({
     target: { ...policy.target },
     contextWindow,
-    thresholdRatio: policy.thresholdRatio,
+    thresholdRatio,
+    headroomTokens,
     thresholdTokens,
     retainTokens,
     summarizationProvider: policy.summarizationProvider,

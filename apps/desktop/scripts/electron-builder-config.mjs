@@ -164,6 +164,8 @@ export function createElectronBuilderConfig(
       'lib/welcome/**/*',
       'lib/shell/download-controls.js',
       'lib/shell/download-controls.css',
+      'lib/task-card/card.js',
+      'lib/task-card/card.css',
       'lib/preload-app.cjs',
       'lib/preload-mandatory.cjs',
       'lib/preload-platform-account.cjs',

@@ -1,0 +1,8 @@
+{
+  "id": "chat-session-performance",
+  "category": "fixes",
+  "text": {
+    "en": "Switching back to a conversation reuses unchanged replies. Long conversations load collapsed steps on demand and highlight code in the background while replies stream.",
+    "zh-CN": "切回会话时复用未变化的内容，长会话按需加载折叠步骤，连续输出时在后台为代码着色，减少页面卡顿。"
+  }
+}

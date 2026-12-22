@@ -313,6 +313,7 @@ function fallbackState(context: ConversationNodeContext<ToolState>): ToolState |
 export const toolDefinition: ConversationNodeDefinition<ToolState> = {
   kind: 'tool-call',
   target: 'chat',
+  reuseStateOnStepRefresh: true,
   match: (event) => {
     if (event.type === 'assistant/live-chunk') {
       // Every delta of a call is a start candidate: the earliest opens the Context, later ones fold as updates.

@@ -31,8 +31,8 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionRetainFacetMap {
     /**
      * Conversation assembly of the Session's event window. While a reference retains it, the binding folds the
-     * window and follows its changes; when the last such reference is released, the binding drops the fold and
-     * publishes the empty result, and retaining it again folds the current window once.
+     * window and follows its changes. Release publishes empty views. On return only an unchanged,
+     * completed window can reuse the previous assembly.
      */
     conversation: unknown
   }
@@ -74,6 +74,25 @@ export interface ConversationBinding {
   setInheritedHistoryFolded(folded: boolean): void
 }
 
+/** One inactive, completed window per service. Entries never retain a Session reference or connection. */
+class ResumeCache {
+  private entry: { owner: BoundConversation; assembler: ConversationNodeAssembler; stop: () => void } | undefined
+
+  save(owner: BoundConversation, assembler: ConversationNodeAssembler, feed: SessionEventSource): void {
+    this.clear()
+    const stop = feed.subscribe(() => { this.clear(owner) })
+    this.entry = { owner, assembler, stop }
+  }
+
+  clear(owner?: BoundConversation): ConversationNodeAssembler | undefined {
+    const entry = this.entry
+    if (!entry || (owner && entry.owner !== owner)) return undefined
+    this.entry = undefined
+    entry.stop()
+    return entry.assembler
+  }
+}
+
 class BoundConversation implements ConversationBinding {
   readonly snapshot: SnapshotStore<ConversationSnapshot>
   readonly openTurn: SnapshotStore<number | undefined>
@@ -93,14 +112,19 @@ class BoundConversation implements ConversationBinding {
   /**
    * @param feed - the Session's contiguous event window.
    * @param assembler - this binding's Node assembler.
+   * @param resume - last completed window available to this service.
    * @param retained - whether any reference retains the `conversation` facet; assembly follows the feed only while true.
    */
   constructor(
     private readonly feed: SessionEventSource,
-    private readonly assembler: ConversationNodeAssembler,
+    private assembler: ConversationNodeAssembler,
+    private readonly resume: ResumeCache,
     private readonly retained: ObservableSnapshot<boolean>,
   ) {
-    this.viewStore = assembler
+    this.viewStore = {
+      get: target => this.assembler.get(target),
+      grouped: target => this.assembler.grouped(target),
+    }
     this.snapshot = createSnapshotStore(this.currentSnapshot())
     this.openTurn = createSnapshotStore(assembler.openTurn())
   }
@@ -134,23 +158,26 @@ class BoundConversation implements ConversationBinding {
   }
 
   activate(target: string): void {
+    if (!this.following) this.resume.clear(this)
     this.publishing(() => this.assembler.activateTarget(target))
   }
 
   setInheritedHistoryFolded(folded: boolean): void {
     if (folded === this.foldInherited) return
+    this.resume.clear(this)
     this.foldInherited = folded
     if (this.following && this.folded) this.replace(this.feed.getSnapshot())
     if (this.snapshot.getSnapshot().inheritedHistoryFolded !== this.inheritedHidden) this.snapshot.set(this.currentSnapshot())
   }
 
   rebuild(): void {
-    // A binding that does not follow holds no fold; following again rebuilds against the current registry.
+    this.resume.clear(this)
     if (!this.following) return
     this.publish(this.assembler.rebuildRegistry())
   }
 
   dispose(): void {
+    this.resume.clear(this)
     this.following = false
     this.disposeRetained()
     this.cancelFrame()
@@ -158,19 +185,26 @@ class BoundConversation implements ConversationBinding {
   }
 
   /**
-   * Start or stop following the feed. Starting folds the whole current window and publishes it at once;
-   * stopping drops the fold and publishes the empty result.
+   * Suspended targets publish empty views and do not process background events.
+   * A live Turn or pending frame always resumes from the authoritative feed.
    */
   private follow(retained: boolean): void {
     if (retained === this.following) return
     this.following = retained
+    const settled = this.folded && this.frame === undefined && this.assembler.openTurn() === undefined
     this.cancelFrame()
     if (!retained) {
       this.disposeFeed()
       this.disposeFeed = () => {}
       this.folded = false
       this.publishing(() => {
-        this.assembler.rebuildRegistry([], false)
+        if (settled) {
+          const completed = this.assembler
+          this.assembler = completed.emptyWindow()
+          this.resume.save(this, completed, this.feed)
+        } else {
+          this.assembler.rebuildRegistry([], false)
+        }
         return this.assembler.flush()
       })
       return
@@ -180,7 +214,14 @@ class BoundConversation implements ConversationBinding {
     this.disposeFeed = this.feed.subscribe(() => {
       if (this.following) this.accept(this.feed.getSnapshot())
     })
-    this.foldWindow()
+    const cached = this.resume.clear(this)
+    if (cached && this.revision === this.feed.getSnapshot().revision) {
+      this.assembler = cached
+      this.folded = true
+      this.publishSnapshot(true)
+    } else {
+      this.foldWindow()
+    }
   }
 
   /** Fold the whole current window against the current registry and publish it synchronously. */
@@ -321,6 +362,7 @@ export class UiConversation extends Service {
   readonly interactions: ConversationInteractionRegistry
   private readonly bindings = new WeakMapWithValues<SessionBinding, BindingRecord>()
   private readonly images: HistoricalImageCache
+  private readonly resume = new ResumeCache()
 
   /**
    * @param ctx - owning Client context.
@@ -339,6 +381,7 @@ export class UiConversation extends Service {
     }
     let rebuildQueued = false
     const scheduleRebuild = (): void => {
+      this.resume.clear()
       if (rebuildQueued) return
       rebuildQueued = true
       queueMicrotask(() => {
@@ -377,6 +420,7 @@ export class UiConversation extends Service {
     const binding = new BoundConversation(
       owner.eventSource,
       new ConversationNodeAssembler(this.events, this.views, this.groups),
+      this.resume,
       this.retainedConversation(owner),
     )
     const record: BindingRecord = { source: owner, binding, disposeScope: () => {} }
