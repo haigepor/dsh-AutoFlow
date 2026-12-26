@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write custom-plugins/marketplace/README.md
+/autoflow-custom-plugin-index:
+  en: b04f2012994e1e6e
+  zh: 16891d1793bb9ded
+/autoflow-custom-plugin-index/add-the-index:
+  en: e2efe68980e34b18
+  zh: f7908fba6abda1bd
+/autoflow-custom-plugin-index/update-and-validate-commit-ids:
+  en: cc234bfcdf04207b
+  zh: 293ead51811b33b2

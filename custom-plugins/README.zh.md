@@ -27,7 +27,8 @@ kind: "package-group"
 - [AFP 图片策展](workspace/dsh-plugin-afp/README.zh.md)：图片搜索、视觉策展与本地安装步骤。
 - [AFP 版本发布](workspace/dsh-plugin-afp/release/README.zh.md)：有版本的 GitHub 产物和可复用发布流程。
 - [视觉策展](workspace/dsh-plugin-visual-curator/README.zh.md)使用可复用的找图 Skill 审核本地图片及经授权的 Unsplash 候选图片，并导入本地、图库及服务器原图，制作经独立复审的壁纸。应用随附此组合包。
-- [破甲](workspace/dsh-plugin-jailbreak/README.zh.md)：给红队预设的会话钉住完全访问权限，不新增预设。安装后默认关闭，并在档案启用前不出现在插件列表里。
+- 红队模式（`dsh-plugin-redteam-chain`）是会话预设，入口在输入框旁的模式菜单，不单列为「已安装插件」卡片。
+- 破甲（`dsh-plugin-jailbreak`）是可选包，默认关闭并隐藏，不新增预设。启用状态看当前档案，权限以会话的实际设置为准。
 - [下一句提示](workspace/dsh-plugin-next-prompt/README.zh.md)：优先使用 `suggest_next_prompt` 工具给出的建议，也可在最终回复输出时预热。回复结束后按 Tab 填入草稿。
 - [架构文档](architecture.md)：包目录、功能声明、UI 位置、文件生命周期与分发规则。
 

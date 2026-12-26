@@ -27,7 +27,8 @@ Develop maintained plugin bundles under `workspace/`, with independently version
 - [AFP curation](workspace/dsh-plugin-afp/README.md): photo search, visual curation, and local installation steps.
 - [AFP releases](workspace/dsh-plugin-afp/release/README.md): versioned GitHub artifacts and the reusable release procedure.
 - [Visual Curator](workspace/dsh-plugin-visual-curator/README.md) reviews local and authorized Unsplash candidates with reusable sourcing Skills, and imports local, gallery and server originals for independently reviewed wallpapers. The application carries this bundle.
-- [Jailbreak](workspace/dsh-plugin-jailbreak/README.md): binds full-access permissions to the red-team preset's sessions without adding a preset of its own. The installation ships it switched off and hidden from the plugin lists until a profile enables it.
+- Red team (`dsh-plugin-redteam-chain`) is a conversation preset. Look for it in the mode menu next to the composer. It does not add an Installed plugins card.
+- Jailbreak (`dsh-plugin-jailbreak`) is an optional bundle, not another preset. It is disabled and hidden by default. Check the active profile and the session's permissions separately.
 - [Next-message suggestion](workspace/dsh-plugin-next-prompt/README.md): takes a suggestion from `suggest_next_prompt` or prepares one while the final reply streams. Press Tab after the reply to use it as a draft.
 - [Architecture](architecture.md): package layout, feature declarations, UI placement, file lifecycle, and distribution rules.
 
