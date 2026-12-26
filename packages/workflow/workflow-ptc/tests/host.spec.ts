@@ -217,7 +217,7 @@ describe('workflow runtime outcomes', () => {
       expect(delegation).toEqual({
         provider: 'stub', label: 'host-test child 1', delivery: 'caller',
         cwd: ctx.workingDirectory.get(parent.session),
-        prompt: [{ type: 'text', text: 'answer' }, { type: 'text', text: expect.stringContaining(JSON.stringify(schema)) }], agentOptions: { model: 'selected' },
+        prompt: [{ type: 'text', text: 'answer' }, { type: 'text', text: expect.stringContaining(JSON.stringify(schema)) as string }], agentOptions: { model: 'selected' },
       })
       released.resolve(undefined)
       await expect(run.result).resolves.toMatchObject({ stopReason: 'completed' })

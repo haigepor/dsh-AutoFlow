@@ -247,7 +247,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
           type: 'object',
           properties: { files: { type: 'array', items: { type: 'string' } } },
           required: ['files'],
-        })),
+        })) as string,
       })
       expect(provider.runs[0]!.request.agentOptions).toEqual({ model: 'deepseek-v4-pro' })
       expect(provider.runs[0]!.request.parent).toBeDefined()
