@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, createReadStream, fstatSync, openSync, readSync } from 'node:fs'
 import { addAbortListener } from 'node:events'
 import { realpath } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { PassThrough, Writable, type Readable, type Duplex } from 'node:stream'
 import assert from 'node:assert/strict'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -47,10 +47,17 @@ function readWindowsLogTail(logPath: string): string {
 }
 /* v8 ignore stop */
 
-function withWindowsLog(error: unknown, logPath: string): NativeError {
+function windowsLogPath(helperPath: string, transport: WindowsTransport, runtimeKey: string): string | undefined {
+  // retainWslHelper places the executable one directory below the translated Windows cache.
+  if (transport === 'stdio') return join(dirname(dirname(helperPath)), 'logs', `${runtimeKey}.log`)
+  const local = process.env.LOCALAPPDATA
+  return local && isAbsolute(local) ? join(local, 'DeepSeekHarness', 'cua', 'logs', `${runtimeKey}.log`) : undefined
+}
+
+function withWindowsLog(error: unknown, logPath: string | undefined): NativeError {
   const original = failure(error)
   const cause = original instanceof NativeError ? original : new NativeError('NATIVE_IO', original.message, { cause: original })
-  if (Object.hasOwn(cause, windowsLogAttached)) return cause
+  if (logPath === undefined || Object.hasOwn(cause, windowsLogAttached)) return cause
   let diagnostics: string
   // The shared client can reject immediately when a stream error or write callback fires.
   try { diagnostics = readWindowsLogTail(logPath) }
@@ -95,7 +102,7 @@ function firstFrame(stream: Readable, signal: AbortSignal): Promise<{ value: unk
 }
 
 class WindowsHelper {
-  logPath: string
+  logPath: string | undefined
   readonly ready: Promise<z.infer<typeof Started>>
   readonly done: Promise<void>
   readonly sockets = new Set<Duplex>()
@@ -108,7 +115,6 @@ class WindowsHelper {
 
   constructor(private readonly owner: Owner, private readonly config: NativeClientConfig,
     private readonly transport: WindowsTransport) {
-    this.logPath = join(dirname(config.helperPath), 'dsh-cua-windows.log')
     this.ready = this.readiness.promise
     void this.ready.catch(() => {})
     this.done = this.run()
@@ -133,10 +139,10 @@ class WindowsHelper {
     }, this.config.connectTimeoutMs)
     try {
       const helperPath = await realpath(this.config.helperPath)
-      this.logPath = join(dirname(helperPath), 'dsh-cua-windows.log')
       const digest = createHash('sha256')
       for await (const chunk of createReadStream(helperPath, { signal: this.startup.signal })) digest.update(chunk as Buffer)
       const runtimeKey = digest.digest('hex')
+      this.logPath = windowsLogPath(helperPath, this.transport, runtimeKey)
       const instanceId = randomUUID().replaceAll('-', '')
       this.startup.signal.throwIfAborted()
       const handle = this.owner.subprocess.spawn({
@@ -205,7 +211,7 @@ class WindowsHelper {
 }
 
 class WindowsChannel implements NativeChannel {
-  private logPath: string
+  private logPath: string | undefined
   readonly stdout = new PassThrough()
   readonly stdin: Writable
   readonly done: Promise<void>
@@ -218,7 +224,6 @@ class WindowsChannel implements NativeChannel {
 
   constructor(helper: Promise<WindowsHelper>, config: WindowsClientConfig, pollIntervalMs: number,
     owner: Owner, transport: WindowsTransport) {
-    this.logPath = join(dirname(config.helperPath), 'dsh-cua-windows.log')
     this.stdin = new Writable({
       write: (chunk: Buffer, _encoding, callback) => {
         void this.readiness.promise.then((socket) => {

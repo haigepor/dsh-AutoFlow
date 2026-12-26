@@ -29,6 +29,8 @@ Set `helperPath` to the absolute path of an existing executable to override the 
 
 On native Windows, `helperPath` selects only the Computer Use helper. If this package includes a capture helper for the Host architecture, [app-cast](../app-cast/README.md) can still use it for window previews.
 
+The shared service writes diagnostics to `%LOCALAPPDATA%\DeepSeekHarness\cua\logs\<runtime-key>.log`. The executable and its dependencies stay unchanged so another build can verify and reuse them.
+
 The shared service joins a named kill-on-close Job before accepting connections, and Windows ends the service when the last handle to that Job closes, including for a `helperPath` outside the installation directory. A `--serve` connector starts the service with explicit breakaway from the connector's subprocess Job. A Windows Host process receives a handle when it starts a connector and keeps it until the process exits or is terminated, so closing the last remaining handle ends the service after every such Host exits. A WSL Host cannot hold Windows handles, so its connector holds one until the connector exits. A service without connections also exits after `connectTimeoutMs`.
 
 The provider accepts `buildTimeoutMs` for compatibility but ignores it. `connectTimeoutMs` defaults to 600000 and `pollIntervalMs` to 25. Accessibility reads default to 2000 nodes and depth 25. Pass `maxElements` and `maxDepth` to override either limit for one read. The bundle loads this provider only on native Windows. If you configure it explicitly in a WSL source checkout, supply `helperPath`; `windowsPowerShellPath` defaults to `powershell.exe`. The WSL cache copies only the exe, so a multi-file publish cannot start from that cache.

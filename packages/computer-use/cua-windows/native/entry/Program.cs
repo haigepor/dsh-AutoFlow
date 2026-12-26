@@ -3,8 +3,6 @@ using System.CommandLine;
 using DeepSeek.Cua.Protocol;
 using DeepSeek.Cua.Windows;
 
-using var exceptionLog = args.Contains("--shared-server", StringComparer.Ordinal) ? new NativeExceptionLog() : null;
-
 try
 {
     if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
@@ -45,7 +43,10 @@ try
     if (runtime != parseResult.GetValue(runtimeKey)) throw new NativeFailure("NATIVE_STARTUP", "The helper executable changed before startup");
 
     if (parseResult.GetValue(sharedServer))
+    {
+        using var exceptionLog = new NativeExceptionLog(runtime);
         SharedRuntime.Serve(runtime, parseResult.GetRequiredValue(connectTimeoutMs), parseResult.GetRequiredValue(graceMs));
+    }
     else if (parseResult.GetValue(bridge))
         await SharedRuntime.Bridge(runtime, parseResult.GetRequiredValue(connectTimeoutMs));
     else if (parseResult.GetValue(serve))

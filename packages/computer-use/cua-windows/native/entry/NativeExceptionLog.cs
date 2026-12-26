@@ -1,4 +1,4 @@
-// Shared-server exception diagnostics remain readable beside the helper executable.
+// Shared-server diagnostics belong to the Windows user, outside the verified helper directory.
 using System.Runtime.ExceptionServices;
 using System.Text;
 
@@ -6,13 +6,14 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed class NativeExceptionLog : IDisposable
 {
-    private readonly string path = Path.Combine(AppContext.BaseDirectory, "dsh-cua-windows.log");
+    private readonly string runtime;
     private readonly object gate = new();
     private bool writing;
     private bool disposed;
 
-    internal NativeExceptionLog()
+    internal NativeExceptionLog(string runtime)
     {
+        this.runtime = runtime;
         AppDomain.CurrentDomain.FirstChanceException += FirstChance;
         AppDomain.CurrentDomain.UnhandledException += Unhandled;
         Write("Startup", $"Shared server PID {Environment.ProcessId}");
@@ -34,11 +35,14 @@ internal sealed class NativeExceptionLog : IDisposable
             try
             {
                 var entry = $"[{DateTimeOffset.UtcNow:O}] {kind} PID={Environment.ProcessId} Thread={Environment.CurrentManagedThreadId}{Environment.NewLine}{value.ToString()}{Environment.NewLine}";
-                File.AppendAllText(path, entry, Encoding.UTF8);
+                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (local.Length == 0) throw new IOException("Local application data directory is unavailable");
+                var directory = Directory.CreateDirectory(Path.Combine(local, "DeepSeekHarness", "cua", "logs"));
+                File.AppendAllText(Path.Combine(directory.FullName, $"{runtime}.log"), entry, Encoding.UTF8);
             }
             catch (Exception error)
             {
-                try { Console.Error.WriteLine($"NATIVE_LOG: Could not append to {path}: {error}"); }
+                try { Console.Error.WriteLine($"NATIVE_LOG: Could not append to the Windows CUA log: {error}"); }
                 catch (Exception diagnosticError) { _ = diagnosticError; /* Diagnostic failures must not escape an exception event handler. */ }
             }
             finally { writing = false; }

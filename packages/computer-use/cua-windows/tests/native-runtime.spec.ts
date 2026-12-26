@@ -1,4 +1,5 @@
 /** Real local pipes exercise Host ownership, Agent isolation, cancellation, and startup admission. */
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,7 +26,7 @@ interface FixtureOptions {
   ignoreParent?: boolean
   processCleanup?: false | 'reject'
   cleanupGate?: Promise<void>
-  onSpawn?: () => void
+  onSpawn?: (runtimeKey: string) => void
   split?: boolean
 }
 
@@ -139,7 +140,7 @@ async function fixture(options: FixtureOptions = {}) {
       else stdout.write(text)
     })
     generations.push({ stop, stdout, received, peers, endpoint, exit: () => { exited.resolve({ exitCode: 1, signal: null }) } })
-    options.onSpawn?.()
+    options.onSpawn?.(runtimeKey)
     return { stdin, stdout, stderr: undefined, control: undefined,
       collected: { stderr: { readFrom: () => ({ text: diagnostic, nextOffset: Buffer.byteLength(diagnostic), lossy: false }) } },
       done: exited.promise,
@@ -229,6 +230,21 @@ it.each(['wrong-instance', 'malformed', 'oversized'] as const)(
     expect(f.generations[0]!.received.filter(frame => frame.method)).toEqual([])
   },
 )
+
+it('reads the runtime-specific log outside the published Windows helper directory', async () => {
+  const f = await fixture({ startup: 'exit', onSpawn: (runtimeKey) => {
+    const logs = join(f.directory, 'local', 'DeepSeekHarness', 'cua', 'logs')
+    mkdirSync(logs, { recursive: true })
+    writeFileSync(join(logs, `${runtimeKey}.log`), 'Shared server stopped')
+  } })
+  vi.stubEnv('LOCALAPPDATA', join(f.directory, 'local'))
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  await writeFile(join(f.directory, 'dsh-cua-windows.log'), 'Unrelated old diagnostics')
+  const pending = f.client().request('getCapabilities', {}, new AbortController().signal)
+  await expect(pending).rejects.toThrow('Shared server stopped')
+  await expect(pending).rejects.not.toThrow('Unrelated old diagnostics')
+  await f.runtime.dispose()
+})
 
 it('reports the helper exit diagnostic when stdout ends before process settlement', async () => {
   const f = await fixture({ startup: 'exit', startupDiagnostic: 'Application-control policy refused the executable' })
