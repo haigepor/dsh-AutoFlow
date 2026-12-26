@@ -239,10 +239,9 @@ describe('web e2e: fresh round trip through the real assembly', () => {
     const system = systemPromptText(agent.session)
     if (system === undefined) throw new Error('the settled Web request has no system prompt')
     const paragraphs = system.split('\n\n')
-    expect(paragraphs.slice(0, 2)).toEqual([
-      'You are an AI agent powered by DeepSeek Harness.',
-      'You are a coding agent powered by the deepseek-v4-flash model.',
-    ])
+    expect(paragraphs[0]).toBe('You are an AI agent powered by DeepSeek Harness.')
+    // The Standard preset overrides the Web bundle's model-specific prefix.
+    expect(system).not.toContain('You are a coding agent powered by the deepseek-v4-flash model.')
     const cwd = agent.session.header.cwd
     if (cwd === undefined) throw new Error('the Web session has no working directory')
     expect(system).not.toContain(cwd)

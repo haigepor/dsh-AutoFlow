@@ -1,6 +1,11 @@
 - banner:
   - button "Open right sidebar"
 - text: Into the Unknown Preview
+- region "Start a task":
+  - button "Explore and understand code"
+  - button "Build features, apps, or tools"
+  - button "Review code and suggest changes"
+  - button "Fix bugs and failures"
 - button "Choose workspace": workspace
 - button "Standard mode"
 - textbox "Describe what you want to build, / commands, @ files or sessions"

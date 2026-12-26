@@ -116,11 +116,14 @@ describe('official plugin recommendation in a conversation', () => {
     await statusSettled
     await page.getByText('Voice input is not enabled: you dismissed the card.', { exact: true }).waitFor()
     expect(await card.count()).toBe(1)
-    expect(managerChunks).toEqual([])
+    // The local sidebar preloads the manager during idle time without opening it.
+    await expect.poll(() => managerChunks.some(path => path.endsWith('/client.PluginManagerPage.js'))).toBe(true)
+    expect(await page.locator('[data-plugin-panel]').count()).toBe(0)
+    const warmChunks = managerChunks.length
     // The card padding is part of the details target.
     await card.click({ position: { x: 12, y: 12 } })
     await page.locator(`[data-plugin-detail="${voiceBundle}"]`).waitFor({ state: 'visible' })
-    expect(managerChunks.length).toBeGreaterThan(0)
+    expect(managerChunks).toHaveLength(warmChunks)
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === voiceBundle)?.enabled).toBe(false)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
