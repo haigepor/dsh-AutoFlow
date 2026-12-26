@@ -157,6 +157,11 @@ function profileOptions(
   }
 }
 
+/** Model defaults override the provider default in both the picker and requests. */
+function configuredReasoningLevel(profile: ResolvedPiAiProviderProfile, model: string): ModelThinkingLevel | undefined {
+  return profile.configuredReasoningEfforts.get(model) ?? profile.reasoning
+}
+
 /**
  * Omit unsupported defaults from model descriptions so one invalid choice cannot hide the entire
  * provider catalog. Request resolution still rejects that choice.
@@ -391,9 +396,10 @@ export class PiAiAdapter extends LlmAdapter {
     const resolvedModel = this.modelOf(snapshot, provider, model)
     // A configured level this model cannot take describes as no default, so
     // the request path still refuses it instead of running at `off`.
-    const defaultLevel = profile.reasoning === undefined
+    const configuredLevel = configuredReasoningLevel(profile, model)
+    const defaultLevel = configuredLevel === undefined
       ? impliedReasoningLevel(resolvedModel)
-      : describableReasoningLevel(resolvedModel, profile.reasoning)
+      : describableReasoningLevel(resolvedModel, configuredLevel)
     // Only a cap the deployment configured is a request default; the
     // catalog's `maxTokens` sizes the model and stops there.
     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
@@ -487,7 +493,7 @@ export class PiAiAdapter extends LlmAdapter {
       : options
     const reasoning = resolveReasoningLevel(
       model,
-      options.reasoningEffort ?? profile.configuredReasoningEfforts.get(options.model) ?? profile.reasoning,
+      options.reasoningEffort ?? configuredReasoningLevel(profile, options.model),
     )
     const apiKey = await this.config.resolveApiKey(options.provider, profile)
 
