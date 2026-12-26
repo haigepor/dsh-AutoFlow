@@ -155,7 +155,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
           const value = event.target.value
           props.onFieldChange(index, field, field === 'name' && value === '' ? undefined : value)
         },
-        onBlur: field === 'id' ? event => commitId(event.target.value) : undefined,
+        onBlur: field === 'id' ? (event) => { commitId(event.target.value) } : undefined,
       }
       return <Field className={styles['modelIdentityField']} key={field}>
         <span className={styles['modelMobileLabel']}>{label}

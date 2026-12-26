@@ -729,7 +729,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       </section> : <ModelEditorDialog open={editing !== undefined} provider={modelEdit === undefined}
         onClose={closeDialog} t={t}>{editorSurface}</ModelEditorDialog>}
       {!addOpen && state.auxiliary !== undefined && (
-        <AuxiliaryModels {...auxiliary} data={!addOpen && state.auxiliary} readOnly={!state.writable} loading={state.status !== 'ready'} t={t} />
+        <AuxiliaryModels {...auxiliary} data={state.auxiliary} readOnly={!state.writable} loading={state.status !== 'ready'} t={t} />
       )}
       {!addOpen && renderSlot('settings.models.footer', {})}
       <Modal
