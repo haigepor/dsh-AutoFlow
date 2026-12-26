@@ -13,8 +13,13 @@ This product plugin adds a recall action beside Copy on the newest five sent use
 
 ## Table of Contents
 
+- [Dev Note](#dev-note)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+
+## Dev Note
+
+`mount.ts` reads the title before requesting the rewind, since archiving can remove the source row. After a successful rewind it requests archival only if the Host reports `sourceArchived: false`.
 
 ## Model Experience
 

@@ -15,6 +15,7 @@ This optional experimental bundle adds a GitHub CLI setup page to the Plugins pa
 
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
+  - [Dev Note](#dev-note)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -35,6 +36,10 @@ Turn the bundle on in **Plugins**. Its details page shows whether GitHub CLI is 
 <summary>Maintainer details — click to expand</summary>
 
 `cordis.patch.yml` inserts one row, `@deepseek-ai/dsh-github-cli`, which provides the `githubCli` Remote and the bundle details page. The Host service uses `ctx.subprocess` to run `gh`, `winget`, or `brew`, and writes a temporary login script for the terminal. It prepends the installed `gh` directory to the Host's `PATH` after a successful install, so the existing `forge-github` provider finds it without restarting.
+
+### Dev Note
+
+`githubCli.status` checks the exit code of `gh auth status --hostname github.com` before reporting an account. Account text may appear on either stdout or stderr.
 
 </details>
 

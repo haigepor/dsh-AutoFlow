@@ -15,6 +15,7 @@ kind: "package-bundle"
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
+  - [开发备注](#dev-note)
 - [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
 - [已知限制与延期工作](#known-limitations-and-deferred-work)
@@ -35,6 +36,11 @@ kind: "package-bundle"
 <summary>维护者细节 — 点击展开</summary>
 
 `cordis.patch.yml` 插入一行 `@deepseek-ai/dsh-github-cli`，提供 `githubCli` Remote 和组合包详情页。Host 服务通过 `ctx.subprocess` 运行 `gh`、`winget` 或 `brew`，并为终端登录写一个临时脚本。安装成功后，它会把 `gh` 所在目录加入 Host 的 `PATH`，因此现有的 `forge-github` 提供方无需重启即可找到它。
+
+<a id="dev-note"></a>
+### 开发备注
+
+`githubCli.status` 按 `gh auth status --hostname github.com` 的退出码判断登录状态。账号信息可能出现在标准输出或标准错误中。
 
 </details>
 

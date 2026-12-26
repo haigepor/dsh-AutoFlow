@@ -14,8 +14,14 @@ kind: "package-reference"
 
 ## 目录
 
+- [开发备注](#dev-note)
 - [模型体验](#model-experience)
 - [已知限制与延期工作](#known-limitations-and-deferred-work)
+
+<a id="dev-note"></a>
+## 开发备注
+
+`mount.ts` 在发起撤回前读取标题，因为归档可能移除来源行。撤回成功后，只有 Host 返回 `sourceArchived: false` 时，客户端才另行请求归档。
 
 <a id="model-experience"></a>
 ## 模型体验
