@@ -44,7 +44,7 @@ async function openSettings(target: Page, locale: 'zh' | 'en'): Promise<void> {
 
 async function closeSettingsPage(target: Page, locale: 'zh' | 'en' = 'zh'): Promise<void> {
   const settings = target.locator('[data-settings-page]')
-  if (await settings.count() > 0) await settings.getByRole('button', { name: locale === 'zh' ? '返回' : 'Back', exact: true }).click()
+  if (await settings.count() > 0) await settings.getByRole('button', { name: locale === 'zh' ? '关闭设置' : 'Close settings', exact: true }).click()
 }
 
 async function saveSettingsFailureShot(page: Page, name: string): Promise<void> {
@@ -140,12 +140,14 @@ describe('web e2e: settings page and General preferences', () => {
     // rewrite this surface's golden.
     await dialog.getByRole('button', { name: '内置插件', exact: true }).click()
     await dialog.getByRole('heading', { name: '内置插件', exact: true }).waitFor({ timeout: 10_000 })
-    // Both plugin groups start folded under the display-only preset switcher.
+    // The preset opens by default. The longer global list stays folded until requested.
     const presetSwitcher = dialog.getByRole('button', { name: '选择要查看的 Agent 预设' })
     await presetSwitcher.waitFor({ timeout: 10_000 })
     // The shipped default's zh display name comes from the zh dictionaries.
     expect(await presetSwitcher.textContent()).toBe('标准模式（默认）')
     const presetToggle = dialog.getByRole('button', { name: '会话插件', exact: true })
+    expect(await presetToggle.getAttribute('aria-expanded')).toBe('true')
+    await presetToggle.click()
     expect(await presetToggle.getAttribute('aria-expanded')).toBe('false')
     await presetToggle.click()
     expect(await dialog.locator('[data-plugin-scope="preset"] [data-plugin-entry]').count()).toBeGreaterThan(0)
@@ -209,19 +211,19 @@ describe('web e2e: settings page and General preferences', () => {
     expect(await dialog.locator('[data-plugin-entry="tool-subagent-fork"] button')
       .getAttribute('aria-expanded')).toBe('true')
     await pluginSearch.fill('')
-    // The full settings page returns through its own navigation control.
-    await dialog.getByRole('button', { name: '返回', exact: true }).focus()
-    await closeSettingsPage(page)
+    // Escape closes the modal even while focus is on the close control.
+    await dialog.getByRole('button', { name: '关闭设置', exact: true }).focus()
+    await page.keyboard.press('Escape')
     await expect.poll(() => page.locator('[data-settings-page]').count(), { timeout: 5_000 }).toBe(0)
     expect(await trigger.getAttribute('aria-expanded')).toBeNull()
-    // Opening again restores the return control and the previous panel.
+    // Exercise the pointer route independently.
     await openSettings(page, 'zh')
-    await page.locator('[data-settings-page]').getByRole('button', { name: '返回', exact: true }).click()
+    await page.locator('[data-settings-page]').getByRole('button', { name: '关闭设置', exact: true }).click()
     await expect.poll(() => page.locator('[data-settings-page]').count(), { timeout: 5_000 }).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('leaves Settings for the sidebar Plugins page from the Plugin management entry', async () => {
+  it('keeps the inventory in Settings and exposes plugin management through the sidebar', async () => {
     const linkPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
     onTestFinished(() => linkPage.close())
     onTestFailed(() => saveSettingsFailureShot(linkPage, 'settings-plugins-link'))
@@ -231,10 +233,14 @@ describe('web e2e: settings page and General preferences', () => {
     const dialog = linkPage.locator('[data-settings-page]')
     const sections = await dialog.locator('[data-settings-nav-row]').evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')))
     expect(sections.indexOf('Agent 预设')).toBe(sections.indexOf('模型') + 1)
-    expect(sections.indexOf('插件管理')).toBe(sections.indexOf('内置插件') + 1)
-    await dialog.getByRole('button', { name: '插件管理', exact: true }).click()
+    expect(sections).toContain('内置插件')
+    expect(sections).not.toContain('插件管理')
+    await dialog.getByRole('button', { name: '内置插件', exact: true }).click()
+    await dialog.getByRole('region', { name: '内置插件', exact: true }).waitFor()
+    await closeSettingsPage(linkPage)
     await expect.poll(() => dialog.count(), { timeout: 5_000 }).toBe(0)
     const pluginsEntry = linkPage.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true })
+    await pluginsEntry.click()
     await expect.poll(() => pluginsEntry.getAttribute('aria-current'), { timeout: 10_000 }).toBe('page')
     await linkPage.locator('[data-plugin-panel]').getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
     expect(linkConsole.pageErrors).toEqual([])
@@ -252,8 +258,8 @@ describe('web e2e: settings page and General preferences', () => {
     const navigation = dialog.getByRole('navigation')
     const list = navigation.locator('[class*="_navList"]')
     const title = dialog.getByText('设置', { exact: true })
-    const options = dialog.locator('[class*="_options"]')
-    const last = navigation.getByRole('button').last()
+    const options = dialog.locator('[data-settings-section]:visible')
+    const last = list.locator('[data-settings-nav-row]').last()
     await last.waitFor()
     expect(await list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(false)
 
@@ -285,7 +291,7 @@ describe('web e2e: settings page and General preferences', () => {
     expect(console.warnings).toEqual([])
   })
 
-  it('fills a phone viewport and turns the rail into the horizontal section strip', async () => {
+  it('keeps the phone dialog inset and turns the rail into a horizontal section strip', async () => {
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: ZH_BROWSER_LOCALE })
     onTestFinished(() => phone.close())
     onTestFailed(() => saveSettingsFailureShot(phone, 'web-e2e-settings-phone'))
@@ -296,8 +302,8 @@ describe('web e2e: settings page and General preferences', () => {
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: '通用设置', exact: true }).waitFor({ timeout: 10_000 })
 
-    // The panel is the viewport: no centered card, no side margins, no rail.
-    await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 })
+    // The local shell retains its 24px modal inset on all four sides.
+    await expect.poll(() => dialog.boundingBox()).toEqual({ x: 24, y: 24, width: 342, height: 796 })
 
     // The rail reads left to right on one line instead of stacking.
     const navigation = dialog.getByRole('navigation')
@@ -314,20 +320,20 @@ describe('web e2e: settings page and General preferences', () => {
     // The shipped sections overflow the strip, which scrolls sideways; the
     // section column starts below it and keeps the panel's width.
     const strip = await list.boundingBox()
-    const options = dialog.locator('[class*="_options"]')
+    const options = dialog.locator('[data-settings-section]:visible')
     const optionsBox = await options.boundingBox()
     expect(strip).not.toBeNull()
     expect(optionsBox).not.toBeNull()
     expect(await list.evaluate(el => el.scrollWidth)).toBeGreaterThan(await list.evaluate(el => el.clientWidth))
     expect(optionsBox!.y).toBeGreaterThanOrEqual(strip!.y + strip!.height - 1)
-    expect(Math.round(optionsBox!.width)).toBe(390)
+    expect(Math.round(optionsBox!.width)).toBe(342)
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
     await navigation.getByRole('button', { name: '外观主题', exact: true }).click()
     await expect.poll(() => navigation.getByRole('button', { name: '外观主题', exact: true }).getAttribute('aria-current')).toBe('page')
-    await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count()).toBe(0)
+    await expect.poll(() => options.getByText('会话默认权限', { exact: true }).count()).toBe(0)
     await navigation.getByRole('button', { name: '通用设置', exact: true }).click()
-    await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    await expect.poll(() => options.getByText('会话默认权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
     const permissionGeometry = await dialog.getByRole('button', { name: '工作区内修改' }).evaluate((element) => {
       const text = element.parentElement!.parentElement!.firstElementChild!
       const textBox = text.getBoundingClientRect()
@@ -354,18 +360,18 @@ describe('web e2e: settings page and General preferences', () => {
     expect(await last.evaluate(el => el === document.activeElement)).toBe(true)
     const lastBox = await last.boundingBox()
     // Scroll offsets can round while glyph widths remain fractional.
-    expect(Math.round(lastBox!.x)).toBeGreaterThanOrEqual(0)
-    expect(Math.round(lastBox!.x + lastBox!.width)).toBeLessThanOrEqual(390)
+    expect(Math.round(lastBox!.x)).toBeGreaterThanOrEqual(strip!.x)
+    expect(Math.round(lastBox!.x + lastBox!.width)).toBeLessThanOrEqual(strip!.x + strip!.width)
     await last.click()
     await expect.poll(() => last.getAttribute('aria-current')).toBe('page')
-    await dialog.getByRole('button', { name: '返回', exact: true }).click()
+    await dialog.getByRole('button', { name: '关闭设置', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
     await openSettings(phone, 'zh')
     const active = dialog.locator('[aria-current="page"]')
     expect(await active.textContent()).toBe('通用设置')
     expect(await active.evaluate(el => el === document.activeElement)).toBe(true)
 
-    const close = dialog.getByRole('button', { name: '返回', exact: true })
+    const close = dialog.getByRole('button', { name: '关闭设置', exact: true })
     const closeBox = await close.boundingBox()
     expect(closeBox!.width).toBeGreaterThanOrEqual(28)
     expect(closeBox!.x).toBeGreaterThanOrEqual(0)
@@ -374,7 +380,11 @@ describe('web e2e: settings page and General preferences', () => {
     expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(844)
     await close.click()
     await dialog.waitFor({ state: 'hidden' })
-    await phone.locator('[data-sidebar-drawer][data-sidebar-collapsed]').waitFor()
+    const drawer = phone.locator('[data-sidebar-drawer]')
+    const settingsTrigger = drawer.getByRole('button', { name: '设置', exact: true })
+    await expect.poll(() => settingsTrigger.evaluate(element => document.activeElement === element)).toBe(true)
+    await drawer.getByRole('button', { name: '收起侧边栏', exact: true }).click()
+    await phone.locator('[data-sidebar-drawer][data-sidebar-collapsed]').waitFor({ state: 'attached' })
     const reopen = phone.locator('[data-shell-leading]').getByRole('button', { name: '打开侧边栏', exact: true })
     await reopen.focus()
     await phone.keyboard.press('Enter')
@@ -500,7 +510,7 @@ describe('web e2e: settings page and General preferences', () => {
       })
       expect(state).toEqual({
         attr: true,
-        background: 'rgb(21, 21, 23)',
+        background: 'rgb(24, 24, 24)',
         colorScheme: 'dark',
       })
     } finally {
@@ -676,7 +686,8 @@ describe('web e2e: settings page and General preferences', () => {
     }
     const defaults = await readFonts()
     const { textStack, codeStack } = defaults
-    expect(defaults.text.startsWith(textStack)).toBe(true)
+    expect(defaults.text.split(',')[0]).toBe('MiSans')
+    expect(defaults.text.endsWith(textStack)).toBe(true)
     // The font rows expand from the font-size row and start collapsed on every settings open.
     const expandFonts = async (): Promise<void> => {
       const dialog = page.locator('[data-settings-page]')
@@ -1020,13 +1031,13 @@ describe('web e2e: Host-backed collapse timing preference', () => {
   it.each([
     {
       locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, theme: 'dark',
-      settings: '设置', close: '返回', details: '工作步骤展示', compact: '简洁', detailed: '详细',
+      settings: '设置', close: '关闭设置', details: '工作步骤展示', compact: '简洁', detailed: '详细',
       title: '工作步骤收起时机', completion: '回答结束后', nextInput: '下次有新消息时',
       description: '选择何时自动收起工作步骤',
     },
     {
       locale: 'en', browserLocale: 'en-US', theme: 'light',
-      settings: 'Settings', close: 'Back', details: 'Work details', compact: 'Compact', detailed: 'Detailed',
+      settings: 'Settings', close: 'Close settings', details: 'Work details', compact: 'Compact', detailed: 'Detailed',
       title: 'When to Collapse Work Details', completion: 'On completion', nextInput: 'On next message',
       description: 'Choose when to automatically collapse work details',
     },

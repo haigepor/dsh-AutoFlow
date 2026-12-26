@@ -1,7 +1,5 @@
 - navigation "Settings":
   - text: Settings
-  - button "Back"
-  - button "Collapse settings sidebar" [expanded]
   - searchbox "Search settings"
   - heading "Preferences" [level=2]
   - button "Account"
@@ -14,36 +12,45 @@
   - button "Skills"
   - heading "Plugins and apps" [level=2]
   - button "Built-in plugins"
-  - button "Plugins"
   - button "Remote connection"
   - button "Archived sessions"
+  - button "Open configuration file"
 - region "General":
+  - button "Close settings"
   - heading "General" [level=1]
   - region "Preferences":
     - heading "Preferences" [level=2]
     - text: Language
     - button "English"
+    - text: Step title language Language the AI uses for new step titles. Existing titles and replies stay unchanged.
+    - button "Step title language": English
   - region "Chat experience":
     - heading "Chat experience" [level=2]
-    - text: Default session permission Choose the default permission mode for new sessions
+    - text: Default session permission Default permission mode for new sessions in workspaces without a recorded choice
     - button "Workspace Write"
     - text: Work details Choose how much detail to show for tool calls
     - button "Detailed"
     - text: When to Collapse Work Details Choose when to automatically collapse work details
     - button "On completion"
     - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
-    - button "All replies"
+    - button "Milestones and final answer"
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"
     - text: Show coding view Shows trajectory and code diffs
     - switch "Show coding view"
+    - text: Say what comes next Write a short note before the first tool call
+    - switch "Say what comes next" [checked]
+    - text: Opening note detail Concise gives one line; standard names what is known and next; detailed outlines the turn first
+    - button "Opening note detail": Standard
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=2]
+    - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
+    - button "Queue"
     - text: Keyboard shortcuts
     - paragraph: View and edit available shortcuts and input actions
     - button "Edit shortcuts"
-    - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
-    - button "Queue"
+    - text: Start new sessions in team mode Applies only to new sessions. Existing sessions keep their current mode.
+    - switch "Start new sessions in team mode"
   - region "Data management":
     - heading "Data management" [level=2]
     - text: Upload session log when using the official model API Help improve DeepSeek models and products.
@@ -53,4 +60,3 @@
   - region "Version and updates":
     - heading "Version and updates" [level=2]
     - text: "Current version: {{version}}"
-  - button "Open configuration file"

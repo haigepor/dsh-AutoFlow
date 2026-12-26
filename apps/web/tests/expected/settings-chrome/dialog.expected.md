@@ -1,7 +1,5 @@
 - navigation "设置":
   - text: 设置
-  - button "返回"
-  - button "折叠设置侧栏" [expanded]
   - searchbox "搜索设置项"
   - heading "偏好设置" [level=2]
   - button "账号与余额"
@@ -14,36 +12,45 @@
   - button "Skills技能"
   - heading "插件与应用" [level=2]
   - button "内置插件"
-  - button "插件管理"
   - button "远程连接"
   - button "归档会话"
+  - button "打开配置文件"
 - region "通用设置":
+  - button "关闭设置"
   - heading "通用设置" [level=1]
   - region "常规":
     - heading "常规" [level=2]
     - text: 语言
     - button "中文"
+    - text: 步骤标题语言 AI 生成新步骤标题时使用的语言，不影响已有标题和回复。
+    - button "步骤标题语言": English
   - region "会话偏好":
     - heading "会话偏好" [level=2]
-    - text: 会话默认权限 选择新会话的默认权限模式
+    - text: 会话默认权限 工作区未记录权限选择时，新会话使用的默认权限模式
     - button "工作区内修改"
     - text: 工作步骤展示 选择希望看到多少工具调用细节
     - button "详细"
     - text: 工作步骤收起时机 选择何时自动收起工作步骤
     - button "回答结束后"
     - text: 收起后显示的回复 工作步骤收起后，保留哪些助手回复
-    - button "全部回复"
+    - button "关键进展和最终回答"
     - text: 性能与用量 选择性能与用量信息展示的详细程度
     - button "详细"
     - text: 显示代码工作视图 开启后，显示轨迹和本轮代码差异
     - switch "显示代码工作视图"
+    - text: 开场说明 收到新消息后，先输出一段简短文字再调用工具
+    - switch "开场说明" [checked]
+    - text: 开场说明详略 精简只报一句；标准说明已知什么、要做什么；详细先交代整轮做法
+    - button "开场说明详略": 标准
   - region "交互与快捷键":
     - heading "交互与快捷键" [level=2]
+    - text: 繁忙时的发送行为 智能体运行时 Enter 键和发送按钮的行为；Cmd/Ctrl+Enter 使用另一行为
+    - button "排队发送"
     - text: 快捷键
     - paragraph: 查看和编辑当前可用的快捷键和输入操作
     - button "编辑快捷键"
-    - text: 繁忙时的发送行为 智能体运行时 Enter 键和发送按钮的行为；Cmd/Ctrl+Enter 使用另一行为
-    - button "排队发送"
+    - text: 新会话默认开启团队模式 仅在创建会话时生效，不影响已有会话。
+    - switch "新会话默认开启团队模式"
   - region "数据管理":
     - heading "数据管理" [level=2]
     - text: 在使用官方模型 API 时上传 Session Log 帮助改进 DeepSeek 模型与产品
@@ -53,4 +60,3 @@
   - region "版本与更新":
     - heading "版本与更新" [level=2]
     - text: 当前版本：{{version}}
-  - button "打开配置文件"

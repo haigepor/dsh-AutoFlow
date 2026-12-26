@@ -538,6 +538,27 @@
   scroll-margin-block: 72px;
 }
 
+/* Keep a complete navigation row reachable between search and the footer in a short window. */
+@media (min-width: 761px) and (max-height: 320px) {
+  .nav {
+    padding-block: 6px;
+  }
+
+  .navTop {
+    min-height: 26px;
+    padding-block: 0 6px;
+  }
+
+  .searchBox {
+    margin-bottom: 6px;
+  }
+
+  .navFooter {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+}
+
 @media (max-width: 960px) {
   .page {
     grid-template-columns: 196px minmax(0, 1fr);

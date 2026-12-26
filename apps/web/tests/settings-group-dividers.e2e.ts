@@ -23,18 +23,21 @@ async function assertBuiltInGroupEdges(settings: Locator, hairline: string) {
   for (const group of ['data', 'updates']) {
     const outlet = settings.locator(`[data-slot="settings.general.group.${group}.item"]`)
     const roots = outlet.locator(':scope > [data-slot-item] > *')
-    await roots.waitFor()
-    expect(await roots.count()).toBe(1)
-    expect((await borders(roots)).bottom).toBe('0px')
+    const count = group === 'data' ? 2 : 1
+    await expect.poll(() => roots.count()).toBe(count)
+    for (let index = 0; index < count; index++) {
+      expect(await borders(roots.nth(index))).toEqual({ top: '0px', bottom: index === count - 1 ? '0px' : hairline })
+    }
   }
   const groups = await settings.getByRole('heading', { name: 'General', level: 1, exact: true }).evaluate(heading =>
-    [...heading.nextElementSibling!.children]
+    [...heading.closest('header')!.nextElementSibling!.children]
       .filter(element => element.getBoundingClientRect().height > 0)
       .map((element) => {
         const style = getComputedStyle(element)
         const box = element.getBoundingClientRect()
         return {
           top: box.top, bottom: box.bottom,
+          cardBorder: getComputedStyle(element.lastElementChild!).borderBottomWidth,
           borderTop: style.borderTopWidth, borderRight: style.borderRightWidth,
           borderBottom: style.borderBottomWidth, borderLeft: style.borderLeftWidth,
         }
@@ -42,8 +45,9 @@ async function assertBuiltInGroupEdges(settings: Locator, hairline: string) {
   expect(groups.length).toBeGreaterThan(1)
   for (const [index, group] of groups.entries()) {
     expect([group.borderTop, group.borderLeft, group.borderRight]).toEqual(['0px', '0px', '0px'])
-    expect(group.borderBottom).toBe(index === groups.length - 1 ? '0px' : hairline)
-    if (index > 0) expect(Math.abs(group.top - groups[index - 1]!.bottom)).toBeLessThanOrEqual(1)
+    expect(group.borderBottom).toBe('0px')
+    expect(group.cardBorder).toBe(hairline)
+    if (index > 0) expect(group.top - groups[index - 1]!.bottom).toBeCloseTo(16, 0)
   }
 }
 
@@ -74,7 +78,7 @@ for (const { fixture, slot } of CASES) {
     const row = (id: string) => outlet.locator(`[data-slot-repro-row="${id}"]`)
     await row('bordered').waitFor()
     expect(await outlet.locator(':scope > [data-slot-item]').count()).toBeGreaterThanOrEqual(5)
-    expect(await outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(2)
+    expect(await outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(3)
     expect(await outlet.locator('[data-slot-repro-row]').evaluateAll(elements => elements.map(element => element.getAttribute('data-slot-repro-row'))))
       .toEqual(['single', 'pairA', 'pairB', 'bordered'])
     expect(await row('pairA').locator('..').evaluate(element => [...element.children].map(child => child.getAttribute('data-slot-repro-row'))))
@@ -125,7 +129,7 @@ for (const { fixture, slot } of CASES) {
 
     await row('bordered').getByRole('checkbox').click()
     await row('bordered').waitFor({ state: 'detached' })
-    await expect.poll(() => outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(3)
+    await expect.poll(() => outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(4)
     for (const theme of ['light', 'dark'] as const) {
       await setTheme(page, theme)
       const hairline = (await borders(row('pairB'))).top

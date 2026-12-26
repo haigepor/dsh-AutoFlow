@@ -28,7 +28,7 @@ export function ShellCard(props: ShellCardProps) {
   if (props.view === 'summary') return t('description')
   const disabled = !state.writable
   return (
-    <SettingsForm flushStart labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
+    <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <SettingsValueField
         id="plugin-config-shell-timeout"
         label={t('timeoutMs')}
