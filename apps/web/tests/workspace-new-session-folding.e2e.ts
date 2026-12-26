@@ -30,6 +30,12 @@ describe('web e2e: blank New Session folding quota', () => {
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
 
+  function captureSidebar(): Promise<string> {
+    return captureStableAria(page, '[role="tree"][aria-label="Sessions"]', scaffold.workspaceCwd, {
+      replacements: [[basename(scaffold.workspaceCwd), '{{workspace}}']],
+    })
+  }
+
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
     const fixture = await readFile(SEED, 'utf8')
@@ -82,7 +88,7 @@ describe('web e2e: blank New Session folding quota', () => {
     await sidebar.getByRole('treeitem').first().hover()
     await compareOrRefreshGolden(
       SIDEBAR_EXPECTED,
-      await captureStableAria(page, '[role="tree"][aria-label="Sessions"]', scaffold.workspaceCwd),
+      await captureSidebar(),
       MODE,
     )
 
@@ -98,7 +104,7 @@ describe('web e2e: blank New Session folding quota', () => {
     await sidebar.getByRole('treeitem').nth(7).hover()
     await compareOrRefreshGolden(
       join(EXPECTED_DIR, 'first-batch.expected.md'),
-      await captureStableAria(page, '[role="tree"][aria-label="Sessions"]', scaffold.workspaceCwd),
+      await captureSidebar(),
       MODE,
     )
     await sidebar.getByRole('button', { name: 'Show 6 more sessions' }).click()
@@ -134,7 +140,7 @@ describe('web e2e: blank New Session folding quota', () => {
     await workspaceRow.hover()
     await compareOrRefreshGolden(
       join(EXPECTED_DIR, 'watermark-kept.expected.md'),
-      await captureStableAria(page, '[role="tree"][aria-label="Sessions"]', scaffold.workspaceCwd),
+      await captureSidebar(),
       MODE,
     )
 

@@ -1,10 +1,10 @@
-/** Native model reordering accepts the midpoint between adjacent rows. */
+/** Native model reordering accepts drops at the shared edge of adjacent table rows. */
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold } from './scaffold.ts'
 import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
-it('drops a model directly into the middle of an inactive row gap', async () => {
+it('reorders models by dragging the handle to the shared edge between rows', async () => {
   const scaffold = await launchWebScaffold()
   onTestFinished(() => scaffold.close())
   const browser = await chromium.launch()
@@ -15,19 +15,17 @@ it('drops a model directly into the middle of an inactive row gap', async () => 
   const dialog = page.getByRole('dialog', { name: '设置' })
   await dialog.getByRole('button', { name: '模型', exact: true }).click()
   await dialog.getByRole('button', { name: '添加模型提供商' }).click()
-  await dialog.getByLabel('提供商', { exact: true }).selectOption('minimax-cn')
-  await dialog.getByRole('button', { name: '保存', exact: true }).click()
-  await dialog.getByRole('button', { name: '编辑 minimax-cn' }).click()
+  await dialog.getByRole('tab', { name: '自定义模型 API' }).click()
+  const custom = dialog.getByRole('tabpanel', { name: '自定义模型 API' })
   for (let position = 1; position <= 3; position++) {
-    await dialog.getByRole('button', { name: '添加模型', exact: true }).click()
-    await dialog.getByLabel(`模型 ID ${String(position)}`, { exact: true }).fill(`gap-model-${String(position)}`)
+    await custom.getByRole('button', { name: '添加模型', exact: true }).click()
+    const editor = page.locator('[data-model-editor="true"]:visible')
+    await editor.getByLabel(`模型 ID ${String(position)}`, { exact: true }).fill(`gap-model-${String(position)}`)
+    await page.getByRole('button', { name: '完成', exact: true }).click()
   }
-  // An added row starts unfolded, and only a folded row is dragged.
-  for (let position = 1; position <= 3; position++) {
-    await dialog.getByRole('button', { name: `模型选项 ${String(position)}`, exact: true }).click()
-  }
-  const rows = dialog.locator('[data-row-key]')
-  const source = rows.first().getByText('gap-model-1', { exact: true })
+  const rows = custom.locator('tr[data-row-key]')
+  await expect.poll(() => rows.count()).toBe(3)
+  const source = rows.first().getByRole('button', { name: '调整模型顺序 1', exact: true })
   await source.scrollIntoViewIfNeeded()
   const point = await rows.evaluateAll((rows) => {
     const a = rows[1]!.getBoundingClientRect()
@@ -37,7 +35,7 @@ it('drops a model directly into the middle of an inactive row gap', async () => 
     return { x, y, outside: a.right + 20, gap: b.top - a.bottom,
       hitsRow: document.elementFromPoint(x, y)?.closest('[data-row-key]') != null }
   })
-  expect(point.gap).toBeGreaterThan(0)
+  expect(point.gap).toBe(0)
   expect(point.hitsRow).toBe(true)
   await source.hover()
   const from = await source.boundingBox()
@@ -47,6 +45,6 @@ it('drops a model directly into the middle of an inactive row gap', async () => 
   await page.mouse.move(point.outside, point.y)
   await page.mouse.move(point.x, point.y)
   await page.mouse.up()
-  await expect.poll(() => rows.evaluateAll(rows => rows.map(row => row.textContent)))
+  await expect.poll(() => rows.evaluateAll(rows => rows.map(row => row.textContent?.match(/gap-model-\d+/)?.[0])))
     .toEqual(['gap-model-2', 'gap-model-1', 'gap-model-3'])
 })
