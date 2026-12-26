@@ -349,7 +349,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
         if (pending && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation() }
       }}>
       <div className={clsx(css.detailTabsBar, task === undefined && css.createBar)}>
-        {task === undefined ? <h2 className={css.readonlyName}>{t('host.createTitle')}</h2>
+        {task === undefined ? <h2 className={css.createTitle}>{t('host.createTitle')}</h2>
           : <div className={css.detailTabs} role="tablist" aria-label={t('detail.tabs')}>
             {(['rule', 'records'] as const).map(value => <button key={value} type="button" role="tab"
               id={`${id}-${value}-tab`} aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1}

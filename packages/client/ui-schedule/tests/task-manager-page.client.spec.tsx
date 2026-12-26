@@ -1885,27 +1885,19 @@ describe('Task detail metrics', () => {
     expect(stylesheet).toMatch(/\.ruleRows\s*\{[^}]*border-radius:\s*var\(--dsw-radius-lg\);/)
   })
 
-  it('makes the creation bar a title row on the page heading inset', () => {
+  it('keeps the compact detail strip and adds frame clearance on macOS when creating a task', () => {
     const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/client/TaskManagerPage.module.css'), 'utf8')
+    const strip = /^\.detailTabsBar\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
     const bar = /^\.createBar\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
-    const heading = /^\.pageHeading\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
-    const darwin = (name: string): string =>
-      new RegExp(`^:global\\(\\[data-platform='darwin'\\]\\) \\.${name}\\s*\\{([^}]*)\\}`, 'm').exec(stylesheet)?.[1] ?? ''
-    // The bar takes the page heading's own top inset, macOS clearance included,
-    // so the panel title shares the page title's row; no rule runs under it.
-    const inset = /padding-top:\s*([^;]+);/
-    expect(inset.exec(bar)?.[1]).toBe('28px')
-    expect(inset.exec(heading)?.[1]).toBe('28px')
-    expect(darwin('createBar')).toMatch(/padding-top:\s*calc\(28px \+ var\(--dsh-frame-top-clearance, 0px\)\);/)
-    expect(darwin('createBar')).toBe(darwin('pageHeading'))
-    // The bar ends at the title, so the scrolling region's lead-in starts the
-    // form on the page heading's own 24px step below that row.
+    const darwin = /^:global\(\[data-platform='darwin'\]\) \.createBar\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
+    expect(strip).toMatch(/min-height:\s*44px;/)
+    expect(strip).toMatch(/align-items:\s*center;/)
+    expect(strip).toMatch(/border-bottom:\s*0.5px solid var\(--dsw-alias-border-l3\);/)
     expect(bar).toMatch(/(?<!-)height:\s*auto;/)
-    expect(bar).toMatch(/min-height:\s*0;/)
-    expect(bar).toMatch(/border-bottom:\s*0;/)
-    // A wrapped translated title keeps the close control on its first 32px line.
-    expect(bar).toMatch(/align-items:\s*flex-start;/)
-    expect(stylesheet).toMatch(/^\.createBar \.detailActions\s*\{[^}]*min-height:\s*32px;/m)
+    expect(bar).not.toMatch(/min-height:|padding|border|align-items/)
+    expect(stylesheet).toMatch(/^\.createTitle\s*\{[^}]*font:\s*inherit;[^}]*font-weight:\s*500;/m)
+    expect(darwin).toMatch(/padding-top:\s*var\(--dsh-frame-top-clearance, 0px\);/)
+    expect(darwin).toMatch(/min-height:\s*calc\(44px \+ var\(--dsh-frame-top-clearance, 0px\)\);/)
   })
 })
 

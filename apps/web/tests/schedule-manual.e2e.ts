@@ -268,16 +268,20 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await page.keyboard.press('Escape')
     await manager.getByRole('button', { name: '新建自动化任务', exact: true }).click()
     const dialog = manager.getByRole('complementary', { name: '新建自动化任务', exact: true })
-    // Creation's bar is a title row: the panel title centres on the page title, no rule runs under
-    // the bar, and the form's first field starts level with the status filters below the heading.
     const panelTitle = dialog.getByRole('heading', { name: '新建自动化任务', level: 2, exact: true })
-    const [pageTitleBox, panelTitleBox, filtersBox, nameBox] = await Promise.all([
-      manager.getByRole('heading', { level: 1 }).boundingBox(), panelTitle.boundingBox(),
-      manager.getByRole('group', { name: '任务状态', exact: true }).boundingBox(), dialog.getByText('名称', { exact: true }).boundingBox(),
+    const [panelTitleBox, closeBox, nameBox, strip] = await Promise.all([
+      panelTitle.boundingBox(), dialog.getByRole('button', { name: '关闭创建页', exact: true }).boundingBox(),
+      dialog.getByText('名称', { exact: true }).boundingBox(),
+      panelTitle.evaluate((title) => {
+        const bar = title.parentElement!
+        const rect = bar.getBoundingClientRect()
+        return { height: rect.height, bottom: rect.bottom, border: getComputedStyle(bar).borderBottomWidth }
+      }),
     ])
-    expect(panelTitleBox!.y + panelTitleBox!.height / 2).toBeCloseTo(pageTitleBox!.y + pageTitleBox!.height / 2, 0)
-    expect(nameBox!.y).toBeCloseTo(filtersBox!.y, 0)
-    expect(await panelTitle.evaluate(title => getComputedStyle(title.parentElement!).borderBottomWidth)).toBe('0px')
+    expect(strip.height - parseFloat(strip.border)).toBe(44)
+    expect(parseFloat(strip.border)).toBeGreaterThan(0)
+    expect(panelTitleBox!.y + panelTitleBox!.height / 2).toBeCloseTo(closeBox!.y + closeBox!.height / 2, 0)
+    expect(nameBox!.y - strip.bottom).toBeCloseTo(24, 0)
     await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('AI 新闻简报')
     expect(await dialog.getByRole('status').count()).toBe(0)
     expect(await dialog.getByRole('textbox', { name: '名称', exact: true }).getAttribute('aria-required')).toBe('true')
