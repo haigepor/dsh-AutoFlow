@@ -4,7 +4,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { CLIENT_ARTIFACT_REVISION_PREFIX, readClientArtifactRevision } from '../../../packages/client/modules/src/artifact-revision.ts'
 import { CLIENT_CHUNK_FILE } from '../../../packages/client/modules/src/chunks.ts'
-import { clientExportOf, parseDshClient } from '../../../packages/client/modules/src/client/manifest.ts'
+import { clientExportOf, parseDshClient } from '../../../packages/client/modules/src/protocol.ts'
 
 /**
  * Give every bundled browser Client a content revision covering its entry, chunks, and maps.

@@ -186,7 +186,7 @@ export async function createCropTestSessions(ctx: Context, accept: AcceptProposa
       const models = (await listVisionModels(llm, signal)).models.map(entry => ({ provider: entry.provider, model: entry.id, label: `${entry.providerName} / ${entry.name}` }))
       const preferred = configuredModel(vision)
       return {
-        workspaces: available.map(({ id, title, path }) => ({ id, title, path })), models,
+        workspaces: available.map(workspace => ({ id: workspace.id, title: workspace.title, path: registry.environments.mainDirectory(workspace.defaultEnvironmentId) })), models,
         ...(workspace ? { defaultWorkspaceId: workspace.id } : {}),
         ...(preferred && models.some(model => model.model === preferred.model && model.provider === preferred.provider) ? { defaultModel: preferred } : {}),
       }
@@ -198,7 +198,7 @@ export async function createCropTestSessions(ctx: Context, accept: AcceptProposa
       if (!selected) throw new CuratorError('configuration-required', 'crop-test-model', 'Select a registered vision model for the crop test.')
       const workspace = selection.workspaceId === undefined ? defaultWorkspace(workspaces()) : registry.get(brandString<WorkspaceId>(selection.workspaceId))
       if (!workspace) throw new CuratorError('configuration-required', 'crop-test-workspace', 'Select an existing workspace for the crop test.')
-      const workspacePath = await realpath(workspace.path)
+      const workspacePath = await realpath(registry.environments.mainDirectory(workspace.defaultEnvironmentId))
       await access(workspacePath, constants.W_OK)
       await requireVisionModel(llm, selected.provider, selected.model, signal)
       const effort = preferred?.provider === selected.provider && preferred.model === selected.model ? vision.reasoningEffort : undefined
@@ -210,7 +210,7 @@ export async function createCropTestSessions(ctx: Context, accept: AcceptProposa
       signal.throwIfAborted()
       const sessionId = brandString<SessionId>(binding.sessionId)
       const workspace = registry.get(brandString<WorkspaceId>(binding.workspaceId))
-      if (!workspace || resolve(await realpath(workspace.path)) !== resolve(binding.workspacePath)) throw new CuratorError('owner-denied', 'crop-test-workspace', 'The crop-test workspace was removed or changed.')
+      if (!workspace || resolve(await realpath(registry.environments.mainDirectory(workspace.defaultEnvironmentId))) !== resolve(binding.workspacePath)) throw new CuratorError('owner-denied', 'crop-test-workspace', 'The crop-test workspace was removed or changed.')
       if (registry.archivedSessionIds.includes(sessionId)) throw new CuratorError('operation-conflict', 'crop-test-session', 'Restore the archived crop-test conversation before continuing.')
       if (!workspace.sessionIds.includes(sessionId) && !sessions.get(sessionId) && !await persistence.stat(sessionId, { signal })) {
         signal.throwIfAborted()

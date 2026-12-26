@@ -5,7 +5,7 @@
  * override; reset removes that override instead of copying defaults into it.
  */
 
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { AnimatedRows, Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
@@ -13,7 +13,6 @@ import { AddModelButton } from './AddModelButton.tsx'
 import { ProviderModelTable } from './ProviderModelTable.tsx'
 import { validateModelReasoning } from './model-reasoning.ts'
 import type { ModelReasoningOptions } from './model-reasoning.ts'
-import { applyModelInference } from './model-icons.ts'
 import { AnimatedDisclosure } from './AnimatedDisclosure.tsx'
 import { ModelCatalogHeading } from './ModelCatalogHeading.tsx'
 import { shownFailures, useModelRows } from './useModelRows.ts'
@@ -184,7 +183,7 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
     attempt: props.attempt, failing: failures.map(row => new Set(row.keys())),
   })
 
-  const update = (index: number, key: CatalogField, value: unknown): void => {
+  const update = useCallback((index: number, key: CatalogField, value: unknown): void => {
     const next = props.models.map((model, at) => {
       const copy = { ...model }
       if (at !== index) return copy
@@ -193,17 +192,17 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
       return copy
     })
     props.onChange(next)
-  }
+  }, [props.models, props.onChange])
 
-  const remove = (index: number): void => {
+  const remove = useCallback((index: number): void => {
     rowState.forget(new Set([index]))
     props.onChange(props.models.filter((_model, at) => at !== index).map(model => ({ ...model })))
-  }
+  }, [props.models, props.onChange, rowState])
 
-  const reset = (): void => {
+  const reset = useCallback((): void => {
     rowState.reset()
     props.onReset()
-  }
+  }, [props, rowState])
 
   /** The field's text: its live keystrokes, else the stored count spelled short. */
   const capacityText = (model: DeepSeekModelDraft, index: number, field: CapacityField): string => {
@@ -239,6 +238,9 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
     onBlur: () => { settleCapacity(index, field) },
   })
 
+  const replaceModel = useCallback((index: number, next: DeepSeekModelDraft) => {
+    props.onChange(props.models.map((row, at) => at === index ? next : row))
+  }, [props.models, props.onChange])
   const modelRows = rowState.rows.map(({ model, key, expanded, order, marked }, index) => {
     if (props.onlyIndex !== undefined && index !== props.onlyIndex) return null
     const capacities = {
@@ -261,24 +263,17 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
       disabled={props.disabled}
       t={props.t}
       {...capacities}
-      onFieldChange={(field, value) => { update(index, field, value) }}
-      onIdBlur={(value) => {
-        const trimmed = value.trim()
-        const inferred = applyModelInference(model, 'inputModalities', trimmed,
-          typeof model['name'] === 'string' ? model['name'] : undefined)
-        props.onChange(props.models.map((row, at) => at === index
-          ? { ...inferred, id: trimmed }
-          : row))
-      }}
-      onChange={(next) => { props.onChange(props.models.map((row, at) => at === index ? next : row)) }}
-      onToggle={() => { rowState.toggle(index) }}
-      onRemove={() => { remove(index) }}
+      onFieldChange={update}
+      onChange={replaceModel}
+      onToggle={rowState.toggle}
+      onRemove={remove}
     />
   })
 
+  const addModel = useCallback(() => { rowState.append({ id: '', inputModalities: ['text', 'image'] }, true) }, [rowState])
   const addAction = props.onlyIndex === undefined ? <AddModelButton
     connecting={props.connecting === true} disabled={props.disabled} t={props.t}
-    onAdd={() => { rowState.append({ id: '' }, true) }} /> : null
+    onAdd={addModel} /> : null
 
   const catalogActions = <>
     {props.overridden && <Button variant={props.connecting === true ? 'outline' : 'ghost'} size={props.connecting === true ? 'md' : 'sm'}
@@ -288,11 +283,12 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
     {props.connecting === true ? addAction : null}
   </>
 
+  const toggleList = useCallback(() => { rowState.setListOpen(!rowState.listOpen) }, [rowState])
   return (
     <section className={`${styles['modelCatalog']} ${props.connecting === true ? connectStyles['catalog'] : ''}`} data-connection={props.connecting === true} aria-label={props.t('models')}>
       {props.onlyIndex === undefined && <div className={`${styles['modelListHead']} ${props.connecting === true ? connectStyles['catalogHeading'] : ''}`}>
         <ModelCatalogHeading t={props.t} overridden={props.overridden}
-          expanded={rowState.listOpen} onToggle={() => { rowState.setListOpen(!rowState.listOpen) }} />
+          expanded={rowState.listOpen} onToggle={toggleList} />
         {props.connecting === true ? <div className={connectStyles['catalogActions']}>{catalogActions}</div> : catalogActions}
       </div>}
       <AnimatedDisclosure open={rowState.listOpen}>

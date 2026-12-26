@@ -23,7 +23,7 @@ export type AttentionIndicatorProps =
 
 /**
  * Report change requests needing attention, a failed checkout inspection or
- * worktree creation, and a panel stream that ended while subscribed.
+ * missing worktree, and a panel stream that ended while subscribed.
  * @param props - panel snapshot hook, summary mode, and copy.
  * @returns a visible alert count in summary mode, otherwise a named dot, or null without alerts.
  */
@@ -31,7 +31,7 @@ export function AttentionIndicator({ usePanel, summary = false, t }: AttentionIn
   const requests = usePanel(snapshot => snapshot.state?.changeRequests.filter(needsAttention).length ?? 0)
   const failures = usePanel(snapshot => Number(snapshot.disconnected)
     + Number(snapshot.state?.checkout.state === 'failed')
-    + Number(snapshot.state !== null && snapshot.state.worktree.failure !== null))
+    + Number(snapshot.state !== null && snapshot.state.worktree.missing !== null))
   const count = requests + failures
   if (count === 0) return null
   if (summary) return (

@@ -45,7 +45,7 @@ async function setup(execute?: (bindings: HostBindings, spec: PtcRunSpec) => Pro
   await ctx.plugin(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'stub',
-    capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: false },
+    capabilities: { agentOptions: true, agentPreset: false, depthLimit: false },
     inheritsParentContext: false,
     start: async () => ({
       id: brandString<SessionId>('host-child'),
@@ -195,13 +195,13 @@ describe('workflow runtime outcomes', () => {
     const { ctx, parent, start } = await setup(async (bindings) => {
       const child = await bindings.startChild!({ prompt: 'answer', schema, model: 'selected' })
       expect(child).toEqual({ callId: 1, childId: 'ready-child' })
-      expect(await bindings.childResult!(child)).toEqual({ output: [], structured: { answer: 42 }, stopReason: 'completed' })
+      expect(await bindings.childResult!(child)).toEqual({ output: [{ type: 'text', text: '{"answer":42}' }], structured: { answer: 42 }, stopReason: 'completed' })
       await bindings.disposeChild!(child)
       return completed
     })
     const activation = vi.spyOn(ctx.subagents, 'startActivation').mockResolvedValue({
       childId: brandString<SessionId>('ready-child'), name: 'ready-child',
-      result: Promise.resolve({ output: [], structured: { answer: 42 }, stopReason: 'completed' }),
+      result: Promise.resolve({ output: [{ type: 'text', text: '{"answer":42}' }], stopReason: 'completed' }),
       dispose: () => { disposing.resolve(undefined); return released.promise },
     })
     const run = start()
@@ -217,7 +217,7 @@ describe('workflow runtime outcomes', () => {
       expect(delegation).toEqual({
         provider: 'stub', label: 'host-test child 1', delivery: 'caller',
         cwd: ctx.workingDirectory.get(parent.session),
-        prompt: [{ type: 'text', text: 'answer' }], outputSchema: schema, agentOptions: { model: 'selected' },
+        prompt: [{ type: 'text', text: 'answer' }, { type: 'text', text: expect.stringContaining(JSON.stringify(schema)) }], agentOptions: { model: 'selected' },
       })
       released.resolve(undefined)
       await expect(run.result).resolves.toMatchObject({ stopReason: 'completed' })

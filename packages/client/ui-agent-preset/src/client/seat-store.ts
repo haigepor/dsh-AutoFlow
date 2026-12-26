@@ -1,20 +1,7 @@
 /**
- * Preset-chip controller: which preset the NEXT session gets, and which one a
- * started Session continues under while its preset can still change.
- *
- * The new-session screen has no session, so a pick is staged rather than
- * applied. It reaches a session when one becomes current and is still blank —
- * whether the workspace connect created it or reused an existing blank one. A
- * flow that knows its preset before it starts (the settings section's creator
- * entry) passes it to session creation instead, and its stage only drives the
- * chip's display.
- *
- * The stage is forgotten once applied. The next new session starts from the
- * Host-effective default again.
- *
- * A started Session never receives the stage, which belongs to the next new
- * session. A pick made on such a Session goes to the Host directly. Until its
- * log records a preset, the chip shows the one its Agent is composed under.
+ * Stage new-session choices until a blank Session becomes current. Never apply a staged choice to a
+ * started Session. Its own picks go directly to the Host.
+ * @see [Use this package](../../README.md#use-this-package)
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -179,6 +166,7 @@ export class AgentPresetSeatController {
    * The refusal is stored for the chip's announcement and returned to callers
    * such as Settings that also report the result of their own write.
    * @param id - the preset to stage or select.
+   * @param explicitSwitch - Whether the user requested a switch on the current Session rather than a staged default.
    * @returns how the pick settled; a refusal carries its text.
    */
   async select(id: string, explicitSwitch = false): Promise<AgentPresetApplyOutcome> {
@@ -193,17 +181,7 @@ export class AgentPresetSeatController {
     return await this.apply()
   }
 
-  /**
-   * Stage a pick WITHOUT the immediate apply, for a flow that starts the
-   * receiving session after the pick (the settings section's creator entry).
-   * `select()`'s immediate apply would meet the still-current running session
-   * and drop the stage as unservable; staging alone leaves it for the
-   * list-change applier, which fires when the started session becomes
-   * current.
-   * @param id - the preset to stage.
-   * @param introduce - true when the stage came from another screen and the
-   * chip should announce itself on the session it lands on.
-   */
+  /** Wait for the current selection and any selection queued while it settles. */
   async whenSettled(): Promise<void> {
     while (this.pendingSelection !== undefined) await this.pendingSelection
   }

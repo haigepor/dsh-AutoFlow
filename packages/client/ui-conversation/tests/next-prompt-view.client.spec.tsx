@@ -31,6 +31,7 @@ function editor(over: { suggestion?: string; historyHint?: string } = {}) {
       phase='plain'
       placeholderText='发消息或创建任务'
       placeholderSessionId={undefined}
+      renderSlot={(_name, _owner, options) => options?.fallback}
       renderSlotChain={(_name, _owner, options) => options?.fallback ?? null}
       ariaLabel='发消息或创建任务'
       workspaceTrigger={false}

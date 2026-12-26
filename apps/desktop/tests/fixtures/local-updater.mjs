@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import updaterModule from 'electron-updater'
 import { DesktopUpdateCoordinator } from '../../lib/types/update-coordinator.js'
 import { presentDesktopUpdate } from '../../lib/types/update-presentation.js'
-import { resolveDesktopLocale } from '../../lib/types/locale.js'
+import { desktopUpdateWarning, resolveDesktopLocale } from '../../lib/types/locale.js'
 import { createUpdateServer } from './update-server.mjs'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig } from '../../lib/types/mandatory-update-policy.js'
 import { DesktopMandatoryUpdateWindow } from '../../lib/types/mandatory-update-window.js'
@@ -404,7 +404,7 @@ async function main() {
       const config = resolveDesktopPolicyConfig({ origin: server.url, allowedPageOrigins: ['https://downloads.example.com'],
         intervalMs: 600_000, timeoutMs: 1000 }, true)
       let modal
-      const policy = new DesktopMandatoryUpdatePolicy(config, { platform: 'win32', arch: 'x64', bundledDshVersion: '1.0.0' },
+      const policy = new DesktopMandatoryUpdatePolicy(config, { platform: 'win32', arch: process.arch, bundledDshVersion: '1.0.0' },
         () => { modal?.sync() }, undefined,
         () => ({ version: '1.0.0', locale: 'zh-CN', timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60 }))
       let activeLocale = resolveDesktopLocale('en')
@@ -420,7 +420,7 @@ async function main() {
         install: async version => { const state = await f.coordinator.install(version); modal.sync(); return state },
       })
       const originalOpen = shell.openExternal
-      f.restart(() => modal.confirm(f.coordinator.state.version, true))
+      f.restart(() => modal.confirm(f.coordinator.state.version, desktopUpdateWarning(resolveDesktopLocale('zh-CN').messages, 'session')))
       const originalRead = clipboard.readText
       const originalCopy = clipboard.writeText
       const opened = []
@@ -440,8 +440,8 @@ async function main() {
         const captureSurface = process.platform === 'win32' ? parent.webContents : contents
         assert.equal(window.isModal(), false)
         assert.equal(parent.isEnabled(), true)
-        contents.on('console-message', event => { console.log('mandatory renderer:', event.message) })
-        contents.on('preload-error', (_event, _path, error) => { console.error('mandatory preload:', error) })
+        surface.on('console-message', event => { console.log('mandatory renderer:', event.message) })
+        surface.on('preload-error', (_event, _path, error) => { console.error('mandatory preload:', error) })
         async function until(expression) {
           try { return await contents.executeJavaScript(`new Promise((resolve, reject) => {
             const observer = new MutationObserver(check);
@@ -477,7 +477,7 @@ async function main() {
         assert.equal(f.coordinator.state.phase, 'downloading')
         assert.equal(await contents.executeJavaScript("document.getElementById('page') === null"), true)
         server.release()
-        await until("document.getElementById('update').textContent === '停止任务并更新' && !document.getElementById('update').disabled")
+        await until(`document.getElementById('update').textContent === ${JSON.stringify(messages.updateStopTasks)} && !document.getElementById('update').disabled`)
         assert.equal(f.installations.length, 0)
         assert.equal(modal.confirmationWindow, window)
         server.policy('stall')
@@ -491,7 +491,7 @@ async function main() {
         })`)
         assert.deepEqual(snapshot, JSON.parse(await readFile(new URL('../expected/mandatory-update-zh.json', import.meta.url), 'utf8')))
         await contents.executeJavaScript("document.getElementById('later').click()")
-        await until("document.getElementById('update').textContent === '继续更新' && !document.getElementById('update').disabled")
+        await until(`document.getElementById('update').textContent === ${JSON.stringify(messages.mandatoryContinue)} && !document.getElementById('update').disabled`)
         assert.equal(f.installations.length, 0)
         let capture
         try { capture = await captureSurface.capturePage() }

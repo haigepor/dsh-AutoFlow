@@ -1,8 +1,8 @@
 /** Environment section rows: the Session's checkout, its branch changes, and a lost panel stream. */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
-  Button, IconBranchOutlineRegular, IconEllipsisOutlineRegular, IconFilesDiffOutlineRegular, IconWarningTriangleOutlineRegular,
+  Button, IconGitBranchOutlineRegular, IconEllipsisOutlineRegular, IconFilesDiffOutlineRegular, IconWarningTriangleOutlineRegular,
   Menu, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -111,7 +111,7 @@ export function CheckoutRow({
     >
       <span data-row-part="body">
         <span data-row-part="icon" aria-hidden="true">
-          {label.missing ? <IconWarningTriangleOutlineRegular size={16} /> : <IconBranchOutlineRegular size={16} />}
+          {label.missing ? <IconWarningTriangleOutlineRegular size={16} /> : <IconGitBranchOutlineRegular size={16} />}
         </span>
         <span data-row-part="content">
           <Tooltip label={[name, label.tooltip].filter(Boolean).join(' · ')} side="left" delayMs={500} portal>
@@ -199,7 +199,6 @@ export function LocalChangesRow({
     && openChangeRequestOf(snapshot.state) === undefined)
   const inCheckout = usePanel(snapshot => snapshot.state?.checkout.state === 'ready')
   const [open, setOpen] = useState(false)
-  if (!inCheckout) return null
   let additions = 0
   let deletions = 0
   for (const file of local?.files ?? []) {
@@ -207,10 +206,17 @@ export function LocalChangesRow({
     deletions += file.deletions
   }
   const count = local?.files.length ?? 0
-  const view = (): void => {
+  const view = useCallback((): void => {
     viewLocalChanges()
     dismissOverlay()
-  }
+  }, [dismissOverlay, viewLocalChanges])
+  const closeMenu = useCallback(() => { setOpen(false) }, [setOpen])
+  const selectAction = useCallback((id: string) => {
+    setOpen(false)
+    if (id === 'create') createChangeRequest()
+    else view()
+  }, [createChangeRequest, setOpen, view])
+  if (!inCheckout) return null
   return (
     <div className={css.envRow} data-session-panel-row="" data-forge-local="">
       <button
@@ -234,7 +240,7 @@ export function LocalChangesRow({
       <span data-row-part="menu">
         <Menu
           open={open}
-          onClose={() => { setOpen(false) }}
+          onClose={closeMenu}
           portal
           align="end"
           anchor={(
@@ -252,11 +258,7 @@ export function LocalChangesRow({
             { id: 'view', label: t('change.viewChanges') },
             ...creatable ? [{ id: 'create', label: t('changes.local.create') }] : [],
           ]}
-          onSelect={(id) => {
-            setOpen(false)
-            if (id === 'create') createChangeRequest()
-            else view()
-          }}
+          onSelect={selectAction}
         />
       </span>
     </div>

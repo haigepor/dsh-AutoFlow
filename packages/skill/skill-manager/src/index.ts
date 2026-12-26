@@ -155,11 +155,16 @@ export default class SkillManagement extends TypertRemoteService {
     }, 'skill-management: external sources')
   }
 
+  private workspaceDirectories(): string[] {
+    const registry = this.owner.workspaceRegistry
+    return [...new Set(registry.list().map(item => registry.environments.mainDirectory(item.defaultEnvironmentId)))]
+  }
+
   private workspace(path: string): string | undefined {
     if (!path) return undefined
-    const workspace = this.owner.workspaceRegistry.list().find(item => resolve(item.path) === resolve(path))
+    const workspace = this.workspaceDirectories().find(directory => resolve(directory) === resolve(path))
     if (workspace === undefined) throw new ManagementError('unsafe-path')
-    return workspace.path
+    return workspace
   }
   private refreshExternalProvider(): void {
     this.externalDispose?.()
@@ -273,7 +278,7 @@ export default class SkillManagement extends TypertRemoteService {
     return {
       directories,
       skills: skills.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
-      workspaces: this.owner.workspaceRegistry.list().map(item => item.path),
+      workspaces: this.workspaceDirectories(),
       categories: this.files.state.categories,
       complete,
       limits: { maxBytes: this.files.maxBytes, maxFiles: this.files.maxFiles },

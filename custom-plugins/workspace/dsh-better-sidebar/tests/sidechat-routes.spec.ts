@@ -70,7 +70,8 @@ type Handle = { agent: AgentLike; dispose: () => Promise<void> }
 
 /** The standard services the happy paths need. */
 function happyServices(parent: AgentLike | undefined, child: AgentLike) {
-  const create = vi.fn(async (_options: unknown): Promise<Handle> => ({
+  const createData = vi.fn(async (sessionId: string, meta: object, seed: object) => ({ sessionId, meta, ...seed }))
+  const create = vi.fn(async (_data: object, _options: object): Promise<Handle> => ({
     agent: child,
     dispose: vi.fn(async () => {}),
   }))
@@ -95,7 +96,8 @@ function happyServices(parent: AgentLike | undefined, child: AgentLike) {
     close: async () => {},
   }))
   return {
-    agents: { get, create, resume },
+    agents: { get, createFromData: create, resume },
+    sessionData: { create: createData },
     agentPresets: { resolve, mount },
     sessionTitle: { rename },
     sessionPersistence: { open },
@@ -111,6 +113,7 @@ function happyServices(parent: AgentLike | undefined, child: AgentLike) {
 /** A context serving the optional services the routes read via ctx.get. */
 function ctxWith(services: {
   agents?: unknown
+  sessionData?: unknown
   agentPresets?: unknown
   sessionTitle?: unknown
   sessionPersistence?: unknown
@@ -120,6 +123,7 @@ function ctxWith(services: {
 }): Context {
   const table: Record<string, unknown> = {
     ...(services.workingDirectory === undefined ? {} : { workingDirectory: services.workingDirectory }),
+    sessionData: services.sessionData,
     ...(services.agents === undefined ? {} : { agents: services.agents }),
     ...(services.agentPresets === undefined ? {} : { agentPresets: services.agentPresets }),
     ...(services.sessionTitle === undefined ? {} : { sessionTitle: services.sessionTitle }),
@@ -196,7 +200,7 @@ describe('sidechat.start', () => {
     expect(workingDirectory.get(parent.session as never)).toBe(current)
     const services = happyServices(parent, agent('child'))
     await buildSidechatApi(ctxWith({ ...services, workingDirectory }))['sidechat.start']({ sessionId: 'parent' })
-    const options = services.create.mock.calls[0]![0] as {
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as {
       sessionId: SessionId; meta: Partial<SessionHeader>; seed: readonly SessionEvent[]; inheritedEventCount: number
     }
     const projection = registered!
@@ -233,8 +237,10 @@ describe('sidechat.start', () => {
     const result = await api['sidechat.start']({ sessionId: 'parent', question: 'explain the event flow' })
 
     expect(result.childId).toMatch(/^session-/)
+    expect(services.sessionData.create).toHaveBeenCalledTimes(1)
     expect(services.create).toHaveBeenCalledTimes(1)
-    const options = services.create.mock.calls[0]![0] as {
+    expect(services.create.mock.calls[0]![1]).toMatchObject({ parentAgent: parent })
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as {
       sessionId: string
       meta: Record<string, unknown>
       seed: readonly { type: string; data: Record<string, unknown> }[]
@@ -317,7 +323,7 @@ describe('sidechat.start', () => {
 
     await api['sidechat.start']({ sessionId: 'parent', question: 'what now?' })
 
-    const options = services.create.mock.calls[0]![0] as { seed: Array<{ type: string; data: Record<string, unknown> }> }
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as { seed: Array<{ type: string; data: Record<string, unknown> }> }
     expect(options.seed.map(event => event.type)).toEqual([
       'user/message', 'turn/start', 'step/start', 'step/end', 'turn/end',
       'subagent/descriptor',
@@ -340,7 +346,7 @@ describe('sidechat.start', () => {
 
     await api['sidechat.start']({ sessionId: 'parent', question: 'what now?' })
 
-    const options = services.create.mock.calls[0]![0] as { seed: Array<{ type: string }> }
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as { seed: Array<{ type: string }> }
     // Cut BEFORE the open turn: only the pending user message is inherited.
     expect(options.seed.map(event => event.type)).toEqual(['user/message', 'subagent/descriptor'])
     // The snapshot rides the injection, not the follow-up question.
@@ -367,7 +373,7 @@ describe('sidechat.start', () => {
 
     // The empty thread carries the same fork-marker pair (isSeeded +
     // inheritedEventCount = seed length) as the prompted create.
-    const options = services.create.mock.calls[0]![0] as {
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as {
       meta: Record<string, unknown>
       seed: readonly { type: string }[]
       inheritedEventCount: number
@@ -419,7 +425,7 @@ describe('sidechat.start', () => {
 
     await api['sidechat.start']({ sessionId: 'parent', question: 'side question' })
 
-    const options = services.create.mock.calls[0]![0] as {
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as {
       agentOptions: Record<string, unknown>
       seed: readonly { type: string; data: Record<string, unknown> }[]
     }
@@ -447,7 +453,7 @@ describe('sidechat.start', () => {
 
     await api['sidechat.start']({ sessionId: 'parent', question: 'side question' })
 
-    const options = services.create.mock.calls[0]![0] as { agentOptions: Record<string, unknown> }
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as { agentOptions: Record<string, unknown> }
     expect(options.agentOptions).toEqual({ provider: 'gemini', model: 'gemini-3.7-flash-high' })
   })
 
@@ -469,7 +475,7 @@ describe('sidechat.start', () => {
 
     await api['sidechat.start']({ sessionId: 'parent', question: 'side question' })
 
-    const options = services.create.mock.calls[0]![0] as { agentOptions: Record<string, unknown> }
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as { agentOptions: Record<string, unknown> }
     expect(options.agentOptions).toEqual({
       provider: 'openrouter',
       model: 'ox-alpha',
@@ -496,7 +502,7 @@ describe('sidechat.start', () => {
 
     await api['sidechat.start']({ sessionId: 'parent', question: 'side question' })
 
-    const options = services.create.mock.calls[0]![0] as { agentOptions: Record<string, unknown> }
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as { agentOptions: Record<string, unknown> }
     expect(options.agentOptions).toEqual({
       provider: 'openrouter',
       model: 'ox-alpha',
@@ -518,7 +524,7 @@ describe('sidechat.start', () => {
 
     await api['sidechat.start']({ sessionId: 'parent', question: 'side question' })
 
-    const options = services.create.mock.calls[0]![0] as { agentOptions: Record<string, unknown> }
+    const options = Object.assign({}, ...services.create.mock.calls[0]!) as { agentOptions: Record<string, unknown> }
     expect(options.agentOptions).toEqual({
       provider: 'ark-code',
       model: 'glm-5.3-flash',
@@ -603,7 +609,7 @@ describe('sidechat.cancel and sidechat.dispose', () => {
       dispose,
     }))
     const services = happyServices(parent, agent('child'))
-    services.agents.create = create
+    services.agents.createFromData = create
     const api = buildSidechatApi(ctxWith(services))
     const { childId } = await api['sidechat.start']({ sessionId: 'parent', question: 'q' })
     await api['sidechat.dispose']({ childId })

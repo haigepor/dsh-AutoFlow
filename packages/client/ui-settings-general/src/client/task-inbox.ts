@@ -11,8 +11,11 @@ import {
   type TaskSoundMap,
 } from './task-sound.ts'
 
+/** Notification sources in settings display order. */
 export const sources = ['session', 'interaction', 'automation', 'afp', 'curator', 'job'] as const
+/** A source with its own notification preference. */
 export type Source = typeof sources[number]
+/** Local controls for banners, badges, sounds and source visibility. */
 export interface Preferences {
   banners: boolean
   private: boolean
@@ -23,6 +26,7 @@ export interface Preferences {
   enabled: Record<Source, boolean>
 }
 
+/** Initial preferences for a new inbox. */
 export const defaults: Preferences = {
   banners: true,
   private: false,
@@ -33,17 +37,23 @@ export const defaults: Preferences = {
   enabled: { session: true, interaction: true, automation: true, afp: true, curator: true, job: false },
 }
 
+/** A task notice with the local unread state of its latest version. */
 export interface Entry extends Omit<TaskNotice, 'source'> {
   source: Source
   unread: boolean
 }
 
-/** @param entry - committed result or pending interaction. @returns its stable unread bucket. */
+/**
+ * Group updates to the same target under one unread marker.
+ * @param entry - committed result or pending interaction.
+ * @returns its stable unread bucket.
+ */
 export function bucket(entry: Pick<Entry, 'source' | 'target' | 'turn'>): string {
   return (entry.turn === undefined ? entry.source : 'turn') + ':' + entry.target
 }
 
 /**
+ * Update the inbox, keeping at most 200 entries.
  * @param entries - newest first.
  * @param next - incoming version.
  * @returns a replacement list; repeats and older snapshots preserve the original identity and read state.
@@ -56,7 +66,12 @@ export function put(entries: Entry[], next: Entry): Entry[] {
   return [next, ...entries.filter(item => item !== previous)].slice(0, 200)
 }
 
-/** @param entries - latest versions. @param ids - actually viewed versions. @returns remaining state. */
+/**
+ * Mark only the viewed versions as read, preserving newer updates.
+ * @param entries - latest versions.
+ * @param ids - actually viewed versions.
+ * @returns remaining state.
+ */
 export function acknowledge(entries: Entry[], ids: ReadonlySet<string>): Entry[] {
   if (!entries.some(item => item.unread && ids.has(item.id))) return entries
   return entries.map(item => ids.has(item.id) ? { ...item, unread: false } : item)
@@ -91,7 +106,11 @@ function isSavedEntry(item: unknown): item is Entry {
     && [row.completed, row.failed, row.pending].every(n => n === undefined || (typeof n === 'number' && Number.isSafeInteger(n)))
 }
 
-/** @param value - serialized local desktop state. @returns validated notification preferences and results. */
+/**
+ * Read saved notification state or initialize an empty inbox when no data exists.
+ * @param value - serialized local desktop state.
+ * @returns validated notification preferences and results.
+ */
 export function restore(value: string | null): Saved {
   if (!value) return { prefs: defaults, entries: [] }
   const parsed: unknown = JSON.parse(value)

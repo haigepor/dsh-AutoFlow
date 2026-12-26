@@ -46,7 +46,7 @@ class StubProvider implements SubagentProvider {
   readonly capabilities: SubagentCapabilities = {
     agentOptions: true,
     agentPreset: false,
-    outputSchema: true,
+
     depthLimit: true,
   }
   readonly inheritsParentContext = false
@@ -124,7 +124,6 @@ function text(reply: string): SubagentResult {
 }
 
 interface SetupOptions {
-  persistent?: boolean
   config?: Config
   reply?: (request: SubagentStartRequest, index: number) => SubagentResult
   manual?: boolean
@@ -138,7 +137,7 @@ async function setup(options?: SetupOptions) {
   const ctx = new Context()
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
-  await mountPtcRuntime(ctx, 'danger-full-access', options?.persistent ? 'persistent-in-memory' : 'per-call')
+  await mountPtcRuntime(ctx)
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   const provider = new StubProvider(
@@ -177,7 +176,7 @@ async function run(ctx: Context, parent: Agent, source: { script: string; meta: 
 describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
   describe('script execution through the Node PTC runtime', () => {
     it('awaits an async workflow in a temporary persistent-provider environment', async () => {
-      const { ctx, parent } = await setup({ persistent: true })
+      const { ctx, parent } = await setup()
       const execute = vi.spyOn(ctx.ptcRuntime, 'run')
       const result = await run(ctx, parent, scripted('return await agent("hello")'))
       expect(result.stopReason).toBe('completed')
@@ -232,9 +231,9 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       expect('value' in end).toBe(false)
     })
 
-    it('agent({schema, model}) forwards outputSchema and agentOptions to the provider through PTC bindings', async () => {
+    it('agent({schema, model}) validates the final JSON and forwards model selection', async () => {
       const { ctx, parent, provider } = await setup({
-        reply: () => ({ output: [], structured: { files: ['x.ts', 'y.ts'] }, stopReason: 'completed' }),
+        reply: () => ({ output: [{ type: 'text', text: '{"files":["x.ts","y.ts"]}' }], stopReason: 'completed' }),
       })
       const result = await run(ctx, parent, scripted(`
         const found = await agent('list files', { model: 'deepseek-v4-pro', schema: { type: 'object', properties: { files: { type: 'array', items: { type: 'string' } } }, required: ['files'] } })
@@ -242,10 +241,13 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       `))
       expect(result.stopReason, result.error?.split('\n')[0]).toBe('completed')
       expect(result.value).toEqual({ first: 'x.ts', count: 2 })
-      expect(provider.runs[0]!.request.outputSchema).toEqual({
-        type: 'object',
-        properties: { files: { type: 'array', items: { type: 'string' } } },
-        required: ['files'],
+      expect(provider.runs[0]!.request.prompt).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining(JSON.stringify({
+          type: 'object',
+          properties: { files: { type: 'array', items: { type: 'string' } } },
+          required: ['files'],
+        })),
       })
       expect(provider.runs[0]!.request.agentOptions).toEqual({ model: 'deepseek-v4-pro' })
       expect(provider.runs[0]!.request.parent).toBeDefined()
@@ -480,7 +482,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       await ctx.plugin(SubagentRuntime)
       const provider: SubagentProvider = {
         name: 'rejecting',
-        capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+        capabilities: { agentOptions: true, agentPreset: false, depthLimit: true },
         inheritsParentContext: false,
         start: async () => ({
           id: brandString<SessionId>('reject-child'),
@@ -499,7 +501,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
 
     it('maps a non-JSON ready-child result to fatal AGENT_RESULT instead of wedging the bridge', async () => {
       const { ctx, parent } = await setup({
-        reply: () => ({ output: [], structured: () => { /* deliberately outside lossless JSON */ }, stopReason: 'completed' }),
+        reply: () => ({ output: [{ type: 'text', text: 'ok', extra: () => 1 }], stopReason: 'completed' }),
       })
       const result = await run(ctx, parent, scripted(`
         try { await agent('p'); return 'unreachable' } catch (e) { return { code: e.code, message: e.message } }
@@ -512,8 +514,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       // Host callback results cross PTC as lossless JSON.
       const { ctx, parent } = await setup()
       const invalid = {
-        output: [],
-        structured: () => { /* deliberately outside lossless JSON */ },
+        output: [{ type: 'text', text: 'ok', extra: () => 1 }],
         stopReason: 'completed',
       } as unknown as SubagentResult
       const start = vi.spyOn(ctx.subagents, 'startActivation').mockResolvedValue({
@@ -541,7 +542,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       await ctx.plugin(SubagentRuntime)
       const provider: SubagentProvider = {
         name: 'bad-dispose',
-        capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+        capabilities: { agentOptions: true, agentPreset: false, depthLimit: true },
         inheritsParentContext: false,
         start: async () => ({
           id: brandString<SessionId>('bad-dispose-child'),
@@ -566,7 +567,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       await ctx.plugin(SubagentRuntime)
       const provider: SubagentProvider = {
         name: 'coercion-trap-dispose',
-        capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+        capabilities: { agentOptions: true, agentPreset: false, depthLimit: true },
         inheritsParentContext: false,
         start: async () => ({
           id: brandString<SessionId>('trap-child'),
@@ -785,7 +786,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       let aborted = false
       const provider: SubagentProvider = {
         name: 'signal-only',
-        capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+        capabilities: { agentOptions: true, agentPreset: false, depthLimit: true },
         inheritsParentContext: false,
         start: async (request) => {
           let settle!: (result: SubagentResult) => void
@@ -904,7 +905,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       ctx.subagents.registerProvider({
         name: 'late-publication',
         capabilities: {
-          agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,
+          agentOptions: false, agentPreset: false, depthLimit: false,
         },
         inheritsParentContext: false,
         start: async (request) => {

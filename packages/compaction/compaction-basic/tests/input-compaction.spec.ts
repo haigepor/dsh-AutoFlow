@@ -41,7 +41,7 @@ function fixture(overrides: BasicCompactionConfig = {}) {
   new TokenMeter(ctx)
   const adapter = new Adapter(), dispose = llm.registerAdapter(['vision'], adapter)
   const engine = new BasicCompactionEngine(ctx, {
-    auto: false, thresholdRatio: 0.8, headroomTokens: 100, retainTokens: 0, maxTokens: 100, compactionRetries: 1, ...overrides,
+    auto: false, thresholdRatio: 0.8, headroomTokens: 100, retainTokens: 0, maxTokens: 100, maxInputPasses: 2, ...overrides,
   })
   const input = { config: { provider: 'vision', model: 'model', maxTokens: 100 }, contextWindow: 2000, retainedTokens: 200, chunks: ['A'.repeat(3000), 'B'.repeat(3000), 'C'.repeat(3000)], instruction: 'Preserve evidence, uncertainty and negative examples.', maxOutputBytes: 50_000 }
   return { ctx, engine, adapter, input, dispose: async () => { dispose(); await ctx.fiber.dispose() } }

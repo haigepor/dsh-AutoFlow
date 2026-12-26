@@ -18,7 +18,7 @@ import { en, zh, ja, es, fr, de, ru, pt, type McpLocaleKey } from './locales.ts'
 import { McpJsonError, parseConfigurationJson, type McpJsonSnapshot } from './configuration-json.ts'
 
 /** Services supplying the settings extension, live data and generated management namespaces. */
-export const inject = ['slots', 'locale', 'resources', 'remote', 'remote.mcpSettings', 'remote.pluginManager']
+export const inject = ['slots', 'locale', 'resources', 'remote', 'remote:mcpSettings', 'remote:pluginManager']
 
 /** @param ctx - browser plugin context. @returns after registration; all owned listeners and requests are disposed with the plugin. */
 export function apply(ctx: Context): void {

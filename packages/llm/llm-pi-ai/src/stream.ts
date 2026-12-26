@@ -104,6 +104,8 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   // retries. `MALFORMED_FUNCTION_CALL` reports invalid model output and keeps `PI_AI_ERROR`.
   if (status === undefined && rawStopReason === 'MALFORMED_RESPONSE') return 'SERVER'
   if (status === undefined && /^Throttling error:/i.test(message)) return 'RATE_LIMIT'
+  // Claude 5.6 and later end a generation that cannot match a strict schema with this stop; the request is valid.
+  if (status === undefined && /schema_enforcement_failed/i.test(message)) return 'SERVER'
   return transportCode(message) ?? 'PI_AI_ERROR'
 }
 

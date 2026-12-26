@@ -2,7 +2,7 @@ import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import { RemoteError, stubConfigForm, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { TeamModePane, TeamModeToggle, type TeamModePaneInjected } from '../src/client/TeamModeToggle.tsx'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -11,6 +11,7 @@ import type { SessionPanelActivities } from '@deepseek-ai/dsh-client-ui-session-
 import { TeamBoard, TeamProgress, TeamTaskContent } from '../src/client/TeamBoard.tsx'
 import { TeamCommandRow } from '../src/client/TeamCommandRow.tsx'
 import { TeamDisableConfirmation, type TeamDisableConfirmationInjected } from '../src/client/TeamDisableConfirmation.tsx'
+import { TeamModelIcon } from '../src/client/TeamModelIcon.tsx'
 import { apply, inject } from '../src/client/index.ts'
 import { apply as nodeApply } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -130,6 +131,7 @@ describe('task-board browser plugin', () => {
     b.ctx.slots.register({
       name: 'conversation.input.model',
       children: {
+        'conversation.input.model.teamIcon': { kind: 'single', scope: 'session', inline: true },
         'conversation.input.model.options': { kind: 'list', scope: 'session' },
         'conversation.input.model.pane': { kind: 'keyed', scope: 'session' },
       },
@@ -138,11 +140,14 @@ describe('task-board browser plugin', () => {
       .find(candidate => candidate.component === TeamModeToggle)
     const page = () => b.ctx.slots.entries('conversation.input.model.pane')
       .find(candidate => candidate.component === TeamModePane)
+    const icon = () => b.ctx.slots.entries('conversation.input.model.teamIcon')
+      .find(candidate => candidate.component === TeamModelIcon)
     expect(entry()).toBeUndefined()
     expect(page()).toBeUndefined()
+    expect(icon()).toBeUndefined()
     const setEnabled = vi.fn<Context['remote']['agentTeams']['setEnabled']>()
     new TestRemote(b.ctx, { agentTeams: { setEnabled } })
-    await vi.waitFor(() => { expect(entry()).toBeDefined(); expect(page()).toBeDefined() })
+    await vi.waitFor(() => { expect(entry()).toBeDefined(); expect(page()).toBeDefined(); expect(icon()).toBeDefined() })
     expect(entry()).toMatchObject({ options: { id: 'agent-team' }, locale: 'agent-team' })
     expect(entry()!.inject).toBe(page()!.inject)
     expect(page()).toMatchObject({ options: { key: 'agent-team' }, locale: 'agent-team' })
@@ -152,11 +157,19 @@ describe('task-board browser plugin', () => {
     setEnabled.mockResolvedValueOnce({ ok: true, value: undefined })
     await expect(mode.selectTeamMode(true)).resolves.toBeNull()
     expect(setEnabled).toHaveBeenLastCalledWith('chosen-session', true)
+    const defaults = stubConfigForm()
+    const get = vi.fn(() => defaults.scope)
+    b.ctx.provide('configForms', { get } as never)
+    setEnabled.mockResolvedValueOnce({ ok: true, value: undefined })
+    await expect(mode.selectTeamMode(true)).resolves.toBeNull()
+    expect(get).not.toHaveBeenCalled()
+    expect(defaults.set).not.toHaveBeenCalled()
     setEnabled.mockResolvedValueOnce({ ok: true, value: undefined })
     await expect(mode.selectTeamMode(false)).resolves.toBeNull()
     expect(setEnabled).toHaveBeenLastCalledWith('chosen-session', false)
     setEnabled.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'connection failed', {}) })
-    await expect(mode.selectTeamMode(true)).resolves.toBe('connection failed')
+    await expect(mode.selectTeamMode(true)).rejects.toThrow('connection failed')
+    expect(defaults.set).not.toHaveBeenCalled()
     const overlayEntry = () => b.ctx.slots.entries('shell.overlay').find(candidate => candidate.component === TeamDisableConfirmation)
     const overlayValue: object = overlayEntry()!.inject!()
     const overlay = overlayValue as TeamDisableConfirmationInjected
@@ -171,12 +184,14 @@ describe('task-board browser plugin', () => {
     setEnabled.mockResolvedValueOnce({ ok: true, value: undefined })
     await expect(overlay.disableTeam(brandString<SessionId>('chosen-session'))).resolves.toBeNull()
     expect(setEnabled).toHaveBeenLastCalledWith('chosen-session', false)
+    expect(defaults.set).not.toHaveBeenCalled()
     overlay.cancelDisable(brandString<SessionId>('chosen-session'))
     expect(request.getSnapshot()).toBeNull()
     mode.requestDisableConfirmation()
     await b.fiber.dispose()
     expect(entry()).toBeUndefined()
     expect(page()).toBeUndefined()
+    expect(icon()).toBeUndefined()
     expect(overlayEntry()).toBeUndefined()
     expect(request.getSnapshot()).toBeNull()
   })

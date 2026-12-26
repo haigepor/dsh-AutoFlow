@@ -1,25 +1,11 @@
 /**
- * The model list of one pi-ai provider profile, plus the action that asks the
- * provider what it serves.
- *
- * The list is the profile's `models` array as the card holds it: an empty list
- * means "serve this route's built-in catalog", and any entry replaces that
- * catalog, so a row is only ever added deliberately. Fetching asks the endpoint
- * **the form currently shows** — including a key typed but not yet saved — so
- * adding a provider is one pass instead of save-then-return; the reply is
- * candidates the user picks from, never configuration written behind them. The
- * picker opens with the configured models checked, so confirming it adds the
- * newly checked candidates and removes the unchecked configured ones in the
- * draft; configured rows the reply does not list are kept, and a confirmation
- * that would empty the list is refused.
- *
- * A provider that cannot be interrogated (an unreachable endpoint, a protocol
- * with no readable listing) is not a dead end: the failure is shown under the
- * section heading, beside the action that asked and whether or not the list is
- * folded, above the rows the user can still fill in by hand.
+ * Discovers models using the current draft, including unsaved credentials. Preserve configured rows absent
+ * from discovery and reject an empty picker confirmation because an empty list restores the built-in
+ * catalog. Manual entry remains available after failure.
+ * @see [Editing a provider](../../README.md#editing-a-provider)
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
 import { AnimatedRows, Button, IconRefreshOutlineRegular, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -243,7 +229,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const capacityText = (model: ModelDraft, index: number, field: CapacityField): string =>
     rowState.rows[index]?.editing.get(field) ?? capacitySpelling(numberOf(model, field))
 
-  const patch = (index: number, next: Record<string, string | number | undefined>): void => {
+  const patch = useCallback((index: number, next: Record<string, string | number | undefined>): void => {
     onChange(models.map((model, at) => {
       if (at !== index) return model
       // Rebuilt rather than spread over: an emptied optional field has to leave
@@ -258,9 +244,9 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         Object.entries({ ...model, ...next }).filter(([key]) => !cleared.has(key)),
       )
     }))
-  }
+  }, [models, onChange])
 
-  const fetchModels = async (): Promise<void> => {
+  const fetchModels = useCallback(async (): Promise<void> => {
     setBusy(true)
     setFailure(undefined)
     try {
@@ -287,13 +273,13 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     } finally {
       setBusy(false)
     }
-  }
+  }, [catalogProvider, operations, probe, t])
 
-  const closePicker = (): void => {
+  const closePicker = useCallback((): void => {
     setCandidates(undefined)
     setFlipped(new Set())
     setCandidateQuery('')
-  }
+  }, [setCandidateQuery, setCandidates, setFlipped])
 
   // The picker opens on the current list so a few models can be added or
   // removed in one place. A list with no identified model serves the whole
@@ -325,11 +311,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // would restore every model instead of removing the unchecked ones.
   const emptiesList = models.length > 0 && keptRows.length === 0 && addedRows.length === 0
 
-  const adoptPicked = (): void => {
+  const adoptPicked = useCallback((): void => {
     onChange([...keptRows, ...addedRows])
     rowState.forget(removedRows)
     closePicker()
-  }
+  }, [addedRows, closePicker, keptRows, onChange, removedRows, rowState])
 
   const toggle = (id: string): void => {
     setFlipped((current) => {
@@ -343,7 +329,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const allVisibleCandidatesPicked = visibleCandidates.length > 0
     && visibleCandidates.every(candidate => isPicked(candidate.id))
 
-  const toggleVisibleCandidates = (): void => {
+  const toggleVisibleCandidates = useCallback((): void => {
     // Only visible candidates change: a hidden checked one may be a configured
     // model, and clearing it would remove that model unseen.
     const target = !allVisibleCandidatesPicked
@@ -355,8 +341,18 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       }
       return next
     })
-  }
+  }, [allVisibleCandidatesPicked, pickedByDefault, setFlipped, visibleCandidates])
 
+  const editField = useCallback((index: number, field: 'id' | 'name', value: string | undefined) => {
+    patch(index, { [field]: value })
+  }, [patch])
+  const replaceModel = useCallback((index: number, next: ModelDraft) => {
+    onChange(models.map((row, at) => at === index ? next : row))
+  }, [models, onChange])
+  const removeModel = useCallback((index: number) => {
+    onChange(models.filter((_model, at) => at !== index))
+    rowState.forget(new Set([index]))
+  }, [models, onChange, rowState])
   const modelRows = rowState.rows.map(({ model, key, expanded, order, marked }, index) => (
     props.onlyIndex !== undefined && index !== props.onlyIndex ? null : <ModelRow
       key={key}
@@ -395,40 +391,34 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         onChange: (text) => { editCapacity(index, 'maxTokens', text) },
         onPreset: (text) => { chooseCapacity(index, 'maxTokens', text) },
       }}
-      onFieldChange={(field, value) => { patch(index, { [field]: value }) }}
-      onIdBlur={(value) => {
-        const trimmed = value.trim()
-        const inferred = applyModelInference(model, 'input', trimmed,
-          typeof model['name'] === 'string' ? model['name'] : undefined)
-        onChange(models.map((row, at) => at === index ? { ...inferred, id: trimmed } : row))
-      }}
-      onChange={(next) => { onChange(models.map((row, at) => at === index ? next : row)) }}
-      onToggle={() => { rowState.toggle(index) }}
-      onRemove={() => {
-        onChange(models.filter((_model, at) => at !== index))
-        rowState.forget(new Set([index]))
-      }}
+      onFieldChange={editField}
+      onChange={replaceModel}
+      onToggle={rowState.toggle}
+      onRemove={removeModel}
     />
   ))
 
   // A route the adapter already describes answers without an endpoint; only a
   // draft with neither has nothing to ask about.
+  const addModel = useCallback(() => { rowState.append(newModel('', props.reasoningLevelsOnly === true), true) }, [props, rowState])
   const addAction = props.onlyIndex === undefined ? <AddModelButton
     connecting={props.connecting === true} disabled={disabled} t={t}
-    onAdd={() => { rowState.append(newModel('', props.reasoningLevelsOnly === true), true) }} /> : null
+    onAdd={addModel} /> : null
 
   const askable = probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
+  const resetModels = useCallback(() => { rowState.reset(); props.onReset?.() }, [props, rowState])
+  const loadModels = useCallback(() => { void fetchModels() }, [fetchModels])
   const catalogActions = <>
     {props.overridden === true && props.onReset !== undefined && <Button
       variant={props.connecting === true ? 'outline' : 'ghost'} size={props.connecting === true ? 'md' : 'sm'}
-      disabled={disabled} onClick={() => { rowState.reset(); props.onReset?.() }}>
+      disabled={disabled} onClick={resetModels}>
       {t('resetModels')}
     </Button>}
     <Button variant={props.connecting === true ? 'outline' : 'ghost'} size={props.connecting === true ? 'md' : 'sm'}
       disabled={disabled || busy || !askable || props.probeBlocked !== undefined}
       title={props.probeBlocked !== undefined ? t(props.probeBlocked) : askable ? undefined : t('fetchNeedsBaseUrl')}
       icon={props.connecting === true ? <IconRefreshOutlineRegular size={16} /> : undefined}
-      onClick={() => { void fetchModels() }}>
+      onClick={loadModels}>
       {busy ? t('fetching') : t('fetchModels')}
     </Button>
     {props.connecting === true ? addAction : null}

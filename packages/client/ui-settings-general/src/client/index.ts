@@ -53,6 +53,7 @@ import { GeneralSection, type GeneralSectionInjected } from './GeneralSection.ts
 import { SettingsSectionView } from './SettingsSectionView.tsx'
 import { GeneralGroup, DisplayGroup, InteractionGroup, NotificationsGroup, DataGroup, UpdatesGroup } from './GeneralGroup.tsx'
 import { CurrentVersionRow, type CurrentVersionRowInjected } from './CurrentVersionRow.tsx'
+import { TeamDefaultRow, type TeamDefaultRowInjected } from './TeamDefaultRow.tsx'
 import { DeveloperToolsRow, type DeveloperToolsRowInjected } from './DeveloperToolsRow.tsx'
 import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
@@ -78,6 +79,25 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Cross-plugin navigation into the Settings dialog; present while the dialog's host has access. */
+    settingsNavigation: {
+      /**
+       * Open the Settings dialog on a section. An unknown section opens the dialog on its default section.
+       * @param target - Section to show.
+       */
+      open(target: SettingsTarget): void
+    }
+  }
+}
+
+/** A Settings section another plugin can open. */
+export interface SettingsTarget {
+  /** `settings.section` entry id, such as `browser`. */
+  readonly section: string
+}
+
 /** Dictionary namespace owned by this plugin (shell chrome + General copy). */
 const NS = 'settings'
 
@@ -86,7 +106,7 @@ const NS = 'settings'
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registrations depend on their slots through `slots.inject()`.
  */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'layout', 'settingsSearch', 'modules', 'remoteAccess']
+export const inject = ['slots', 'locale', 'connection', 'remote', 'remote:settings', 'configForms', 'shortcuts', 'layout', 'settingsSearch', 'modules', 'remoteAccess']
 
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
@@ -109,6 +129,16 @@ export function apply(ctx: ClientContext): void {
       },
     }),
   }, DeveloperToolsRow))
+  ctx.effect(() => ctx.configForms.whileServed(['agent-team'], () => {
+    const form = ctx.configForms.get<{ defaultEnabled: boolean }>('agent-team')
+    return ctx.slots.inject('settings.general.group.interaction.item', () => ctx.slots.register({
+      name: 'settings.general.group.interaction.item', id: 'team-default', order: 20, locale: NS,
+      inject: (): TeamDefaultRowInjected => ({
+        hooks: { teamDefault: form },
+        setEnabled: enabled => form.set('defaultEnabled', enabled),
+      }),
+    }, TeamDefaultRow))
+  }))
   ctx.effect(() => ctx.configForms.whileServed(['commentary-guidance'], () => {
     const commentary = new CommentaryPreference(
       ctx.configForms.get<{ enabled: boolean; detail: string; titleLanguage: string }>('commentary-guidance'),
@@ -187,7 +217,7 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   const locale = 'tasks.inbox'
   ctx.effect(() => ctx.locale.register(locale, { en: taskEn, zh: taskZh }), 'task notifications: dictionary')
-  ctx.inject(['uiSession', 'uiSession.sessionStatus', 'sessions', 'uiWorkspace', 'layout', 'remote.sessionStatus', 'remote', 'remoteAccess', 'slots', 'locale'], (owner) => {
+  ctx.inject(['uiSession', 'uiSession:sessionStatus', 'sessions', 'uiWorkspace', 'layout', 'remote:sessionStatus', 'remote', 'remoteAccess', 'slots', 'locale'], (owner) => {
     if (!owner.remote.$host.isLoopback) return
     const controller = createTaskController(owner, owner.locale.bind(locale))
     const inject = () => controller
@@ -408,6 +438,9 @@ export function apply(ctx: ClientContext): void {
       },
     })
 
+    const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
+      open: (target: SettingsTarget) => { openSettings(target.section) },
+    })
     const disposeSlot = ctx.slots.register({
       name: 'sidebar.settings',
       locale: NS,
@@ -420,7 +453,7 @@ export function apply(ctx: ClientContext): void {
       },
       inject: shellInjected,
     }, SettingsRoot)
-    return () => { disposeCommand(); disposeSlot() }
+    return () => { disposeCommand(); void disposeNavigation(); disposeSlot() }
   }))
   ctx.remoteAccess.whenAccess('settings/describe', () => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'settings-modal', locale: NS, store: shellStore, inject: shellInjected,

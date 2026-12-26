@@ -25,7 +25,6 @@
     "src/types.ts",
     "src/viewer-lists.ts",
     "src/wildmatch.ts",
-    "src/worktree.ts",
     "src/checkout-actions.ts",
     "src/commit-message.ts"
   ],
@@ -44,9 +43,6 @@
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../core/session-store"
     },
     {
       "path": "../../fs/fs"
@@ -95,6 +91,9 @@
     },
     {
       "path": "../../llm/llm"
+    },
+    {
+      "path": "../../util/text-detection"
     }
   ]
 }

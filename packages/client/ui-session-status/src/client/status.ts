@@ -42,22 +42,29 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 declare module '@deepseek-ai/dsh-client-ui-session/client' {
   interface UiSessionService {
-    /** Session status table; a plugin that reads it injects `uiSession.sessionStatus`. */
+    /** Session status table; a plugin that reads it injects `uiSession:sessionStatus`. */
     readonly sessionStatus: UiSessionStatus
   }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Session status table provided as the `uiSession:sessionStatus` service. */
+    'uiSession:sessionStatus': UiSessionStatus
+  }
+}
+
 /**
- * Session status table provided as the `uiSession.sessionStatus` service and read as `ctx.uiSession.sessionStatus`.
+ * Session status table provided as the `uiSession:sessionStatus` service and read as `ctx.uiSession.sessionStatus`.
  * Completion reminders come from the Host reading records shared by every Client of one Host; the
  * [package reference](../../README.md#use-this-package) states when each field is set and cleared.
  */
 export class UiSessionStatus extends Service implements HostObservable<SessionStatusSnapshot> {
   /** Shared classification of task results and pending interactions. */
-  readonly taskPolicy = taskPolicy
+  readonly taskPolicy: typeof taskPolicy = taskPolicy
 
   /** Attach an owner-authorized task feed to the subscriber's lifetime. */
-  readonly followTaskNotices = followTaskNotices
+  readonly followTaskNotices: typeof followTaskNotices = followTaskNotices
 
   private readonly running = new Map<SessionId, boolean>()
   private statusSnapshot: SessionStatusSnapshot = new Map()
@@ -83,7 +90,7 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
     private readonly sessions: Pick<ISessions, 'list' | 'binding'>,
     private readonly pendingInteractions: HostObservable<ReadonlyMap<SessionId, SessionPendingInteraction>>,
   ) {
-    super(ctx, 'uiSession.sessionStatus')
+    super(ctx, 'uiSession:sessionStatus')
     const reading = new SessionReadModel(ctx.remote.sessionStatus)
     this.reading = reading
     this.readingReady = {

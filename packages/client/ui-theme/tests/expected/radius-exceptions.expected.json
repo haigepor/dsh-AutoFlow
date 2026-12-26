@@ -1,10 +1,52 @@
 {
+  "ui-account-notifications/src/client/AccountNotifications.module.css": [
+    ".card: border-radius: 16px"
+  ],
+  "ui-attachment/src/FileCard.module.css": [
+    ".card: border-radius: 16px"
+  ],
+  "ui-chat/src/client/chat/MessageItem.module.css": [
+    ".fileCard: border-radius: 16px"
+  ],
+  "ui-conversation/src/client/skeleton/InputBar.module.css": [
+    ".card: border-radius: 22px"
+  ],
   "ui-deliverables/src/client/ChangedFiles.module.css": [
     ".card: border-radius: 18px"
+  ],
+  "ui-dockkit/src/client/components/dockkit.module.css": [
+    ".menu: border-radius: 8px",
+    ".float: border-radius: 20px"
+  ],
+  "ui-input-trigger/src/client/MenuView.module.css": [
+    ".itemIcon img: border-radius: 5px"
+  ],
+  "ui-message-feedback/src/client/FeedbackDialog.module.css": [
+    ".chip: border-radius: 14px"
   ],
   "ui-plan/src/client/PlanPreview.module.css": [
     ".card: border-radius: 18px",
     ".cardIcon: border-radius: 10px"
+  ],
+  "ui-plugin-manager/src/client/PluginManagerPage.module.css": [
+    ".card: border-radius: 12px",
+    ".guide: border-radius: 14px",
+    ".registry: border-radius: 12px",
+    ".bundleExample: border-radius: 16px"
+  ],
+  "ui-plugin-recommendations/src/client/Card.module.css": [
+    ".icon: border-radius: 10px"
+  ],
+  "ui-primitives/src/client/HoverCard.module.css": [
+    ".card: border-radius: 12px",
+    ".preview: border-radius: 12px"
+  ],
+  "ui-primitives/src/client/Modal.module.css": [
+    ".dialog: border-radius: 24px"
+  ],
+  "ui-primitives/src/client/QuotePreview.module.css": [
+    ".quote: border-radius: 7px",
+    ".summaryDetail: border-radius: 5px"
   ],
   "ui-schedule/src/client/ClockPicker.module.css": [
     ".option: border-radius: 10px"
@@ -27,8 +69,12 @@
     ".card: border-radius: 18px",
     ".leading: border-radius: 10px"
   ],
-  "ui-account-notifications/src/client/AccountNotifications.module.css": [
-    ".card: border-radius: 16px"
+  "ui-schedule/src/client/TaskManagerPage.module.css": [
+    ".row: border-radius: 16px"
+  ],
+  "ui-schedule/src/client/TaskMenu.module.css": [
+    ".list: border-radius: 16px",
+    ".item: border-radius: 8px"
   ],
   "ui-settings-account/src/client/DesktopOnboarding.module.css": [
     ".card: border-radius: 32px",
@@ -36,56 +82,6 @@
     ".dialogButton: border-radius: 12px",
     ".page .action: border-radius: 12px",
     ".indicator: border-radius: 6px"
-  ],
-  "ui-shortcuts/src/client/Reference.module.css": [
-    ".dialog: border-radius: 24px",
-    ".close: border-radius: 28px",
-    ".searchField: border-radius: 12px",
-    ".keyBadge: border-radius: 10px",
-    ".unbound: border-radius: 10px",
-    ".recorder: border-radius: 10px"
-  ],
-  "ui-attachment/src/FileCard.module.css": [
-    ".card: border-radius: 16px"
-  ],
-  "ui-chat/src/client/chat/MessageItem.module.css": [
-    ".fileCard: border-radius: 16px"
-  ],
-  "ui-conversation/src/client/skeleton/InputBar.module.css": [
-    ".card: border-radius: 22px"
-  ],
-  "ui-dockkit/src/client/components/dockkit.module.css": [
-    ".menu: border-radius: 8px",
-    ".float: border-radius: 20px"
-  ],
-  "ui-input-trigger/src/client/MenuView.module.css": [
-    ".itemIcon img: border-radius: 5px"
-  ],
-  "ui-message-feedback/src/client/FeedbackDialog.module.css": [
-    ".chip: border-radius: 14px"
-  ],
-  "ui-plugin-manager/src/client/PluginManagerPage.module.css": [
-    ".card: border-radius: 12px",
-    ".guide: border-radius: 14px",
-    ".registry: border-radius: 12px",
-    ".bundleExample: border-radius: 16px"
-  ],
-  "ui-primitives/src/client/HoverCard.module.css": [
-    ".card: border-radius: 12px",
-    ".preview: border-radius: 12px"
-  ],
-  "ui-primitives/src/client/Modal.module.css": [
-    ".dialog: border-radius: 24px"
-  ],
-  "ui-schedule/src/client/TaskMenu.module.css": [
-    ".list: border-radius: 16px",
-    ".item: border-radius: 8px"
-  ],
-  "ui-schedule/src/client/TaskManagerPage.module.css": [
-    ".row: border-radius: 16px"
-  ],
-  "ui-settings-mcp/src/client/McpSettings.module.css": [
-    ".rowMain:focus-visible: border-radius: 6px"
   ],
   "ui-settings-models/src/client/ModelsSection.module.css": [
     ".rowCard: border-radius: 16px",
@@ -95,14 +91,28 @@
   "ui-settings-plugins/src/client/PluginsSettingsSection.module.css": [
     ".tab:focus-visible: border-radius: 10px"
   ],
+  "ui-shortcuts/src/client/Reference.module.css": [
+    ".dialog: border-radius: 24px",
+    ".close: border-radius: 28px",
+    ".searchField: border-radius: 12px",
+    ".keyBadge: border-radius: 10px",
+    ".unbound: border-radius: 10px",
+    ".recorder: border-radius: 10px"
+  ],
+  "ui-sidebar-browser/src/client/view/Browser.module.css": [
+    ".annotateCard: border-radius: 11px",
+    ".annotateClose: border-radius: 6px",
+    ".annotateTag: border-radius: 5px",
+    ".annotateExcerpt: border-radius: 6px",
+    ".annotateInput: border-radius: 7px",
+    ".annotateSubmit: border-radius: 7px",
+    ".annotateIconBtn: border-radius: 7px"
+  ],
   "ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css": [
-    ".guide: --dsl-guide-entry-radius: 12px",
-    ".hero: border-radius: 14px",
-    ".entryIcon: border-radius: 8px"
+    ".results button: border-radius: 9px",
+    ".entryCell: border-radius: 16px"
   ],
   "ui-sidebar-terminal/src/client/TerminalGuide.module.css": [
-    ".entry: border-radius: var(--dsl-guide-entry-radius, 12px)",
-    ".icon: border-radius: 8px",
     ".trigger: border-radius: 6px"
   ],
   "ui-tool/src/client/tool/components/AskQuestionCard.module.css": [

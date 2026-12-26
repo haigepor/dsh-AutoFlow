@@ -11,7 +11,7 @@
     { "path": "../../jobs/jobs" },
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../cmdline" },
-    { "path": "../../host/webserver" },
+    { "path": "../../host/webserver/tsconfig.host.json" },
     {
       "path": "../../util/package-manifest"
     },

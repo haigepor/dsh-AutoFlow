@@ -18,20 +18,20 @@
   en: 13be17c2a2790ae9
   zh: f5af715d0ae222be
 /web-client-architecture/client-models/sessions:
-  en: e010ab37d059025f
-  zh: f857a2fc2720a28f
+  en: 2fcd5c1853b77b60
+  zh: ab0f62705e88ed93
 /web-client-architecture/client-models/workspaces:
-  en: c063711f8247c240
-  zh: 5e54758bbaf1670c
+  en: 741839c874e4a496
+  zh: 115e3878da15c5d1
 /web-client-architecture/conversation-and-presentation:
   en: 58e49179a037f7ea
   zh: 51cbc9ab0dea8731
 /web-client-architecture/data-paths:
-  en: a254278432416473
-  zh: 567c2d3c6a20b304
+  en: b2a19f64826eaa89
+  zh: 74e72706f2dbddcd
 /web-client-architecture/reconnection:
-  en: 478f461e261b1ca5
-  zh: 626791d04656faee
+  en: c2666c90d95b5d39
+  zh: b66dbda6c4de0b93
 /web-client-architecture/reading-reminders:
   en: 59427b3b5d8d633c
   zh: 864e0ea121534aa3
@@ -44,6 +44,12 @@
 /web-client-architecture/reading-reminders/sessionreadframe:
   en: 993e0b409439b15c
   zh: f7785bea2e8f5b00
+/web-client-architecture/reading-reminders/taskresult:
+  en: 19e73fd522ec9c26
+  zh: a6dde1e050eabaa5
+/web-client-architecture/reading-reminders/taskframe:
+  en: 04d86623c9b48b57
+  zh: 1081d4f615d01fb8
 /web-client-architecture/package-boundaries:
-  en: 75c392caf499497b
-  zh: 4f2ade32512363b6
+  en: 26eaf9a4f7f3032f
+  zh: d635f6742ab45e61

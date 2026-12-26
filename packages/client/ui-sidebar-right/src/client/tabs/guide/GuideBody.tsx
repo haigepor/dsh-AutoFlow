@@ -1,15 +1,7 @@
 /**
- * The guide tab's body: a chain host, and the guide it falls back to.
- *
- * The chain is the replacement seam. A product with its own idea of what an
- * empty sidebar should say registers into `sidebar.right.tab.guide`, and its entry
- * takes the whole body; with no entry, or with every entry declining, the guide
- * below renders. The shipped guide is the owner's fallback rather than a chain
- * entry of its own, so there is always exactly one body and the shipped one
- * cannot be outvoted by accident.
- *
- * The guide lists pinned tools in registry order. With at most four tools,
- * it also shows their descriptions. More tools follows the list when available.
+ * Renders the built-in guide only when every replacement declines. Choosing an entry replaces the guide in
+ * its current tab.
+ * @see [The guide](../../../../README.md#the-guide)
  */
 import { useCallback, useState } from 'react'
 import {

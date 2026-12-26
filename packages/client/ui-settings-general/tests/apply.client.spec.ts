@@ -6,6 +6,7 @@
  * across Loader rebuilds of the declaring chain.
  */
 import { randomUUID } from 'node:crypto'
+import z from '@deepseek-ai/schemastery'
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
@@ -17,6 +18,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LOCALE_SETTINGS_NAMESPACE, LocaleSettingsSchema } from '@deepseek-ai/dsh-client-locale/src/locale-settings.ts'
 import { inject } from '../src/client/index.ts'
+import type { TeamDefaultRowInjected } from '../src/client/TeamDefaultRow.tsx'
 import type { DeveloperToolsRowInjected } from '../src/client/DeveloperToolsRow.tsx'
 import { HostReleasePrompt, type HostReleasePromptInjected } from '../src/client/HostReleasePrompt.tsx'
 import { CloseLabel, HeaderContent, TriggerContent } from '../src/client/chrome.tsx'
@@ -102,7 +104,7 @@ function setPageUrl(url: string): void {
 
 describe('ui-settings-general apply', () => {
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'layout', 'settingsSearch', 'modules', 'remoteAccess'])
+    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'remote:settings', 'configForms', 'shortcuts', 'layout', 'settingsSearch', 'modules', 'remoteAccess'])
   })
 
   it('fills the five seats of the shell it declares, with the locale-following General label', async ({ mock, start }) => {
@@ -135,6 +137,28 @@ describe('ui-settings-general apply', () => {
       expect(c.ctx.slots.entries(name).find(row => row.component === component)!.locale).toBe(NS)
     }
   }, COLD_BOOT_TIMEOUT_MS)
+
+  it('saves the default for new teams only through its own settings row', async ({ mock, start }) => {
+    const schema = z.object({ defaultEnabled: z.boolean().default(false).volatile() })
+    const team: SettingsNamespaceView = {
+      ns: 'agent-team', schema: JSON.parse(JSON.stringify(schema.toJSON())) as SettingsNamespaceView['schema'],
+      value: { defaultEnabled: false }, autoGenerate: true, applies: 'live', secrets: [], revision: 0,
+    }
+    mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: true, namespaces: [team] }))
+    const c = await start()
+    await c.ctx.configForms.describe().ensure()
+    const form = c.ctx.configForms.get<{ defaultEnabled: boolean }>('agent-team')
+    const set = vi.spyOn(form, 'set').mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    const entry = c.ctx.slots.entries('settings.general.group.interaction.item').find(row => row.options.id === 'team-default')!
+    const value: object = entry.inject!()
+    const row = value as TeamDefaultRowInjected
+    expect(row.hooks.teamDefault).toBe(form)
+    expect(set).not.toHaveBeenCalled()
+    await expect(row.setEnabled(true)).resolves.toBe(true)
+    expect(set).toHaveBeenCalledExactlyOnceWith('defaultEnabled', true)
+    await expect(row.setEnabled(false)).resolves.toBe(false)
+    expect(set).toHaveBeenLastCalledWith('defaultEnabled', false)
+  })
 
   it('reports a Coding Tools toggle only when a known value changes to the requested one', async ({ mock, start }) => {
     const { c } = await client(mock, start)

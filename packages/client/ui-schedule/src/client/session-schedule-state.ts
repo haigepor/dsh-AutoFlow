@@ -60,7 +60,7 @@ function sameStringArray(left: readonly string[], right: readonly string[]): boo
 }
 
 /**
- * Select active tasks whose fixed delivery target is this Session.
+ * Select active tasks associated with this Session by the catalog or the latest delivery.
  * A Session with only paused or ended tasks has an empty list.
  *
  * Refreshes use the last successful catalog so the clock stays visible

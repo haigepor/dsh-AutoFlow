@@ -1,19 +1,7 @@
 /**
- * The session-log record of which preset a session actually runs.
- *
- * The creation header names the preset a session STARTED with, and it is
- * deep-frozen because that is a creation fact. Preset changes between turns
- * apply to subsequent requests. Recording the change
- * is required by the repo's model-visible ⟺ logged rule, since the
- * preset decides the tool schemas and prompt sections the model sees.
- *
- * Reconstruction reads the `agentPreset` Session projection, never the header
- * alone.
- *
- * A Session whose log records no preset was written without a roster, for
- * example by an importer or an SDK profile. Its composition is recorded once
- * its Agent starts a turn under a preset, and its preset stays selectable until
- * a turn starts under the recorded one; `agentPresetSelectable` folds that.
+ * The creation header records the initial preset. The projection replays selection changes for subsequent
+ * turns. A recorded turn closes the initial picker without preventing an explicit between-turn switch.
+ * @see [Preset selection](../README.md#preset-selection)
  * @module @deepseek-ai/dsh-agent-preset-registry/session
  */
 

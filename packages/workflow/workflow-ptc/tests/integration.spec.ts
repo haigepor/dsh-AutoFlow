@@ -2,11 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
-import { STRUCTURED_OUTPUT_TOOL } from '@deepseek-ai/dsh-subagent'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import PtcWorkflowEngine from '../src/index.ts'
 import { mountPtcRuntime } from './setup.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -23,15 +22,15 @@ async function setup(script: Script) {
   await ctx.plugin(spawn, { providerName: 'spawn' })
   await ctx.plugin(PtcWorkflowEngine, {})
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' }, { cwd })
+  const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' }, { cwd })
   return { ctx, parent, adapter }
 }
 
 describe('dsh-workflow-ptc over the real in-process stack', () => {
-  it('runs a two-stage workflow: a plain child, then a schema child through the structured runtime', async () => {
+  it('runs a two-stage workflow: a plain child, then a schema validated against final output', async () => {
     const { ctx, parent } = await setup([
       textResponse('the file list is a.ts'),
-      toolCallResponse('c1', STRUCTURED_OUTPUT_TOOL, { verdict: 'real', confidence: 0.9 }),
+      textResponse(JSON.stringify({ verdict: 'real', confidence: 0.9 })),
     ])
     const childIds: string[] = []
     const parentFollowup = vi.spyOn(parent, 'followup')
@@ -71,11 +70,8 @@ return { prose, verdict: judged.verdict, confidence: judged.confidence }`,
     }
   })
 
-  it('a child that fails against its schema (nudges exhausted) reaches the script as null', async () => {
-    const { ctx, parent } = await setup([
-      textResponse('prose only'),
-      textResponse('still prose after the nudge'),
-    ])
+  it.each(['prose only', '{"v":42}', ''])('rejects malformed, invalid or empty child output: %s', async (text) => {
+    const { ctx, parent } = await setup([textResponse(text)])
     const run = ctx.workflowEngine.start({
       meta: { name: 'null-path', description: 'schema failure maps to null' },
       script: `const judged = await agent('judge it', { schema: { type: 'object', properties: { v: { type: 'string' } } } })

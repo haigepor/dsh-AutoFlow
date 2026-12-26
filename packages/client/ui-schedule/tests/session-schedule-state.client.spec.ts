@@ -44,7 +44,7 @@ function hostSnapshot(
 }
 
 describe('shared Host catalog projection', () => {
-  it('selects only the given Session’s active tasks from every lifecycle state', () => {
+  it('shows active tasks in the creator and fixed delivery Sessions in catalog order', () => {
     const mine = { ...catalogEntry('mine', SESSION, 'active'), involvedSessionIds: [CREATOR, SESSION] }
     const otherSession = 'other-session' as SessionId
     const other = { ...catalogEntry('other', otherSession, 'active'), involvedSessionIds: [SESSION, otherSession] }
@@ -52,14 +52,14 @@ describe('shared Host catalog projection', () => {
     const ended = catalogEntry('ended', SESSION, 'ended')
     const catalog = hostSnapshot('ready', [mine, other, paused, ended])
 
-    expect(selectSessionScheduleFacts(catalog, SESSION)).toEqual({ hasActive: true, records: [mine] })
+    expect(selectSessionScheduleFacts(catalog, SESSION)).toEqual({ hasActive: true, records: [mine, other] })
     expect(selectSessionScheduleFacts(catalog, otherSession))
       .toEqual({ hasActive: true, records: [other] })
     expect(selectSessionScheduleFacts(catalog, CREATOR))
-      .toEqual({ hasActive: false, records: [] })
+      .toEqual({ hasActive: true, records: [mine] })
   })
 
-  it('lists a new_once task only for its reserved Session before the first delivery', () => {
+  it('lists a new_once task in both the creator and reserved Sessions before delivery', () => {
     const waiting: Entry = {
       ...catalogEntry('waiting', SESSION, 'active'),
       target: { kind: 'new_once', sessionId: SESSION, create: {} },
@@ -68,16 +68,16 @@ describe('shared Host catalog projection', () => {
     const catalog = hostSnapshot('ready', [waiting])
 
     expect(selectSessionScheduleFacts(catalog, SESSION)).toEqual({ hasActive: true, records: [waiting] })
-    expect(selectSessionScheduleFacts(catalog, CREATOR)).toEqual({ hasActive: false, records: [] })
+    expect(selectSessionScheduleFacts(catalog, CREATOR)).toEqual({ hasActive: true, records: [waiting] })
   })
 
-  it('leaves the creator and latest delivery Session empty for per-run tasks', () => {
+  it('shows all per-run tasks to the creator and only delivered tasks in the latest delivery Session', () => {
     const ran = perRunEntry('ran', SESSION)
     const waiting = perRunEntry('waiting')
     const catalog = hostSnapshot('ready', [ran, waiting])
 
-    expect(selectSessionScheduleFacts(catalog, SESSION)).toEqual({ hasActive: false, records: [] })
-    expect(selectSessionScheduleFacts(catalog, CREATOR)).toEqual({ hasActive: false, records: [] })
+    expect(selectSessionScheduleFacts(catalog, SESSION)).toEqual({ hasActive: true, records: [ran] })
+    expect(selectSessionScheduleFacts(catalog, CREATOR)).toEqual({ hasActive: true, records: [ran, waiting] })
   })
 
   it('answers no active task for a Session whose tasks are all paused or ended', () => {

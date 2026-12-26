@@ -57,6 +57,7 @@ export class CommentaryPreference {
   }
 
   /**
+   * Save the language used for subsequent step titles.
    * @param language - selected language for new step titles.
    * @returns settlement after the Host accepts the language.
    */

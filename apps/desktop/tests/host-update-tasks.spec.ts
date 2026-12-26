@@ -35,6 +35,7 @@ class RosterOnlyJobRegistry extends JobRegistry {
   readAt(): never { throw new Error('unsupported') }
   kill(): never { throw new Error('unsupported') }
   wait(): never { throw new Error('unsupported') }
+  detach(): never { throw new Error('unsupported') }
   remove(): never { throw new Error('unsupported') }
   attachController(): () => void { return () => {} }
 }
@@ -63,12 +64,12 @@ describe('Desktop Host update task protection', () => {
   it('defers automatic plugin restart until package work and application startup are ready', async () => {
     let ready = false
     ctx.provide('pluginManager', { restartStatus: () => ({ ready }) })
-    expect(await inspect('plugin-lock')).toBe(true)
+    expect(await inspect('plugin-lock')).toBe('background')
     const next = vi.fn(async () => {})
     await request(next).done
     expect(next).toHaveBeenCalledOnce()
     ready = true
-    expect(await inspect('plugin-lock')).toBe(false)
+    expect(await inspect('plugin-lock')).toBeNull()
     const refused = request(next)
     await refused.done
     expect(refused.response.writeHead).toHaveBeenCalledWith(503)
@@ -84,11 +85,11 @@ describe('Desktop Host update task protection', () => {
     const locking = inspect('plugin-lock')
     finish.resolve(undefined)
     await pending.done
-    expect(await locking).toBe(true)
+    expect(await locking).toBe('background')
     await inspect('unlock')
     expect(jobs.get(undefined)).toEqual(['running'])
     jobs.set(undefined, ['completed'])
-    expect(await inspect('plugin-lock')).toBe(false)
+    expect(await inspect('plugin-lock')).toBeNull()
   })
 
   it.each(['running', 'nextTurn', 'nextStep'] as const)('counts %s agent work without stopping it', async (kind) => {
@@ -96,11 +97,21 @@ describe('Desktop Host update task protection', () => {
     if (kind === 'running') agent.status = 'running'
     else agent.inbox[kind].push({ queued: true })
     agents.push(agent)
-    expect(await inspect('inspect')).toBe(true)
+    expect(await inspect('inspect')).toBe('session')
     agent.status = 'idle'
     agent.inbox.nextTurn.length = 0
     agent.inbox.nextStep.length = 0
-    expect(await inspect('inspect')).toBe(false)
+    expect(await inspect('inspect')).toBeNull()
+  })
+
+  it('prioritizes a session over a concurrent background job', async () => {
+    const agent = idleAgent()
+    agent.status = 'running'
+    agents.push(agent)
+    jobs.set(undefined, ['running'])
+    expect(await inspect('inspect')).toBe('session')
+    agent.status = 'idle'
+    expect(await inspect('inspect')).toBe('background')
   })
 
   it.each(['running', 'stopping'] as const)('counts global and agent-owned %s jobs', async (status) => {
@@ -108,9 +119,9 @@ describe('Desktop Host update task protection', () => {
     agents.push(agent)
     for (const owner of [undefined, agent.id]) {
       jobs.set(owner, [status])
-      expect(await inspect('inspect')).toBe(true)
+      expect(await inspect('inspect')).toBe('background')
       jobs.set(owner, ['completed'])
-      expect(await inspect('inspect')).toBe(false)
+      expect(await inspect('inspect')).toBeNull()
     }
   })
 
@@ -121,7 +132,7 @@ describe('Desktop Host update task protection', () => {
     const pending = request(next)
     try {
       await entered.promise
-      expect(await inspect('inspect')).toBe(false)
+      expect(await inspect('inspect')).toBeNull()
       let drained = false
       const locking = inspect('lock').then((active) => { drained = true; return active })
       const refused = request(next)
@@ -131,8 +142,8 @@ describe('Desktop Host update task protection', () => {
       expect(next).toHaveBeenCalledOnce()
       expect(drained).toBe(false)
       finish.resolve(undefined)
-      expect(await locking).toBe(false)
-      expect(await inspect('unlock')).toBe(false)
+      expect(await locking).toBeNull()
+      expect(await inspect('unlock')).toBeNull()
       const admitted = vi.fn(async () => {})
       await request(admitted).done
       expect(admitted).toHaveBeenCalledOnce()
@@ -140,7 +151,35 @@ describe('Desktop Host update task protection', () => {
       finish.resolve(undefined)
       await pending.done
     }
-    expect(await inspect('inspect')).toBe(false)
+    expect(await inspect('inspect')).toBeNull()
+  })
+
+  it.each([
+    { requestMs: 0, graceMs: 500 },
+    { requestMs: 100, graceMs: 100 },
+    { requestMs: 10_000, graceMs: 2_000 },
+  ])('allows $graceMs ms when request duration is $requestMs ms', async ({ requestMs, graceMs }) => {
+    vi.useFakeTimers()
+    const finish = Promise.withResolvers<undefined>()
+    const pending = requestMs === 0 ? undefined : request(() => finish.promise)
+    try {
+      if (requestMs > 0 && requestMs <= graceMs) setTimeout(() => { finish.resolve(undefined) }, requestMs)
+      const settled = vi.fn()
+      const locking = inspect('lock').then(settled)
+      await vi.advanceTimersByTimeAsync(graceMs - 1)
+      expect(settled).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toHaveBeenCalledWith(null)
+      await locking
+      expect(vi.getTimerCount()).toBe(0)
+      const refused = request(async () => {})
+      await refused.done
+      expect(refused.response.writeHead).toHaveBeenCalledWith(503)
+    } finally {
+      finish.resolve(undefined)
+      await pending?.done
+      vi.useRealTimers()
+    }
   })
 
   it('detects task creation by an admitted write before handing off the lock', async () => {
@@ -155,10 +194,10 @@ describe('Desktop Host update task protection', () => {
     })
     try {
       await entered.promise
-      expect(await inspect('inspect')).toBe(false)
+      expect(await inspect('inspect')).toBeNull()
       const locking = inspect('lock')
       finish.resolve(undefined)
-      expect(await locking).toBe(true)
+      expect(await locking).toBe('session')
     } finally { finish.resolve(undefined); await pending.done }
   })
 
@@ -179,11 +218,11 @@ describe('Desktop Host update task protection', () => {
 
   it('releases request accounting when the bridge rejects', async () => {
     await expect(request(async () => { throw new Error('disconnected') }).done).rejects.toThrow('disconnected')
-    expect(await inspect('inspect')).toBe(false)
+    expect(await inspect('inspect')).toBeNull()
   })
 
   it('removes admission on disposal and refuses further inspection', async () => {
-    expect(await inspect('lock')).toBe(false)
+    expect(await inspect('lock')).toBeNull()
     await ctx.fiber.dispose()
     const next = vi.fn(async () => {})
     await request(next).done

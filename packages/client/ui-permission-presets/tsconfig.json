@@ -22,7 +22,7 @@
       "path": "../store"
     },
     {
-      "path": "../ui-commands"
+      "path": "../commands"
     },
     {
       "path": "../ui-conversation/tsconfig.client.json"
@@ -37,7 +37,7 @@
       "path": "../ui-session"
     },
     {
-      "path": "../ui-input-trigger/tsconfig.client.json"
+      "path": "../input-trigger"
     },
     {
       "path": "../ui-slots"

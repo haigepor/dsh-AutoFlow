@@ -25,6 +25,7 @@ export function reasoningText(text: string): string {
 const previewSegments = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 /**
+ * Flatten the latest reasoning paragraph and keep its trailing graphemes.
  * @param text - display text after signature removal.
  * @returns the latest visible paragraph, keeping its growing end on one line.
  */

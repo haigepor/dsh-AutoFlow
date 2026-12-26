@@ -72,6 +72,7 @@ export class SessionDeletion extends TypertRemoteService {
       // The record is gone even if secondary cleanup fails or is still running.
       ctx.emit('api-session/removed', id)
       const cleanup = await Promise.allSettled([
+        ctx.parallel('workspace/session-deleted', { sessionIds: [id] }),
         ctx.sessionProjectionCache.remove(id, header),
         ctx.workspaceRegistry.unpinSession(id),
         ctx.workspaceRegistry.unarchiveSession(id),

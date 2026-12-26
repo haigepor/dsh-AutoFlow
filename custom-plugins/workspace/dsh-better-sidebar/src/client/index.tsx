@@ -45,9 +45,9 @@ import './layout.css'
  *  `workspacePathApplications` / `openWorkspacePath`). BOTH entries are
  *  required: Cordis validates the nested property access
  *  (`ctx.get('remote').session`) against the inject list, and a missing
- *  entry throws `cannot get property "remote.session" without inject` —
+ *  entry throws `cannot get property "remote:session" without inject` —
  *  which, thrown from a render path, blanks the whole sidebar panel. */
-export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', 'remote', 'remote.session']
+export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', 'remote', 'remote:session']
 
 /**
  * Error boundary over the sidebar tree (root scope): a render error in the

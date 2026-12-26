@@ -46,7 +46,10 @@ class HighlightViewport {
 
 const highlightViewport = new HighlightViewport()
 
-/** @returns The viewport's shared tokenizer queue for visible Markdown fences. */
+/**
+ * Share tokenization work across code blocks in this viewport.
+ * @returns The viewport's shared tokenizer queue for visible Markdown fences.
+ */
 export function highlightQueue(): HighlightQueue {
   return highlightViewport.queue
 }

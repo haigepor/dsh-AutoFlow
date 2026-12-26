@@ -15,7 +15,7 @@ import { en, zh, ja, es, fr, de, ru, pt } from './locales.ts'
 import type { ArchivePreferences } from '../types.ts'
 
 /** Existing data owners and navigation provide all archive behavior. */
-export const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess', 'layout', 'configForms', 'remote', 'remote.sessionDeletion']
+export const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess', 'layout', 'configForms', 'remote', 'remote:sessionDeletion']
 
 /** @param ctx - browser plugin context. @returns after lifetime-owned registrations are installed. */
 export function apply(ctx: Context): void {

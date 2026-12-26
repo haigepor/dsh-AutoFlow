@@ -11,6 +11,11 @@ English | [中文](README.zh.md)
 
 This product plugin adds a recall action beside Copy on the newest five sent user messages. Confirming the action continues the conversation in a new `origin: 'rewind'` Session from the completed prefix before the target message, archives the source, and seeds the child composer with the recalled text. An unchecked dialog option leaves workspace files untouched; checking it restores the workspace to the target Turn's start, preserving earlier Turns and reverting later changes.
 
+## Table of Contents
+
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+
 ## Model Experience
 
 None, as this package renders a browser action and calls the Session Controller's rewind command; the fork mechanism and the child Session's own log own the inherited prefix the model then reads.

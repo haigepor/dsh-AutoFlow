@@ -24,14 +24,17 @@
   en: b4892cda839f4e99
   zh: f7543eae57f65900
 /deepseek-ai-dsh-client-ui-session-panel/use-this-package/contribute-a-section:
-  en: da4cc69bb3457306
-  zh: 2c305f344f7dbcb9
+  en: bbb1bcb1b8bf7990
+  zh: b761e760c11fc767
+/deepseek-ai-dsh-client-ui-session-panel/use-this-package/session-activities-and-the-session-island:
+  en: 350c99a7c8179eb9
+  zh: 38f036357f31588f
 /deepseek-ai-dsh-client-ui-session-panel/understand-the-implementation:
-  en: 92b4bad0f2f93d3c
-  zh: 69a09b4c01b3cff5
+  en: aba0faf551460ccd
+  zh: 7914392e0539f8ff
 /deepseek-ai-dsh-client-ui-session-panel/further-exploration:
-  en: f6bce6c01b095bfc
-  zh: eca1cc91da72e046
+  en: cf48f4b05cdceeaa
+  zh: 398c5e9ca81d6f3e
 /deepseek-ai-dsh-client-ui-session-panel/model-experience:
   en: 7e8bbe318a76fd54
   zh: c60e87da2a37642a
@@ -39,8 +42,8 @@
   en: 47f982e326fe77fd
   zh: 275b2ef7eec3ab19
 /deepseek-ai-dsh-client-ui-session-panel/known-limitations-and-deferred-work:
-  en: 2d9952e776668cbd
-  zh: f44c62740b8bc17e
+  en: 7daf5c71e90ebee2
+  zh: 85f4a88579960ad7
 /deepseek-ai-dsh-client-ui-session-panel/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: b532016223ceceef

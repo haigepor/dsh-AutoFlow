@@ -16,7 +16,7 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 }
 
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
-  const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, remember, t } = props
+  const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, remember, rejectCountdown, t } = props
   const detail = props.callId === undefined ? null : props.renderSlot('conversation.approval.detail', { callId: props.callId })
   const Portal = props.useDocumentPortal()
   const [submission, setSubmission] = useState<'waiting' | 'submitting' | 'failed'>('waiting')
@@ -57,13 +57,20 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
   }
   const answerReject = useCallback(() => { answer(currentReject) }, [answer, currentReject])
   const answerAllow = useCallback(() => { answer(currentAllow) }, [answer, currentAllow])
+  const clearCountdown = submitting ? undefined : rejectCountdown?.onClear
+  let rejectLabel = t('reject')
+  if (rejectCountdown !== undefined) {
+    const seconds = Math.max(0, Math.ceil(rejectCountdown.remainingMs / 1000))
+    rejectLabel = t('rejectCountdown', { seconds })
+  }
   return (
     <div className={css.root} data-approval-key={requestKey} aria-busy={submitting}
       onKeyDown={keydown}
       onKeyUpCapture={() => { compositionEnded.current = false }}
       onCompositionStartCapture={() => { composing.current = true }}
       onCompositionEndCapture={() => { composing.current = false; compositionEnded.current = true }}>
-      <div className={subject === undefined ? css.card : `${css.card} ${css.withSubject}`}>
+      <div className={subject === undefined ? css.card : `${css.card} ${css.withSubject}`}
+        onMouseMove={clearCountdown} onFocusCapture={clearCountdown} onKeyDownCapture={clearCountdown}>
         <div className={css.strip}>
           <StateDot state={submitting ? 'ongoing' : 'warning'} />
           <span className={css.status}>{t(submitting ? 'submission.pending' : 'waiting')}</span>
@@ -96,7 +103,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
                 label={subject === undefined ? t('rememberChoice') : t('rememberChoiceForApp')} onChange={setRemembered} />
             )}
             <Button variant="outline" className={`${css.action} ${css.reject}`} disabled={submitting} onClick={answerReject}>
-              {t('reject')}
+              {rejectLabel}
             </Button>
             <Button variant="primary" className={css.action} disabled={submitting} onClick={answerAllow}>
               {allowLabel ?? t(remember === undefined ? 'allowOnce' : 'allow')}

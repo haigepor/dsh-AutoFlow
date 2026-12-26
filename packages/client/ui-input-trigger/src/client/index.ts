@@ -1,9 +1,4 @@
-/**
- * Slash trigger plugin, browser half: the InputTriggerService (`ctx.inputTriggers`) owning
- * trigger detection, the candidate menu, and the pick pipeline; MenuView
- * self-registers into the conversation.input.overlay slot. Frozen pipeline
- * contract in ./contract.ts; sources register through ctx.inputTriggers alone.
- */
+/** Localized candidate menu for the Conversation input overlay. */
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -12,33 +7,23 @@ import { resolveCandidateCacheConfig, type Config } from '../config.ts'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import { InputTriggerService } from './service.ts'
+import type {} from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { MenuViewInjected } from './slots.ts'
 import { MenuView } from './MenuView.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type MenuKey } from './locales.ts'
 
-export { InputTriggerService } from './service.ts'
-export { InputTriggerController } from './controller.ts'
-export type { InputTriggerControllerDeps, SourceRoster } from './controller.ts'
 export type { MenuViewInjected } from './slots.ts'
 export type { MenuViewProps } from './MenuView.tsx'
 export type { MenuKey } from './locales.ts'
 export type {
+  InputTriggerController, InputTriggerControllerDeps, InputTriggerService, InputTriggerServiceContract, SourceRoster,
+  DetectTrigger, ExactMatch, MenuEvent, MenuReduce, MenuState, TriggerHit,
   ArbitrateKey, ArbitrateOutcome, BeginCommandRequest, CandidateRequest, ClientSessionContext,
   CommandClaim, ConsumeTokenRequest, HeaderRequest, InsertReferenceRequest, PickOutcome, PickVia,
   ReferenceCodec, ReferenceInsert, InputTriggerCandidate, InputTriggerCrumb, InputTriggerPick,
   InputTriggerSource, SubmitAttachment, SubmitEnvelope, SubmitOutcome, TokenSpan, TriggerChar,
   TriggerGuard, TriggerPosition,
-} from '../types.ts'
-export type { DetectTrigger, ExactMatch, MenuEvent, MenuReduce, MenuState, TriggerHit } from '../core/contract.ts'
-export type { InputTriggerServiceContract } from './contract.ts'
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** The outward face only; the concrete service stays inside this plugin. */
-    inputTriggers: import('./contract.ts').InputTriggerServiceContract
-  }
-}
+} from '@deepseek-ai/dsh-client-input-trigger/client'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -54,17 +39,15 @@ const MENU_NS = 'slash.menu'
 export const inject = ['sessions', 'locale']
 
 /**
- * Client plugin body: mount the service, then register MenuView into the
- * input overlay once its declarer is up.
+ * Register MenuView into the input overlay once its declarer is up.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.plugin(InputTriggerService)
+  ctx.inject(['inputTriggers'], (scope) => { scope.inputTriggers.configureCandidateCache(resolveCandidateCacheConfig()) })
   ctx.inject(['configForms', 'inputTriggers'], (scope) => {
     const settings = scope.configForms.get<Config>('ui-input-trigger')
-    const service = scope.get('inputTriggers') as InputTriggerService
     const defaults = resolveCandidateCacheConfig()
-    const sync = (): void => { service.configureCandidateCache(settings.getSnapshot().value ?? defaults) }
+    const sync = (): void => { scope.inputTriggers.configureCandidateCache(settings.getSnapshot().value ?? defaults) }
     scope.effect(() => settings.subscribe(sync), 'ui-input-trigger: cache preferences')
     sync()
   })

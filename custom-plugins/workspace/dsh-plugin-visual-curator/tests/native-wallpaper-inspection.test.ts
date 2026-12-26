@@ -127,7 +127,8 @@ test('native inspection workers keep isolated Sessions and recover through the n
     owner.effect(() => owner.tools.register(defineTool({ name: 'unrelated_tool', description: 'Unrelated tool.', parameters: {},
       output: { schema: { type: 'boolean' }, render: () => [] }, execute: async () => true,
     })))
-    owner.on('agent/request-error', async () => mode === 'failure-recovery' ? { kind: 'retry' } : undefined)
+    owner.on('agent/request-finish', async ({ reason }, next) =>
+      mode === 'failure-recovery' && reason.kind === 'error' ? { kind: 'retry' } : await next())
     const sessions = await createWallpaperInspectionSessions(owner)
     assert.ok(sessions)
     await owner.workspaceRegistry.create(directory)

@@ -61,7 +61,7 @@ interface EntryContext {
 }
 
 /** Client services required by the AFP client plugin. */
-export const inject = ['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.credentials', 'layout', 'uiConversation'] as const
+export const inject = ['slots', 'locale', 'remote', 'remote:pluginManager', 'remote:credentials', 'layout', 'uiConversation'] as const
 
 /** Register AFP conversation views, shell overlay, plugin config editor and lazy workbench entries.
  * @param ctx Native DSH client context.

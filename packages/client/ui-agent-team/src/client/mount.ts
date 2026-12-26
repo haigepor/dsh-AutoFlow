@@ -6,6 +6,7 @@ import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-sessio
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -14,6 +15,7 @@ import { TeamDisableConfirmation, type TeamDisableConfirmationInjected, type Tea
 import { TeamModePane, TeamModeToggle, type TeamModePaneInjected } from './TeamModeToggle.tsx'
 import { createTeamBoardStore } from './team-board-store.ts'
 import { TeamBoard, TeamProgress, teamActivities, TeamTaskContent } from './TeamBoard.tsx'
+import { TeamModelIcon } from './TeamModelIcon.tsx'
 import { TeamCommandRow } from './TeamCommandRow.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type TeamKey } from './locales.ts'
 
@@ -38,20 +40,22 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
   ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
     name: 'conversation.chat.commandview', key: 'team', locale: NS,
   }, TeamCommandRow))
-  ctx.inject(['remote', 'remote.agentTeams'], (scope) => {
+  ctx.inject(['remote', 'remote:agentTeams'], (scope) => {
     scope.slots.inject('shell.overlay', function* () {
       const disableRequest = createSnapshotStore<TeamDisableRequest | null>(null)
       const selectTeamMode = async (sessionId: SessionId, enabled: boolean): Promise<string | null> => {
         const response = await scope.remote.agentTeams.setEnabled(sessionId, enabled)
-        return response.ok ? null : response.error.message
+        if (!response.ok) throw response.error
+        return null
       }
       yield () => { disableRequest.set(null) }
       yield scope.slots.register({
         name: 'shell.overlay', id: 'agent-team.disable', locale: NS,
         inject: (): TeamDisableConfirmationInjected => ({
           hooks: { disableRequest },
-          cancelDisable: (sessionId) => {
-            if (disableRequest.getSnapshot()?.sessionId === sessionId) disableRequest.set(null)
+          cancelDisable: (sessionId, warning) => {
+            if (disableRequest.getSnapshot()?.sessionId !== sessionId) return
+            disableRequest.set(warning === undefined ? null : { sessionId, warning })
           },
           disableTeam: sessionId => selectTeamMode(sessionId, false),
         }),
@@ -60,6 +64,9 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
         selectTeamMode: enabled => selectTeamMode(sessionId, enabled),
         requestDisableConfirmation: () => { disableRequest.set({ sessionId }) },
       })
+      yield scope.slots.inject('conversation.input.model.teamIcon', () => scope.slots.register({
+        name: 'conversation.input.model.teamIcon',
+      }, TeamModelIcon))
       yield scope.slots.inject('conversation.input.model.options', () => scope.slots.register({
         name: 'conversation.input.model.options',
         id: 'agent-team',

@@ -8,7 +8,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { SubagentActivation } from '@deepseek-ai/dsh-subagent'
-import { assertObjectJsonSchema } from '@deepseek-ai/dsh-tools'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import { assertObjectJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import { assertNever, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { WorkflowRunId } from '@deepseek-ai/dsh-workflow/types'
@@ -22,6 +23,7 @@ import type { ChildStartRequest, WorkerInit } from './types.ts'
 interface ChildRecord {
   readonly callId: number
   readonly run: SubagentActivation
+  readonly schema?: ObjectJsonSchema
   disposal?: Promise<void>
 }
 
@@ -61,6 +63,18 @@ function childRequest(value: unknown): ChildStartRequest {
     ...model === undefined ? {} : { model },
     ...schema === undefined ? {} : { schema },
   }
+}
+
+/** Only a complete JSON response satisfying the requested schema reaches a workflow as a value. */
+function childValue(schema: ObjectJsonSchema, text: string): unknown {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined
+    throw error
+  }
+  return validateJsonSchemaValue(schema, value).length === 0 ? value : undefined
 }
 
 function agentInfo(value: unknown): WorkflowAgentInfo {
@@ -221,9 +235,11 @@ export class PtcWorkflowRun implements WorkflowRun {
       delivery: 'caller',
       signal: this.controller.signal,
       cwd: await this.cwd,
-      prompt: [{ type: 'text', text: request.prompt }],
+      prompt: [{ type: 'text', text: request.prompt }, ...request.schema === undefined ? [] : [{
+        type: 'text' as const,
+        text: 'Return only a JSON object matching this schema, without Markdown or commentary:\n' + JSON.stringify(request.schema),
+      }]],
       parent: this.parent,
-      ...request.schema === undefined ? {} : { outputSchema: request.schema },
       ...request.provider === undefined && request.model === undefined ? {} : {
         agentOptions: {
           ...request.provider === undefined ? {} : { provider: request.provider },
@@ -231,7 +247,7 @@ export class PtcWorkflowRun implements WorkflowRun {
         },
       },
     })
-    const record: ChildRecord = { callId, run }
+    const record: ChildRecord = { callId, run, ...request.schema === undefined ? {} : { schema: request.schema } }
     this.children.set(callId, record)
     // A provider can publish after the signal fired while startup was pending.
     if (this.controller.signal.aborted) {
@@ -249,10 +265,13 @@ export class PtcWorkflowRun implements WorkflowRun {
     signal.addEventListener('abort', onAbort, { once: true })
     try {
       const result = await Promise.race([record.run.result, aborted.promise])
+      const structured = record.schema !== undefined && result.stopReason === 'completed'
+        ? childValue(record.schema, extractTextContent(result.output))
+        : undefined
       return json({
         output: result.output,
         stopReason: result.stopReason,
-        ...result.structured === undefined ? {} : { structured: result.structured },
+        ...structured === undefined ? {} : { structured },
       })
     } finally {
       signal.removeEventListener('abort', onAbort)

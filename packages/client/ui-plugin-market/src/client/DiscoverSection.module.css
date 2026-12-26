@@ -298,6 +298,8 @@
 }
 
 .categoryPopoverGrid {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
@@ -331,6 +333,8 @@
 
 @media (max-width: 640px) {
   .categoryPopoverGrid {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -384,12 +388,6 @@
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-state-error-primary);
-}
-
-.failure {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .notice {

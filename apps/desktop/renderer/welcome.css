@@ -14,6 +14,8 @@
   --dsw-alias-border-l2: #29292717;
   --dsw-alias-border-l4: #29292724;
   --dsw-alias-label-caption: #71716A;
+  /* The shared Toast rounds its corners with this token; the value is the Client theme's. */
+  --dsw-radius-lg: 16px;
   --welcome-tint: var(--dsw-desktop-window-tint);
   --ds-transition-duration: 0.2s;
   --ds-transition-duration-slow: 0.3s;
@@ -341,3 +343,8 @@ body {
 .actions .welcome-loading { color: inherit; }
 
 .auth-waiting .copy-link:disabled { cursor: default; }
+
+/* Linux has no native translucent material beneath the welcome tint. */
+body:has([data-window-controls]) {
+  background-color: light-dark(#fff, #18191c);
+}

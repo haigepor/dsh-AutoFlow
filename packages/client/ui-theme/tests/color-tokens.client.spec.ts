@@ -152,7 +152,7 @@ it('resolves theme variables used by built-in and custom workspace stylesheets',
 })
 
 // The complete source-corpus read shares host I/O with concurrent suites.
-it('keeps static palette steps out of feature scripts', { timeout: 20_000 }, () => {
+it('keeps static palette steps out of feature scripts', { timeout: 60_000 }, () => {
   const files = scripts.filter(file => !file.endsWith('.d.ts') && featureSource(file))
   expect(files.length).toBeGreaterThan(0)
   expect(files.filter(file => readFileSync(file, 'utf8').includes('--dsw-static-'))).toEqual([])

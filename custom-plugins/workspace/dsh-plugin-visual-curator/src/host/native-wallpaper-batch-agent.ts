@@ -1334,7 +1334,9 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
         return next()
       }))
     } else {
-      trackAgentCleanup(agent, agent.ctx.on('agent/request-error', async ({ failure: rejected, signal, turn, step }, next) => {
+      trackAgentCleanup(agent, agent.ctx.on('agent/request-finish', async ({ reason, signal, turn, step }, next) => {
+        if (reason.kind !== 'error' || signal.aborted) return await next()
+        const rejected = reason.failure
         if (rejected.code === 'MALFORMED_RESPONSE' || rejected.code === 'INVALID_TOOL_ARGUMENTS') {
           return await recoverEvidenceFormat(agent, rejected.code, turn, step, signal) ? { kind: 'retry' } : undefined
         }
@@ -1911,7 +1913,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
         ? workspaceId === undefined ? workspaces.defaultWorkspace ?? available[0] : workspaces.get(brandString<WorkspaceId>(workspaceId))
         : available.find(row => row.sessionIds.includes(existingId))
       if (!workspace) throw new CuratorError('configuration-required', 'wallpaper-batch-workspace', 'Add a registered workspace before starting the batch.')
-      const workspacePath = await realpath(workspace.path)
+      const workspacePath = await realpath(workspaces.environments.mainDirectory(workspace.defaultEnvironmentId))
       if (existingHeader && (!existingHeader.cwd || resolve(await realpath(existingHeader.cwd)) !== resolve(workspacePath))) throw new CuratorError('owner-denied', 'wallpaper-batch-agent', 'The search conversation does not belong to the selected workspace directory.')
       await access(workspacePath, constants.W_OK)
       await requireVisionModel(llm, vision.provider, vision.model, signal)
@@ -1927,7 +1929,7 @@ export async function createNativeWallpaperBatchAgent(ctx: Context, scheduler?: 
     },
     async ensure(binding, title, signal, onRequest, execution, options) {
       const id = brandString<SessionId>(binding.sessionId), workspace = workspaces.get(brandString<WorkspaceId>(binding.workspaceId))
-      if (!workspace || resolve(await realpath(workspace.path)) !== resolve(binding.workspacePath)) throw new CuratorError('owner-denied', 'wallpaper-batch-agent', 'The saved batch workspace was removed or changed.')
+      if (!workspace || resolve(await realpath(workspaces.environments.mainDirectory(workspace.defaultEnvironmentId))) !== resolve(binding.workspacePath)) throw new CuratorError('owner-denied', 'wallpaper-batch-agent', 'The saved batch workspace was removed or changed.')
       if (workspaces.archivedSessionIds.includes(id)) throw new CuratorError('operation-conflict', 'wallpaper-batch-agent', 'Restore the archived native conversation before continuing.')
       const existing = roots.get(id)
       if (existing?.release || existing?.execution && execution && existing.execution.runId !== execution.runId) throw new CuratorError('operation-conflict', 'wallpaper-batch-agent', 'This native main conversation still belongs to another active execution.')

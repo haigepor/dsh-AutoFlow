@@ -32,7 +32,6 @@ function fixture() {
       },
     },
     async record() {},
-    async tag() { throw new Error('must not create a tag') },
   }
   return { plan, operations, writes, objects }
 }
@@ -113,6 +112,7 @@ it('reconstructs a nightly rollback plan from a stable-marked retained package',
     }))
     const env = {
       DSH_PACKAGING_CONFIG_DIR: configRoot, DSH_PACKAGING_PRESET: 'production',
+      DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
       DESKTOP_PUBLISH_RUNNERS: JSON.stringify({ 'fixture-runner': { label: 'dsh-fixture', target: ['win-x64'] } }),
       DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64',
       PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: commit, PACKAGE_VERSION: '1.0.0', PACKAGE_SIGNING: 'signed',

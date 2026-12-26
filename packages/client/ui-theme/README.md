@@ -25,11 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-In Settings, this section uses the shared 26px page title, 36px line height, weight 600, and 24px title spacing. Page titles omit decorative icons and introductions; setting-level help and actions remain available. The shell supplies equal horizontal insets and a 24px top inset.
-
 Users switch the color scheme, font sizes, and fonts from rows in Settings (Appearance theme section); the choices persist across restarts in every authenticated browser. Feature plugins read the `--dsw-*` tokens in CSS and do not manage theme state themselves. A Slot component reads the current snapshot through the global `useTheme(selector)` standard prop, which this plugin publishes before it provides `ctx.theme`; a plugin whose components read it injects `theme`. The apply layer reads `ctx.theme.getTheme()` and the `theme/change` event. Light and dark branches test `active.colorScheme`, never `preference` (which may be `system`) or the theme id. `s => s.active` changes when the theme or a token override layer changes; while an override layer exists, a font change also yields a new object.
-
-Users choose their appearance from the dedicated Appearance theme section in the Settings sidebar. Feature plugins consume the current snapshot through `ctx.theme` and read the `--dsw-*` tokens in CSS; they do not manage theme state themselves.
 
 The page fills the Settings shell’s content width and contributes its five preference-group headings to the cross-page search index. Selecting a search result focuses the corresponding heading without mounting other settings pages.
 
@@ -127,9 +123,7 @@ These pages cover the layout presenter, the token consumers, and the styling rul
 
 - [ui-layout](../ui-layout/README.md) — the presenter that applies the resolved theme snapshot.
 - [ui-sidebar](../ui-sidebar/README.md) — a consumer of the scrollbar rebinding contract.
-- [ui-conversation](../ui-conversation/README.md) — a consumer of `--dsh-scrollbar-width` for the composer seat.
 - [Web styling](../../../docs/web-styling.md) — the authoritative styling rules for web client components.
-- [Authenticated-browser Host preferences](../../../.agents/notes/implemented/bug-fix/2026-09-15-authenticated-browser-host-preferences.md) — the persistence policy decision.
 
 -----
 

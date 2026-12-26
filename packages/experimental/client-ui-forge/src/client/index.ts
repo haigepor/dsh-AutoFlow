@@ -1,7 +1,6 @@
 /**
  * Browser entry of the forge panel: the Session panel's change requests
- * section and Environment rows, the changes view, the
- * worktree option and creation card, and their Remote.
+ * section and Environment rows, the changes view, and their Remote.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -32,8 +31,6 @@ export type {
 } from './ChangeRequestsSection.tsx'
 export type { CheckoutRowInjected, CheckoutRowProps, LocalChangesRowInjected, LocalChangesRowProps } from './EnvironmentRows.tsx'
 export type { GitBranchInjected, GitBranchProps } from './GitBranch.tsx'
-export type { WorktreeProgressInjected, WorktreeProgressProps } from './WorktreeProgress.tsx'
-export type { WorktreeToggleInjected, WorktreeToggleProps } from './WorktreeToggle.tsx'
 export type { ActionNotice, NoticeOptions, PanelSnapshot } from './source.ts'
 
 /**

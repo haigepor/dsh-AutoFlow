@@ -16,14 +16,15 @@ describe('Turn tail slot spacing', () => {
     expect(read('ChatView.module.css')).toMatch(/margin-top:\s*var\(--dsh-chat-flow-gap, 4px\)/)
     const tail = read('TurnTailNodeView.module.css')
     expect(tail).toMatch(/\.root\s*\{[^}]*gap:\s*16px/s)
-    expect(tail).toMatch(/\.actions\s*\{[^}]*margin-top:\s*4px/s)
+    expect(tail).toMatch(/\.actions\s*\{[^}]*margin-top:\s*var\(--turn-actions-offset, 4px\)/s)
+    expect(tail).toMatch(/\[data-turn-card\][^{]*\{[^}]*gap:\s*10px;[^}]*--turn-actions-offset:\s*10px;/s)
   })
 
   it('registers the flow gap without inheritance, since a row sets and reads it on itself', () => {
     const view = read('ChatView.module.css').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ').trim()
     expect(view).toContain("@property --dsh-chat-flow-gap { syntax: '<length>'; inherits: false; initial-value: 4px; }")
     // Every declaration and the one flow-row reader sit in this stylesheet on the row itself.
-    expect(view.match(/--dsh-chat-flow-gap:/g)).toHaveLength(8)
+    expect(view.match(/--dsh-chat-flow-gap:/g)).toHaveLength(9)
   })
 
   it('keeps the expanded group gap independent of the registered flow gap', () => {
@@ -33,25 +34,23 @@ describe('Turn tail slot spacing', () => {
     expect(group).toMatch(/\[data-chat-flow-key\]:not\(\[hidden\]\):not\(:empty\) \{\s*margin-top: var\(--dsh-chat-group-gap, 4px\);/)
   })
 
-  it('keeps the tail slot above a marked steering batch start and out of neighbour gaps', () => {
+  it('keeps the tail slot above a marked steering batch start and out of neighbouring gaps', () => {
     const view = read('ChatView.module.css')
-    const marked = String.raw`:has\(> \[data-slot="conversation\.chat\.node"\] > \[data-chat-steering-batch`
-    expect(view).toMatch(new RegExp(String.raw`\.flowItem${marked}="start"\]\)\s*\{\s*--dsh-chat-flow-gap:\s*calc\(44px \+ var\(--dsh-content-font-delta, 0px\)\);`))
-    expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(${marked}\]\)\)\s*\{\s*--dsh-chat-flow-gap:\s*10px;`))
-    expect(view).toMatch(new RegExp(String.raw`:not\(\.running\):not\(\[data-submission-echo\], \[data-pending-steering\]\):not\(${marked}\]\)\)\s*\{\s*--dsh-chat-flow-gap:\s*16px;`))
+    expect(view).toMatch(
+      /\.flowItem\[data-chat-steering-batch="start"\]\s*\{\s*--dsh-chat-flow-gap:\s*calc\(44px \+ var\(--dsh-content-font-delta, 0px\)\);/,
+    )
+    expect(view).toContain('[data-chat-group-part="response"]:not([hidden]):not(:empty) + [data-chat-flow-key]:not([data-chat-steering-batch])')
+    expect(view).toMatch(/\[data-pending-steering\]\)\s*\{\s*--dsh-chat-flow-gap: 10px;/)
+    expect(view).toMatch(/\[data-chat-group-part="response"\]\s*\{\s*--dsh-chat-flow-gap: 10px;/)
   })
 
-  it('keeps echoes after a running Turn\'s empty control at the input gap', () => {
+  it('keeps echoes after a running Turn’s empty control at the input gap', () => {
     const view = read('ChatView.module.css')
     const header = view.slice(view.indexOf('/* The Turn header has 16px clearance'))
     const rule = header.slice(0, header.indexOf('}') + 1)
-    const empty = String.raw`:empty, :has(> [data-slot="conversation.chat.node"]:empty)`
-    // A visible control keeps its 16px clearance for every following row, echoes included.
-    expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"]:not(${empty}) + :not([hidden])`)
-    // After any control, including an empty running one, the 16px clearance skips local echoes,
-    // which stay at the input gap until their durable rows replace them.
-    expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"] + :not([hidden]):not(.flowItem:is(${empty}))`
-      + ':not(.running):not([data-submission-echo], [data-pending-steering])')
+    expect(rule).toContain('[data-chat-flow-kind="turn-process"]:not([data-chat-empty]) + :is([data-submission-echo], [data-pending-steering])')
+    expect(rule).toContain('[data-chat-flow-kind="turn-process"] + [data-chat-flow-key]:not([hidden]):not([data-chat-steering-batch])')
+    expect(rule).toContain('--dsh-chat-flow-gap: 16px')
   })
 })
 

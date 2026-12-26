@@ -115,9 +115,8 @@
 /* Options area (figma Options 501:29983): pad (24,0,24,24), scrolls. */
 
 /* Browsers below 768px use the full-viewport panel and horizontal navigation.
-   Windows custom captions and macOS native titlebars retain the desktop rail;
-   their independent root markers exclude both window-chrome layouts. Linux
-   follows the browser layout. The selected cell receives initial focus and
+   Windows and Linux custom captions and macOS native titlebars retain the
+   desktop rail. The selected cell receives initial focus and
    scrolls into view when the panel opens. */
 
 @media (hover: hover) {

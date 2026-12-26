@@ -11,11 +11,10 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
-import { STRUCTURED_OUTPUT_TOOL } from '@deepseek-ai/dsh-subagent'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import PtcWorkflowEngine from '@deepseek-ai/dsh-workflow-ptc'
-import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, maxTokensResponse, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as toolRalph from '../src/index.ts'
 import { mountWorkflowRuntime } from '../../../workflow/workflow-ptc/tests/setup.ts'
 
@@ -72,8 +71,8 @@ describe('dsh-tool-ralph over the real spawn and sandboxed PTC stack', () => {
     const ctx = new Context()
     const adapter = new MockAdapter([
       textResponse('PARENT_HISTORY_MARKER'),
-      toolCallResponse('round-1', STRUCTURED_OUTPUT_TOOL, firstReport),
-      toolCallResponse('round-2', STRUCTURED_OUTPUT_TOOL, finalReport),
+      textResponse(JSON.stringify(firstReport)),
+      textResponse(JSON.stringify(finalReport)),
     ])
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
     const cwd = await mountExecution(ctx)
@@ -145,7 +144,7 @@ describe('dsh-tool-ralph over the real spawn and sandboxed PTC stack', () => {
       blocker: '',
     }
     const { ctx, parent, parentHandle } = await mountRalph([
-      toolCallResponse('round-1', STRUCTURED_OUTPUT_TOOL, firstReport),
+      textResponse(JSON.stringify(firstReport)),
       maxTokensResponse('unfinished child output'),
     ], { maxRounds: 2 })
     const childIds: SessionId[] = []
@@ -237,7 +236,7 @@ describe('dsh-tool-ralph over the real spawn and sandboxed PTC stack', () => {
     },
   ])('enforces the fixed script for $name', async ({ report, config, expectedError, expectedText }) => {
     const { ctx, parent, parentHandle } = await mountRalph([
-      toolCallResponse('round-report', STRUCTURED_OUTPUT_TOOL, report),
+      textResponse(JSON.stringify(report)),
     ], config)
 
     const result = await executeToolFixture(ctx, {

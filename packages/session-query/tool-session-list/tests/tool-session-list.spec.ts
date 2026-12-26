@@ -24,11 +24,10 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
-import WorkspaceRegistry, { type WorkspaceId, workspaceDomainSpec } from '@deepseek-ai/dsh-workspace'
-import type { WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import WorkspaceRegistry, { WorkspaceId, workspaceDomainSpec } from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentId, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as ToolSessionList from '../src/index.ts'
-import { brandString } from '@deepseek-ai/dsh-brand'
 
 const contexts: Context[] = []
 const roots: string[] = []
@@ -50,16 +49,28 @@ class ListingQuery extends SessionQueryEngine {
 }
 
 function header(id: string, createdAt: number, options: Partial<Pick<SessionHeader, 'cwd' | 'parentSession' | 'origin'>> = {}): SessionHeader {
-  return { id: brandString<SessionId>(id), version: SESSION_FORMAT_VERSION, createdAt, isSeeded: false, ...options }
+  return { id: SessionId(id), version: SESSION_FORMAT_VERSION, createdAt, isSeeded: false, ...options }
 }
 
-function workspace(path: string, sessionIds: string[] = [], title = 'Workspace'): WorkspaceRecord {
+/** One stored Workspace with the directories of the environment its record names. */
+interface StoredWorkspace {
+  readonly id: string
+  /** Directories of the default environment, the main directory first. */
+  readonly directories: readonly [string, ...string[]]
+  readonly record: WorkspaceRecord
+}
+
+function workspace(id: string, directories: readonly [string, ...string[]], sessionIds: string[] = [], title = 'Workspace'): StoredWorkspace {
   return {
-    path,
-    title,
-    sessionIds: sessionIds.map(id => brandString<SessionId>(id)),
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-02T00:00:00.000Z',
+    id,
+    directories,
+    record: {
+      title,
+      defaultEnvironmentId: `${id}-env` as EnvironmentId,
+      sessionIds: sessionIds.map(SessionId),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    },
   }
 }
 
@@ -87,7 +98,7 @@ async function directory(): Promise<string> {
 
 async function mount(options: {
   headers?: SessionHeader[]
-  workspaces?: Array<[string, WorkspaceRecord]>
+  workspaces?: StoredWorkspace[]
   archived?: string[]
   cached?: Array<[string, CheckpointRecord]>
   cache?: boolean
@@ -106,16 +117,23 @@ async function mount(options: {
   await ctx.plugin(StorageJson, { root: await directory() })
   await ctx.plugin(StorageDomain, { backend: 'json' })
   const workspaceDomain = await ctx.storageDomain.open(workspaceDomainSpec)
-  for (const [id, record] of workspaces) await workspaceDomain.table('workspaces').put(brandString<WorkspaceId>(id), record)
+  for (const { id, directories: [main, ...rest], record } of workspaces) {
+    await workspaceDomain.table('environments').put(record.defaultEnvironmentId, {
+      resources: [{ kind: 'dir', path: main }, ...rest.map(path => ({ kind: 'dir' as const, path }))],
+      createdAt: record.createdAt,
+      updatedAt: record.createdAt,
+    })
+    await workspaceDomain.table('workspaces').put(WorkspaceId(id), record)
+  }
   await workspaceDomain.global.set({
     initialized: true,
-    workspaceIds: workspaces.map(([id]) => brandString<WorkspaceId>(id)),
-    archivedSessionIds: (options.archived ?? []).map(id => brandString<SessionId>(id)),
+    workspaceIds: workspaces.map(({ id }) => WorkspaceId(id)),
+    archivedSessionIds: (options.archived ?? []).map(SessionId),
     pinnedSessionIds: [],
   })
   await workspaceDomain.close()
   const cacheDomain = await ctx.storageDomain.open(projectionCacheDomainSpec)
-  for (const [id, record] of options.cached ?? []) await cacheDomain.table('sessions').put(brandString<SessionId>(id), record)
+  for (const [id, record] of options.cached ?? []) await cacheDomain.table('sessions').put(SessionId(id), record)
   await cacheDomain.close()
   // Stored headers are real empty logs of the JSONL backend; the listing reads them from the index alone.
   await ctx.plugin(JsonlSessionPersistence, { root: join(await directory(), 'sessions'), compression: 'none' })
@@ -143,7 +161,7 @@ async function mount(options: {
     titles,
     open,
     call: (name: string, args: unknown = {}, signal = new AbortController().signal) => executeToolFixture(ctx, {
-      name, arguments: args, callId: brandString<ToolCallId>(`list-${++callId}`), signal,
+      name, arguments: args, callId: ToolCallId(`list-${++callId}`), signal,
     }),
   }
 }
@@ -165,16 +183,17 @@ function prompt(session: Session) {
 }
 
 describe('read-only Session list tools', () => {
-  it('lists empty Workspaces in registry order and applies offset after that order', async () => {
+  it('lists empty Workspaces in registry order with the main directory of their environment and applies offset after that order', async () => {
     const path = await directory()
     const secondPath = join(path, 'second')
     await mkdir(secondPath)
-    const first = workspace(path, [], 'First')
-    const second = workspace(secondPath, [], 'Second')
-    const mounted = await mount({ workspaces: [['z-workspace', first], ['a-workspace', second]] })
-    const rows = [first, second].map((record, index) => ({
-      workspace_id: index === 0 ? 'z-workspace' : 'a-workspace',
-      title: record.title, path: record.path, created_at: record.createdAt, updated_at: record.updatedAt,
+    const first = workspace('z-workspace', [path], [], 'First')
+    // Only the first resource of an environment is reported.
+    const second = workspace('a-workspace', [secondPath, path], [], 'Second')
+    const mounted = await mount({ workspaces: [first, second] })
+    const rows = [first, second].map(({ id, directories: [main], record }) => ({
+      workspace_id: id,
+      title: record.title, path: main, created_at: record.createdAt, updated_at: record.updatedAt,
     }))
     expect(value(await mounted.call('list_workspace'))).toEqual(rows)
     expect(value(await mounted.call('list_workspace', { limit: 1, offset: 1 }))).toEqual([rows[1]])
@@ -233,10 +252,10 @@ describe('read-only Session list tools', () => {
 
   it('filters archive status and subagents before sorting and pagination; pins do not reorder results', async () => {
     const mounted = await mount({
-      headers: [header('z', 100), header('b', 100), header('a', 100), header('archived', 500), header('child', 200, { origin: 'subagent', parentSession: brandString<SessionId>('z') })],
+      headers: [header('z', 100), header('b', 100), header('a', 100), header('archived', 500), header('child', 200, { origin: 'subagent', parentSession: SessionId('z') })],
       archived: ['archived'],
     })
-    await mounted.ctx.workspaceRegistry.pinSession(brandString<SessionId>('z'))
+    await mounted.ctx.workspaceRegistry.pinSession(SessionId('z'))
     expect(value(await mounted.call('list_session', { limit: 1, offset: 1 }))).toEqual([item('b', 100)])
     expect(value(await mounted.call('list_session'))).toEqual([item('a', 100), item('b', 100), item('z', 100)])
     expect(value(await mounted.call('list_session', { archived: true }))).toEqual([item('archived', 500)])
@@ -260,13 +279,13 @@ describe('read-only Session list tools', () => {
         header('parent', 10, { cwd: path }),
         header('member', 20, { cwd: path }),
         header('same-cwd', 30, { cwd: path }),
-        header('child', 40, { cwd: path, origin: 'subagent', parentSession: brandString<SessionId>('parent') }),
-        header('assigned-child', 50, { cwd: path, origin: 'subagent', parentSession: brandString<SessionId>('parent') }),
+        header('child', 40, { cwd: path, origin: 'subagent', parentSession: SessionId('parent') }),
+        header('assigned-child', 50, { cwd: path, origin: 'subagent', parentSession: SessionId('parent') }),
         header('other-member', 60, { cwd: otherPath }),
       ],
       workspaces: [
-        ['primary', workspace(path, ['parent', 'member', 'assigned-child'])],
-        ['other', workspace(otherPath, ['other-member'])],
+        workspace('primary', [path], ['parent', 'member', 'assigned-child']),
+        workspace('other', [otherPath], ['other-member']),
       ],
       archived: ['parent'],
     })

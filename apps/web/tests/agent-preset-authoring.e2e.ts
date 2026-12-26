@@ -131,7 +131,7 @@ describe('web e2e: preset roster guidance', () => {
     // in the Loader's own dialect.
     const shown = await detail.locator('pre').textContent()
     expect(shown).toContain("- id: persona\n  name: '@deepseek-ai/dsh-persona'\n")
-    expect(shown).toContain('- id: workflow-ptc\n')
+    expect(shown).toContain('- id: tool-subagent\n')
     expect(shown).toContain("disabled: !!js process.platform === 'win32'\n")
     expect(shown).not.toContain('__jsExpr')
     expect(await detail.getByRole('textbox').count()).toBe(0)

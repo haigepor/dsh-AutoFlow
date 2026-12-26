@@ -14,7 +14,7 @@ import FsSandbox from '@deepseek-ai/dsh-fs-sandbox'
 import PermissionPresets from '@deepseek-ai/dsh-permission-presets'
 import * as Persona from '@deepseek-ai/dsh-persona'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -128,9 +128,11 @@ it.each(['workspace-write', 'auto', 'danger-full-access'] as const)('restores %s
   const source = await harness.create(brandString<SessionId>('source'), {}, { cwd: workspace })
   ctx.permissionPresets.set(source.session, permission)
   await ctx.agentPresets.select(source, 'redteam')
-  const { agent } = await ctx.agents.create({
-    sessionId: brandString<SessionId>('restored'), seed: source.session.snapshotEvents(), meta: { cwd: workspace },
-  })
+  const data = await ctx.sessionData.create(
+    buildSessionHeader(brandString<SessionId>('restored'), { cwd: workspace }),
+    { seed: source.session.snapshotEvents() },
+  )
+  const { agent } = await ctx.agents.createFromData(data)
   expect(ctx.permissionPresets.current(agent.session)).toBe(permission)
   expect(ctx.sandboxPolicy.resolve({ session: agent.session }).mode)
     .toBe(permission === 'auto' ? 'danger-full-access' : permission)

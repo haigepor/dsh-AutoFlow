@@ -370,9 +370,15 @@ button.rowMain:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
 }
-.installTargetInline .choice:hover, .installTargetInline .choice[aria-expanded='true'] {
+.installTargetInline .choice[aria-expanded='true'] {
   background: var(--dsh-settings-control);
   color: var(--dsw-alias-label-primary);
+}
+@media (hover: hover) {
+  .installTargetInline .choice:hover {
+    background: var(--dsh-settings-control);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 .discover .skillList {
   display: grid;
@@ -410,7 +416,7 @@ button.rowMain:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--
 .skillMetaInline > svg { flex: none; }
 .commit { margin-inline-start: auto; }
 
-.discover .skillRowEnd button { gap: 4px; padding-inline: 10px; border-radius: 999px; }
+.discover .skillRowEnd button { gap: 4px; padding-inline: 10px; border-radius: 999px; corner-shape: round; }
 @media (hover: hover) {
   .discover .skillRow:not(.skeleton):hover, .recommendedRepoBtn:hover:not(:disabled) {
     border-color: var(--dsw-alias-border-l3);
@@ -445,7 +451,10 @@ button.rowMain:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--
 .marketSearch > .choiceAnchor { align-self: center; align-items: center; gap: 6px; }
 .marketSearch > .choiceAnchor::after { content: ''; height: 18px; width: 1px; background: var(--dsh-settings-hairline); }
 .marketSearch .choice { height: 32px; background: transparent; gap: 8px; font-size: 13px; }
-.marketSearch .choice:hover, .marketSearch .choice[aria-expanded='true'] { background: var(--dsh-settings-control-hover); }
+.marketSearch .choice[aria-expanded='true'] { background: var(--dsh-settings-control-hover); }
+@media (hover: hover) {
+  .marketSearch .choice:hover { background: var(--dsh-settings-control-hover); }
+}
 .marketSearch > button { height: 32px; padding-inline: 18px; border-radius: var(--dsh-settings-r-control); }
 .discoverEmpty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 180px; padding: 24px; text-align: center; }
 .discoverEmpty > svg { color: var(--dsw-alias-label-secondary); }

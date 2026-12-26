@@ -1,5 +1,5 @@
 /** One task's rule, saved deliveries, edits, runs, and linked Session. */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import type { PropsLocale, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -211,11 +211,11 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
     && stored.base.updatedAt !== task?.updatedAt ? undefined : stored
   const base = cached?.base ?? task
   const input = cached?.draft ?? (task === undefined ? initial : taskDraft(task))
-  const projects = projectChoices(workspaces.items, t('host.defaultProject'))
-  // Until a directory is chosen, a new form follows the Workspace list as it arrives.
-  const draft = task === undefined && input.cwd === '' ? { ...input, cwd: projects.defaultCwd } : input
-  const dirty = base === undefined
-    ? JSON.stringify(draft) !== JSON.stringify({ ...initial, cwd: initial.cwd || projects.defaultCwd }) : storedDirty
+  const projects = projectChoices(workspaces, t('host.defaultProject'))
+  // Until a Workspace is chosen, a new form follows the Workspace list as it arrives.
+  const draft = task === undefined && input.workspaceId === '' ? { ...input, workspaceId: projects.defaultWorkspaceId } : input
+  const pristine = { ...initial, workspaceId: initial.workspaceId || projects.defaultWorkspaceId }
+  const dirty = base === undefined ? JSON.stringify(draft) !== JSON.stringify(pristine) : storedDirty
   const issue = dirty ? taskDraftIssue(draft, changes) : undefined
   const valid = issue === undefined
   const [actionPending, setPending] = useState<'toggle' | 'run' | 'delete' | null>(null)
@@ -265,13 +265,13 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
   const next = task === undefined ? undefined : nextRunParts(nextRunAt, t('time.locale'), now, t)
   // SessionListState gives every listed id a byId row.
   const choices = sessions.ids.map(value => ({ value, label: (sessions.byId[value] as SessionSummary).displayTitle }))
-  const setDraft = (value: TaskEditorDraft): void => {
+  const setDraft = useCallback((value: TaskEditorDraft): void => {
     props.actions.setDraft(key, { base, draft: value, ...(task === undefined ? { initial } : {}),
       ...(cached?.failure === 'host.conflict' ? { failure: cached.failure } : {}) })
     setFailure(null)
-  }
-  const reset = (): void => { props.actions.clearDraft(key); setFailure(null) }
-  const save = async (): Promise<void> => {
+  }, [base, cached, initial, key, props, setFailure, task])
+  const reset = useCallback((): void => { props.actions.clearDraft(key); setFailure(null) }, [key, props.actions])
+  const save = useCallback(async (): Promise<void> => {
     props.actions.setDraft(key, { base, draft, pending: true, ...(task === undefined ? { initial } : {}) })
     setFailure(null)
     const existingBase = base as ScheduleCatalogEntry
@@ -285,8 +285,8 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
       if (mounted.current && outcome !== 'saved') props.onCreated?.(outcome.created)
       if (mounted.current && outcome === 'saved') panelRef.current?.focus({ preventScroll: true })
     } else props.actions.setDraft(key, { base, draft, failure: outcome.failed, ...(task === undefined ? { initial } : {}) })
-  }
-  const setActive = async (task: ScheduleCatalogEntry): Promise<void> => {
+  }, [base, draft, hostActions, initial, key, props, task])
+  const setActive = useCallback(async (task: ScheduleCatalogEntry): Promise<void> => {
     // The toggle stays focusable while busy, so a second press is ignored here instead of by `disabled`.
     if (busy) return
     setPending('toggle')
@@ -294,24 +294,62 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
     if (!mounted.current) return
     setPending(null)
     setFailure(outcome === 'saved' ? null : outcome.failed)
-  }
-  const run = async (id: ScheduleId): Promise<void> => {
+  }, [busy, hostActions])
+  const run = useCallback(async (id: ScheduleId): Promise<void> => {
     setMenuOpen(false)
     setPending('run')
     const outcome = await hostActions.run(id)
     if (!mounted.current) return
     setPending(null)
     setFailure(outcome === 'queued' ? null : outcome.failed)
-  }
+  }, [hostActions])
 
+  const toggleActive = useCallback(() => { if (task !== undefined) void setActive(task) }, [setActive, task])
+  const closeMenu = useCallback(() => { setMenuOpen(false) }, [setMenuOpen])
+  const toggleMenu = useCallback(() => { setMenuOpen(value => !value) }, [setMenuOpen])
+  const runNow = useCallback(() => { if (task !== undefined) void run(task.id) }, [run, task])
+  const requestDelete = useCallback(() => {
+    if (task === undefined) return
+    // The dialog returns focus to the control that held it on open, not to the removed menu row.
+    moreRef.current?.focus()
+    setMenuOpen(false)
+    onConfirm(task.id)
+  }, [moreRef, onConfirm, setMenuOpen, task])
+  const closePanel = useCallback(() => { if (!actionHold) onClose?.() }, [actionHold, onClose])
+  const reapply = useCallback(() => {
+    if (task === undefined || changes === undefined) return
+    props.actions.setDraft(key, { base: task, draft: reapplyTaskDraft(draft, task, changes) })
+    setFailure(null)
+    panelRef.current?.focus({ preventScroll: true })
+  }, [changes, draft, key, panelRef, props, setFailure, task])
+  const openLinkedSession = useCallback(() => { if (linkedId !== undefined) onOpenSession(linkedId) }, [linkedId, onOpenSession])
+  const cancelEdit = useCallback(
+    () => { if (actionHold) return; reset(); if (task === undefined) onClose?.() },
+    [actionHold, onClose, reset, task],
+  )
+  const saveEdit = useCallback(() => { void save() }, [save])
+  const cancelDelete = useCallback(() => { onConfirm(null) }, [onConfirm])
+  const confirmDelete = useCallback(() => {
+    if (task === undefined) return
+    onConfirm(null)
+    setPending('delete')
+    // The refresh that drops the row lands before the outcome, so the owner retains the task until then.
+    props.onRetainTask(task)
+    void onDelete(task.id).then((outcome) => {
+      if (!mounted.current) return
+      setPending(null)
+      if (outcome === 'deleted') { props.actions.clearDraft(key); onDeleted() }
+      else props.onRetainTask(null)
+    })
+  }, [key, mounted, onConfirm, onDelete, onDeleted, props, setPending, task])
   return <>
     <aside ref={panelRef} tabIndex={-1} className={css.detail} id={id} aria-busy={pending || deletingTask}
-      aria-label={t(task === undefined ? 'host.manualCreate' : 'detail.label')}
+      aria-label={t(task === undefined ? 'host.createTitle' : 'detail.label')}
       onKeyDown={(event) => {
         if (pending && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation() }
       }}>
-      <div className={css.detailTabsBar}>
-        {task === undefined ? <h2 className={css.createTitle}>{t('host.manualCreate')}</h2>
+      <div className={clsx(css.detailTabsBar, task === undefined && css.createBar)}>
+        {task === undefined ? <h2 className={css.readonlyName}>{t('host.createTitle')}</h2>
           : <div className={css.detailTabs} role="tablist" aria-label={t('detail.tabs')}>
             {(['rule', 'records'] as const).map(value => <button key={value} type="button" role="tab"
               id={`${id}-${value}-tab`} aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1}
@@ -332,32 +370,27 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             {/* Native disabling while busy would flash the not-allowed cursor and dimmed icon for the length of the request. */}
             <span><Button size="sm" className={css.detailIconButton} disabled={dirty || executionActive || task.status === 'ended' || !props.authoritative}
               aria-disabled={busy || undefined} aria-label={t(task.status === 'active' ? 'host.pause' : 'host.resume')}
-              onClick={() => { void setActive(task) }}>
+              onClick={toggleActive}>
               {task.status === 'active' ? <IconPauseOutlineRegular /> : <IconPlayOutlineRegular />}
             </Button></span>
           </Tooltip>
-          <Menu open={menuOpen} onClose={() => { setMenuOpen(false) }} align="end" portal autoFocus
+          <Menu open={menuOpen} onClose={closeMenu} align="end" portal autoFocus
             anchor={<Button ref={moreRef} size="sm" className={css.detailIconButton} aria-label={t('detail.more')}
-              aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => { setMenuOpen(value => !value) }}>
+              aria-haspopup="menu" aria-expanded={menuOpen} onClick={toggleMenu}>
               <IconEllipsisOutlineRegular />
             </Button>}>
             <MenuItemButton disabled={runHeld || deliveryFloor}
               disabledReason={deliveryFloor && !runHeld
                 ? t('host.runAfterInterval', { time: formatAvailableAt(floorEndsAt, t('time.locale'), now) }) : undefined}
-              onSelect={() => { void run(task.id) }}>{t('host.run')}</MenuItemButton>
+              onSelect={runNow}>{t('host.run')}</MenuItemButton>
             <MenuItemButton disabled={busy || dirty || executionActive || !props.authoritative}
-              onSelect={() => {
-                // The dialog returns focus to the control that held it on open, not to the removed menu row.
-                moreRef.current?.focus()
-                setMenuOpen(false)
-                onConfirm(task.id)
-              }}>
+              onSelect={requestDelete}>
               {t('delete.action')}
             </MenuItemButton>
           </Menu></>}
           {onClose !== undefined && <Button size="sm" className={css.detailIconButton} aria-label={t(task === undefined ? 'host.closeCreate' : 'detail.close')}
             disabled={nativeHold} aria-disabled={actionHold || undefined}
-            onClick={() => { if (!actionHold) onClose() }}><IconCloseOutlineRegular /></Button>}
+            onClick={closePanel}><IconCloseOutlineRegular /></Button>}
         </div>
       </div>
       <div ref={scrollRef} className={clsx(css.detailScroll, tab === 'records' && css.detailRecords)} role={task === undefined ? undefined : 'tabpanel'}
@@ -383,11 +416,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
           {failure === 'host.conflict' ? <div className={clsx(css.notice, css.conflictNotice)}>
             <p role="alert">{t(failure)}</p>
             {changes !== undefined && dirty && task !== undefined && props.authoritative && status === 'ready'
-              && <Button variant="outline" size="sm" disabled={busy} onClick={() => {
-                props.actions.setDraft(key, { base: task, draft: reapplyTaskDraft(draft, task, changes) })
-                setFailure(null)
-                panelRef.current?.focus({ preventScroll: true })
-              }}>{t('host.reapply')}</Button>}
+              && <Button variant="outline" size="sm" disabled={busy} onClick={reapply}>{t('host.reapply')}</Button>}
           </div> : failure === 'host.executionPending' ? <p className={css.detailNotice} role="status">{t(failure)}</p>
             : failure !== null && <p className={css.saveFailure} role="alert">{t(failure)}</p>}
           <TaskEditorFields draft={draft} onChange={setDraft}
@@ -410,36 +439,25 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
           ? <span className={css.hostSessionEmpty}>{t('host.sessionAfterFirstRun')}</span>
           : <Button variant="outline" disabled={linkedState !== 'available'}
             aria-label={linkedText === linkedId ? t('detail.openSession') : t('detail.openSessionTitle', { title: linkedText })}
-            onClick={() => { onOpenSession(linkedId) }}>
+            onClick={openLinkedSession}>
             {linkedText}<IconChevronRightOutlineRegular />
           </Button>}
       </footer>}
       {(tab === 'rule' || dirty) && <footer className={css.saveFooter}>
         <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>
         <Button disabled={nativeHold || task !== undefined && !dirty && failure === null} aria-disabled={actionHold || undefined}
-          onClick={() => { if (actionHold) return; reset(); if (task === undefined) onClose?.() }}>{t('rule.cancel')}</Button>
+          onClick={cancelEdit}>{t(task === undefined ? 'host.cancelCreate' : 'rule.cancel')}</Button>
         <Button variant="primary" disabled={busy || !dirty || !valid || failure === 'host.conflict'
           || task !== undefined && (!props.authoritative || executionActive)}
-        onClick={() => { void save() }}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>
+        onClick={saveEdit}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>
       </footer>}
     </aside>
     {task !== undefined && <Modal open={confirmId === task.id}
       className={css.confirmDialog as string} contentClassName={css.confirmContent as string}
-      title={t('delete.title')} description={t('delete.description')} closeLabel={t('delete.close')} onClose={() => { onConfirm(null) }}
+      title={t('delete.title')} description={t('delete.description')} closeLabel={t('delete.close')} onClose={cancelDelete}
       footer={<div className={css.confirmActions}>
-        <Button data-modal-autofocus onClick={() => { onConfirm(null) }}>{t('delete.cancel')}</Button>
-        <Button disabled={busy} onClick={() => {
-          onConfirm(null)
-          setPending('delete')
-          // The refresh that drops the row lands before the outcome, so the owner retains the task until then.
-          props.onRetainTask(task)
-          void onDelete(task.id).then((outcome) => {
-            if (!mounted.current) return
-            setPending(null)
-            if (outcome === 'deleted') { props.actions.clearDraft(key); onDeleted() }
-            else props.onRetainTask(null)
-          })
-        }}>{t('delete.confirm')}</Button>
+        <Button data-modal-autofocus onClick={cancelDelete}>{t('delete.cancel')}</Button>
+        <Button disabled={busy} onClick={confirmDelete}>{t('delete.confirm')}</Button>
       </div>}><p className={css.confirmPrompt}>{task.prompt}</p></Modal>}
   </>
 }

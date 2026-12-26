@@ -13,7 +13,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type { SubagentActivation, SubagentResult } from '@deepseek-ai/dsh-subagent'
-import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
+import { ToolArgsError, validateJsonSchemaValue, type ObjectJsonSchema, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import * as z from 'zod'
 import type { VisionImage, VisionRequestDescriptor } from '../media/vision.ts'
@@ -58,11 +58,14 @@ export interface WallpaperInspectionSessions {
   ensure(binding: WallpaperInspectionBinding, title: string, signal: AbortSignal): Promise<void>
   /** @param binding Coordinator to unload after its last inspection. @returns After releasing this factory's parent Agent; persisted Sessions remain available to ensure. */
   release(binding: WallpaperInspectionBinding): Promise<void>
-  /** @param binding Coordinator identity. @param request Frozen task and prepared pixels. @param signal Task cancellation. @param onMetadata Optional awaited durable receipt sink; omitted leaves native Session logging. @param onDelta Optional actual provider deltas; omitted disables live forwarding. @returns The framework-validated structured result after native recovery and settlement. */
+  /** @param binding Coordinator identity. @param request Frozen task and prepared pixels. @param signal Task cancellation. @param onMetadata Optional awaited durable receipt sink; omitted leaves native Session logging. @param onDelta Optional actual provider deltas; omitted disables live forwarding. @returns The schema-validated inspection result after native recovery and settlement. */
   ask(binding: WallpaperInspectionBinding, request: WallpaperInspectionRequest, signal: AbortSignal, onMetadata?: (metadata: Json) => Promise<void>, onDelta?: (delta: VisionDelta) => void): Promise<unknown>
 }
 
-type Inspection = { parentSessionId: string; modelRequests: number; responseStarted: boolean; callConfig?: Json; usage?: Json; failure?: { code: string; status?: number }; onDelta?: (delta: VisionDelta) => void }
+type Inspection = {
+  schema: ObjectJsonSchema
+  evidence?: { value: unknown }
+  parentSessionId: string; modelRequests: number; responseStarted: boolean; callConfig?: Json; usage?: Json; failure?: { code: string; status?: number }; onDelta?: (delta: VisionDelta) => void }
 const imageMediaType = z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 /** @param ctx Host lifecycle owning the preset and child restrictions. @returns Native operations when the required Session services are mounted. */
@@ -85,8 +88,45 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
   ctx.on('agent/created', ({ agent }) => {
     if (native.presets.presetForSession(agent.session) !== WALLPAPER_INSPECTION_PRESET) return
     agent.ctx.effect(() => agent.ctx.tools.restrict({ allow: [] }), 'Wallpaper inspection tool isolation')
+    const task = inspections.get(agent.id)
+    if (task) {
+      const staged = new Map<ToolExecution, { value: unknown }>()
+      agent.ctx.effect(() => agent.ctx.tools.register({
+        name: 'structured_output',
+        description: 'Submit final inspection evidence matching the required fields.',
+        parameters: task.schema,
+        host: 'independent',
+        output: {
+          schema: {
+            type: 'object',
+            properties: { recorded: { type: 'boolean', const: true } },
+            required: ['recorded'],
+            additionalProperties: false,
+          },
+          render: () => [{ type: 'text', text: 'Inspection evidence recorded.' }],
+        },
+        async execute(args, execution) {
+          const violations = validateJsonSchemaValue(task.schema, args)
+          if (violations.length) throw new ToolArgsError(violations)
+          staged.set(execution, { value: args })
+          execution.concludeTurn()
+          return { recorded: true }
+        },
+      }), 'Wallpaper inspection evidence')
+      agent.ctx.effect(() => agent.ctx.tools.guard(() => task.evidence === undefined ? undefined : 'Inspection evidence already submitted.'),
+        'Close completed wallpaper inspections')
+      // Only the final tool result can commit evidence, after output processing and cancellation.
+      agent.ctx.on('tools/result', (execution, result) => {
+        const entry = staged.get(execution)
+        if (!entry) return
+        staged.delete(execution)
+        if (!result.isError) task.evidence = entry
+      })
+    }
     agent.ctx.on('agent/pre-step', async (_payload, next) => inspections.has(agent.id) ? await next() : { kind: 'reject' }, { prepend: true })
-    agent.ctx.on('agent/request-error', async ({ failure }, next) => {
+    agent.ctx.on('agent/request-finish', async ({ reason }, next) => {
+      if (reason.kind !== 'error' && reason.kind !== 'aborted') return await next()
+      const { failure } = reason
       const inspection = inspections.get(agent.id)
       if (inspection) inspection.failure = { code: failure.code, ...(failure.status === undefined ? {} : { status: failure.status }) }
       return await next()
@@ -124,7 +164,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
 
   async function workspaceFor(binding: WallpaperInspectionBinding) {
     const workspace = native.workspaces.get(brandString<WorkspaceId>(binding.workspaceId))
-    if (!workspace || resolve(await realpath(workspace.path)) !== resolve(binding.workspacePath)) {
+    if (!workspace || resolve(await realpath(native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId))) !== resolve(binding.workspacePath)) {
       throw new CuratorError('owner-denied', 'wallpaper-source-inspection', 'The inspection workspace was removed or changed.')
     }
     return workspace
@@ -142,8 +182,8 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
   function spawnProvider() {
     const provider = native.subagents.getProvider('spawn')
     if (!provider || provider.inheritsParentContext || !provider.continuable
-      || !provider.capabilities.agentOptions || !provider.capabilities.agentPreset || !provider.capabilities.outputSchema) {
-      throw new CuratorError('capability-unavailable', 'wallpaper-source-inspection', 'Native source inspections require an isolated spawn provider with structured output.')
+      || !provider.capabilities.agentOptions || !provider.capabilities.agentPreset) {
+      throw new CuratorError('capability-unavailable', 'wallpaper-source-inspection', 'Native source inspections require an isolated spawn provider with model and preset selection.')
     }
   }
 
@@ -154,11 +194,11 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
         throw new CuratorError('configuration-required', 'wallpaper-source-inspection', 'Select a registered native vision model for inspection subagents.')
       }
       const available = native.workspaces.list()
-      const workspace = available.find(item => basename(item.path).toLowerCase() === 'dsh')
-        ?? available.find(item => resolve(item.path) === resolve(process.cwd()))
-        ?? available.find(item => basename(item.path).toLowerCase() === 'deepseek-harness') ?? available[0]
+      const workspace = available.find(item => basename(native.workspaces.environments.mainDirectory(item.defaultEnvironmentId)).toLowerCase() === 'dsh')
+        ?? available.find(item => resolve(native.workspaces.environments.mainDirectory(item.defaultEnvironmentId)) === resolve(process.cwd()))
+        ?? available.find(item => basename(native.workspaces.environments.mainDirectory(item.defaultEnvironmentId)).toLowerCase() === 'deepseek-harness') ?? available[0]
       if (!workspace) throw new CuratorError('reference-unavailable', 'wallpaper-source-inspection', 'Select an existing workspace before running inspection subagents.')
-      const workspacePath = await realpath(workspace.path)
+      const workspacePath = await realpath(native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId))
       await access(workspacePath, constants.W_OK)
       await requireVisionModel(native.llm, vision.provider, vision.model, signal)
       const route = await native.llm.resolveCallConfig({
@@ -223,10 +263,11 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
       }))
       signal.throwIfAborted()
       const childId = brandString<SessionId>(randomUUID()), startedAt = Date.now()
-      const inspection: Inspection = { parentSessionId: binding.parentSessionId, modelRequests: 0, responseStarted: false, ...(onDelta ? { onDelta } : {}) }
+      const inspection: Inspection = { schema: request.outputSchema, parentSessionId: binding.parentSessionId, modelRequests: 0, responseStarted: false, ...(onDelta ? { onDelta } : {}) }
       const prompt: ContentBlock[] = [
         { type: 'text', text: descriptor.instructions },
         { type: 'text', text: descriptor.inputText },
+        { type: 'text', text: 'Submit your final evidence with structured_output. Only a successful tool call completes the inspection.' },
         ...images.map(attachment => ({ type: 'image' as const, attachment })),
       ]
       let activation: SubagentActivation | undefined, result: SubagentResult | undefined, completed = false
@@ -253,7 +294,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
           agentOptions: { provider: binding.provider, model: binding.model,
             ...(effort ? { reasoningEffort: brandString<ReasoningEffortId>(effort) } : {}),
           },
-          outputSchema: request.outputSchema, prompt, signal,
+          prompt, signal,
           ...(depth === undefined ? {} : { maxDepth: Math.min(1, depth) }),
         })
         activations.set(childId, activation)
@@ -275,11 +316,11 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
             'Inspect the saved model failure and explicitly continue when the configured model route is available.',
             { modelOutput: null, issues: [inspection.failure.code, ...(inspection.failure.status === undefined ? [] : [`status:${inspection.failure.status}`])] })
         }
-        if (result.stopReason !== 'completed' || result.structured === undefined) {
+        if (result.stopReason !== 'completed' || !inspection.evidence) {
           throw new CuratorError('vision-invalid-output', 'wallpaper-source-inspection', 'The inspection subagent stopped without submitting valid evidence.')
         }
         completed = true
-        return result.structured
+        return inspection.evidence.value
       } finally {
         try {
           if (activation) await activation.dispose()

@@ -22,6 +22,8 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { CatalogIcon } from './CatalogIcon.tsx'
 import { DeferredModelsSection, DeferredSubscriptionPage } from './deferred-views.tsx'
+import { auxiliaryActions } from './AuxiliaryModels.tsx'
+import { registerPluginModels } from './PluginModels.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
@@ -77,7 +79,7 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
+  'slots', 'locale', 'remote', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
   'configForms', 'settingsSchema',
 ]
 
@@ -137,7 +139,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     if (snapshot.status !== 'ready' || snapshot.rows.some(row => row.entry.provider === 'autoflow-codex' && row.catalogError !== undefined)) throw new SubscriptionFailure('DIRECTORY_REFRESH_FAILED')
   })
   ctx.effect(() => () => subscription.dispose(), 'ui-settings-models: subscription lifetime')
-  ctx.inject(['remote.pluginManager'], (scope) => {
+  ctx.inject(['remote:pluginManager'], (scope) => {
     scope.effect(() => subscription.connect(createSubscriptionOperations(scope)), 'ui-settings-models: subscription Host operations')
   })
   // Registration-time text (the nav label thunk) and the inject faces share
@@ -160,6 +162,15 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     operations,
     schema,
     t,
+  })
+  ctx.inject(['modelDirectories'], (child) => {
+    const settings = child.configForms.describe()
+    const catalog = child.modelDirectories.catalogState
+    registerPluginModels(child, {
+      ...auxiliaryActions(controller, operations),
+      t, hooks: { settings, catalog },
+      reload: () => controller.reloadAuxiliary(),
+    })
   })
   const deepSeekOnboardingInjected = (): DeepSeekOnboardingInjected => ({
     track: (name, attributes) => ctx.get('productAnalytics')?.track(name, attributes),
@@ -188,6 +199,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       ctx.remote.$on('credentials/record-updated', refreshModels),
       ctx.remote.$on('credentials/reference-updated', refreshModels),
       ctx.remote.$on('llm/adapters-updated', refreshModels),
+      ctx.remote.$on('llm/models-updated', refreshModels),
+      ctx.remote.$on('auxiliary-model/changed', refreshModels),
       ctx.on('connection/reset', refreshModels),
     ]
     return () => {

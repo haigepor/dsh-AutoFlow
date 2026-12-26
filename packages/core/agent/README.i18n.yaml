@@ -18,20 +18,20 @@
   en: 7d1ae2375bd4fbfc
   zh: b6b4b2e943174cb2
 /deepseek-ai-dsh-agent/use-this-package/create-or-resume-an-agent:
-  en: 7486643616970077
-  zh: e619041bf7dcd6d3
+  en: e40f01e88b8a66b0
+  zh: c1e640b092fa3dcb
 /deepseek-ai-dsh-agent/use-this-package/select-a-model:
   en: 2b77c7830589c029
   zh: 4222bcb530b668ff
 /deepseek-ai-dsh-agent/use-this-package/drive-an-agent-s-conversation:
-  en: 8dcb90a344e7ef2c
-  zh: d48f07379f4674d6
+  en: 73bf279e1ed7a989
+  zh: ea1a657038396a06
 /deepseek-ai-dsh-agent/use-this-package/scope-registrations-to-one-agent:
   en: 2594a1e02adea801
   zh: cae8860369728efb
 /deepseek-ai-dsh-agent/use-this-package/intercept-or-observe-work-in-flight:
-  en: 62bff03bff31898b
-  zh: 17a137dfa703bda3
+  en: db8109a91bbbb424
+  zh: 93bd322705efbc31
 /deepseek-ai-dsh-agent/understand-the-implementation:
   en: ce7e776e9d516bdb
   zh: 59d2751743db7795
@@ -48,11 +48,11 @@
   en: ffc766ffa3250437
   zh: de9d489b9b98c13c
 /deepseek-ai-dsh-agent/understand-the-implementation/source-map:
-  en: 984c0bb8ca3620fa
-  zh: 53b4fe9ea87c3d94
+  en: ea1b2926ac435a45
+  zh: 9ef9b1be7470449b
 /deepseek-ai-dsh-agent/understand-the-implementation/registry-and-lifecycle:
-  en: 0d015f35fed479ca
-  zh: 4e2c2df4e907c894
+  en: 62e787bb9f929eac
+  zh: 3af15f8e93043104
 /deepseek-ai-dsh-agent/understand-the-implementation/initiator-scope:
   en: 3ca29c07144b36db
   zh: 93580213b3de2004

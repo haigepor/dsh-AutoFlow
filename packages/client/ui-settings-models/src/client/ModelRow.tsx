@@ -7,7 +7,8 @@
  */
 
 import type { DragEvent, InputHTMLAttributes, ReactNode } from 'react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { applyModelInference } from './model-icons.ts'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular,
   IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconSendOutlineRegular, Input,
@@ -74,11 +75,10 @@ interface ModelRowProps {
   t: (key: ModelsKey) => string
   contextWindow: CapacityInput
   maxTokens: CapacityInput
-  onFieldChange: (field: 'id' | 'name', value: string | undefined) => void
-  onIdBlur?: (value: string) => void
-  onChange: (model: DeepSeekModelDraft) => void
-  onToggle: () => void
-  onRemove: () => void
+  onFieldChange: (index: number, field: 'id' | 'name', value: string | undefined) => void
+  onChange: (index: number, model: DeepSeekModelDraft) => void
+  onToggle: (index: number) => void
+  onRemove: (index: number) => void
 }
 
 function rowHalf(event: DragEvent<HTMLElement>): 'before' | 'after' {
@@ -92,8 +92,17 @@ function rowHalf(event: DragEvent<HTMLElement>): 'before' | 'after' {
  * @returns one model entry in its owning editor.
  */
 export function ModelRow(props: ModelRowProps): ReactNode {
-  const { position, t, disabled } = props
+  const { position, t, disabled, onChange, onToggle, onRemove } = props
+  const index = position - 1
+  const changeModel = useCallback((next: DeepSeekModelDraft) => { onChange(index, next) }, [index, onChange])
+  const toggleModel = useCallback(() => { onToggle(index) }, [index, onToggle])
+  const removeModel = useCallback(() => { onRemove(index) }, [index, onRemove])
   const { model, key, order } = props.row
+  const commitId = (value: string): void => {
+    const id = value.trim()
+    const inferred = applyModelInference(model, props.inputField, id, typeof model['name'] === 'string' ? model['name'] : undefined)
+    changeModel({ ...inferred, id })
+  }
   const preview = useRowDragPreview(styles['modelDragPreview'] as string)
   const entryRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLDivElement>(null)
@@ -131,7 +140,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
   const detailed = props.single === true || props.compact === true
   const Field = detailed ? 'div' : 'label'
   const reasoningProps = {
-    model, position, t, disabled, onChange: props.onChange, direct: props.inputField === 'inputModalities',
+    model, position, t, disabled, onChange: changeModel, direct: props.inputField === 'inputModalities',
     options: props.reasoningOptions ?? { levels: [], formats: [] }, inherited: props.reasoningInherited,
     showHelp: detailed,
   }
@@ -141,12 +150,12 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       const attributes: InputHTMLAttributes<HTMLInputElement> = {
         type: 'text', value: typeof model[field] === 'string' ? model[field] : '', placeholder: label,
         'aria-label': `${label} ${String(position)}`, disabled, ...refusal(field).input,
-        onFocus: !detailed && field === 'name' && !props.expanded ? props.onToggle : undefined,
+        onFocus: !detailed && field === 'name' && !props.expanded ? toggleModel : undefined,
         onChange: (event) => {
           const value = event.target.value
-          props.onFieldChange(field, field === 'name' && value === '' ? undefined : value)
+          props.onFieldChange(index, field, field === 'name' && value === '' ? undefined : value)
         },
-        onBlur: field === 'id' ? event => props.onIdBlur?.(event.target.value) : undefined,
+        onBlur: field === 'id' ? event => commitId(event.target.value) : undefined,
       }
       return <Field className={styles['modelIdentityField']} key={field}>
         <span className={styles['modelMobileLabel']}>{label}
@@ -159,16 +168,21 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       </Field>
     })
   )
-  const defaultReasoning = (
-    <ModelReasoningDefault {...reasoningProps} onConfigure={() => {
-      if (!props.expanded) props.onToggle()
-      requestAnimationFrame(() => {
-        const editor = formRef.current?.querySelector<HTMLElement>('[data-reasoning-editor]')
-        editor?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-        editor?.focus()
-      })
-    }} />
-  )
+  const configureReasoning = useCallback(() => {
+    if (!props.expanded) toggleModel()
+    requestAnimationFrame(() => {
+      const editor = formRef.current?.querySelector<HTMLElement>('[data-reasoning-editor]')
+      editor?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      editor?.focus()
+    })
+  }, [props.expanded, toggleModel])
+  const closeContextMenu = useCallback(() => { setContextMenuOpen(false) }, [])
+  const updateCapacity = props.contextWindow.onPreset ?? props.contextWindow.onChange
+  const selectCapacity = useCallback((value: string) => {
+    setContextMenuOpen(false)
+    updateCapacity(value)
+  }, [updateCapacity])
+  const defaultReasoning = <ModelReasoningDefault {...reasoningProps} onConfigure={configureReasoning} />
   const capacityFields = (
     (['contextWindow', 'maxTokens'] as const).map((field) => {
       const attributes: InputHTMLAttributes<HTMLInputElement> = {
@@ -188,12 +202,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
             <Menu open={contextMenuOpen} portal autoFocus selectedId={props[field].value}
               listClassName={styles['reasoningMenu']}
               items={CONTEXT_WINDOW_PRESETS.map(value => ({ id: value, label: value }))}
-              onClose={() => { setContextMenuOpen(false) }}
-              onSelect={(value) => {
-                setContextMenuOpen(false)
-                const updateCapacity = props[field].onPreset ?? props[field].onChange
-                updateCapacity(value)
-              }}
+              onClose={closeContextMenu} onSelect={selectCapacity}
               anchor={<button type="button" className={styles['capacityMenuButton']}
                 aria-label={`${t('contextWindowMenu')} ${String(position)}`} aria-haspopup="menu"
                 aria-expanded={contextMenuOpen} disabled={disabled}
@@ -209,14 +218,14 @@ export function ModelRow(props: ModelRowProps): ReactNode {
   const inputTypes = (
     <ModelInputTypes model={model} field={props.inputField} position={position}
       fallback={props.inputFallback} disabled={disabled || props.inputLoading === true}
-      showHelp={detailed} t={t} onChange={props.onChange} />
+      showHelp={detailed} t={t} onChange={changeModel} />
   )
   const capabilityFields = (
     (props.reasoningOptions === undefined || props.reasoningLevelsOnly === true)
       && props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
       ? <ModelReasoningEfforts model={model} levels={props.reasoningLevels} position={position}
         levelsOnly={props.reasoningLevelsOnly === true}
-        disabled={disabled} t={t} onChange={props.onChange} />
+        disabled={disabled} t={t} onChange={changeModel} />
       : <ModelReasoningCapabilities {...reasoningProps} />
   )
 
@@ -248,7 +257,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
     <section className={styles['singleFormSection']} aria-label={t('modelBasicSection')}>
       <h3>{t('modelBasicSection')}</h3>
       <div className={styles['singleFormGrid']}>
-        <ModelIconPicker model={model} disabled={disabled} t={t} onChange={props.onChange} />
+        <ModelIconPicker model={model} disabled={disabled} t={t} onChange={changeModel} />
         {identityFields}
       </div>
     </section>
@@ -267,7 +276,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       </div>
     </section>
     <ModelCapabilities model={model} api={props.nativeSearchApi ?? (props.inputField === 'inputModalities' ? 'deepseek-messages' : undefined)}
-      reported={props.nativeSearchReported} disabled={disabled} t={t} onChange={props.onChange} />
+      reported={props.nativeSearchReported} disabled={disabled} t={t} onChange={changeModel} />
   </div>
 
   if (props.single === true) return <div ref={entryRef}>{modelForm}</div>
@@ -296,14 +305,14 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       <td><div className={connectStyles['tableActions']}>
         <Button variant="ghost" size="sm" icon={<IconEditOutlineRegular size={14} />}
           aria-label={`${t('modelAdvanced')} ${String(position)}`} aria-describedby={`${panelId}-identity`}
-          aria-haspopup="dialog" aria-expanded={props.expanded} disabled={disabled} onClick={props.onToggle}>{t('edit')}</Button>
+          aria-haspopup="dialog" aria-expanded={props.expanded} disabled={disabled} onClick={toggleModel}>{t('edit')}</Button>
         <Tooltip label={t('removeModel')} portal><Button variant="ghost" size="sm" className={`${styles['iconButton']} ${connectStyles['tableRemove']}`}
-          aria-label={`${t('removeModel')} ${String(position)}`} disabled={disabled} onClick={props.onRemove}><IconTrashOutlineRegular size={14} /></Button></Tooltip>
+          aria-label={`${t('removeModel')} ${String(position)}`} disabled={disabled} onClick={removeModel}><IconTrashOutlineRegular size={14} /></Button></Tooltip>
       </div>
-      <ModelEditorDialog open={props.expanded} onClose={props.onToggle} t={t}
+      <ModelEditorDialog open={props.expanded} onClose={toggleModel} t={t}
         footer={<div className={directoryStyles['modelDraftFooter']}>
           <p>{t('providerModelDraftHint')}</p>
-          <Button variant="primary" onClick={props.onToggle}>{t('providerModelDone')}</Button>
+          <Button variant="primary" onClick={toggleModel}>{t('providerModelDone')}</Button>
         </div>}>
         <section className={`${styles['detail']} ${directoryStyles['editorSurface']}`} data-model-editor="true">
           <div className={styles['providerDetail']}>
@@ -330,7 +339,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
           aria-expanded={props.expanded}
           aria-controls={panelId}
           title={t('modelAdvanced')}
-          onClick={(event) => { event.currentTarget.focus(); props.onToggle() }}
+          onClick={(event) => { event.currentTarget.focus(); toggleModel() }}
         >
           <span className={styles['modelChevron']} data-open={props.expanded}><IconChevronRightOutlineRegular /></span>
         </button>
@@ -340,7 +349,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
           aria-label={`${t('removeModel')} ${String(position)}`}
           title={t('removeModel')}
           disabled={disabled}
-          onClick={props.onRemove}
+          onClick={removeModel}
         >
           <IconTrashOutlineRegular size={14} />
         </button>

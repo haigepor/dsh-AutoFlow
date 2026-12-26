@@ -14,6 +14,7 @@
     { "path": "../../mcp/mcp-manager" },
     { "path": "../../skill/skill-manager" },
     { "path": "../../skill/skill" },
+    { "path": "../../llm/auxiliary-model" },
     { "path": "../../team/agent-team" },
     { "path": "../../client/product-analytics/tsconfig.client.json" },
     {
@@ -32,7 +33,7 @@
       "path": "../../credentials/credentials"
     },
     {
-      "path": "../../context/file-reference"
+      "path": "../../context/file-reference/tsconfig.client.json"
     },
     {
       "path": "../../context/session-reference"

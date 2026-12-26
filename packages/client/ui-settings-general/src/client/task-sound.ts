@@ -10,13 +10,19 @@ import type {
   TaskSoundTiming,
 } from '../types.ts'
 
+/** Task states that can play distinct sounds. */
 export const TASK_SOUND_SCENARIOS = ['attention', 'completed', 'error', 'update'] as const
+/** Playable sound identifiers in picker order. */
 export const TASK_SOUND_PRESETS = ['glass', 'pop', 'tink', 'chime', 'basso'] as const
+/** Sound settings including a silent option for each state. */
 export const TASK_SOUND_CHOICES = ['none', ...TASK_SOUND_PRESETS] as const
+/** Playback policies for background and foreground activity. */
 export const TASK_SOUND_TIMINGS = ['background', 'always'] as const
 
+/** Selected sound or silence for every task state. */
 export type TaskSoundMap = Record<TaskSoundScenario, TaskSoundChoice>
 
+/** Initial sound choices before an individual state is customized. */
 export const DEFAULT_TASK_SOUNDS: Readonly<TaskSoundMap> = {
   attention: 'glass',
   completed: 'pop',
@@ -24,20 +30,34 @@ export const DEFAULT_TASK_SOUNDS: Readonly<TaskSoundMap> = {
   update: 'tink',
 }
 
+/** By default, play sounds only in the background. */
 export const DEFAULT_TASK_SOUND_TIMING: TaskSoundTiming = 'background'
+/** Sample rate in hertz for rendered notification sounds. */
 export const TASK_SOUND_SAMPLE_RATE = 44_100
 
-/** @param value - candidate value. @returns true when value is a playable sound preset. */
+/**
+ * Recognize the built-in sound presets.
+ * @param value - candidate value.
+ * @returns true when value is a playable sound preset.
+ */
 export function isTaskSoundPreset(value: unknown): value is TaskSoundPreset {
   return typeof value === 'string' && (TASK_SOUND_PRESETS as readonly string[]).includes(value)
 }
 
-/** @param value - candidate value. @returns true when value is a preset or `none`. */
+/**
+ * Accept silence or a built-in sound preset.
+ * @param value - candidate value.
+ * @returns true when value is a preset or `none`.
+ */
 export function isTaskSoundChoice(value: unknown): value is TaskSoundChoice {
   return value === 'none' || isTaskSoundPreset(value)
 }
 
-/** @param value - candidate value. @returns true when value is `background` or `always`. */
+/**
+ * Check when notification sounds may play.
+ * @param value - candidate value.
+ * @returns true when value is `background` or `always`.
+ */
 export function isTaskSoundTiming(value: unknown): value is TaskSoundTiming {
   return typeof value === 'string' && (TASK_SOUND_TIMINGS as readonly string[]).includes(value)
 }
@@ -59,6 +79,7 @@ export function normalizeTaskSounds(raw: unknown): TaskSoundMap {
   return result
 }
 
+/** Playback preferences shared by live and test notifications. */
 export interface TaskSoundSettings {
   readonly sound: boolean
   readonly soundTiming: TaskSoundTiming

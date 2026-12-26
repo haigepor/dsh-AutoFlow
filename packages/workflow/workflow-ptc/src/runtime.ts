@@ -204,8 +204,7 @@ export class WorkflowExecution {
         }
         if (result.stopReason === 'completed') {
           if (opts.schema !== undefined) {
-            // The provider honored outputSchema (capability-gated at start), so
-            // a completed run without a structured value is a child failure.
+            // A completed child can still return text that fails the requested schema.
             if (result.structured === undefined) {
               this.observer.agentEnd({ ...info, outcome: 'failed' })
               return null

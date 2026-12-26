@@ -1,5 +1,5 @@
 /** Ordered Chat rows, local echoes, and running status share the flow slot's parent. */
-import { memo, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ChatFlowSlotProps } from '../contract/slots.ts'
@@ -9,6 +9,10 @@ import { PendingSteeringBubble, PendingSubmissionBubble } from './MessageItem.ts
 import { chatRenderKey } from './render-entry.ts'
 import { RunningStatus } from './RunningStatus.tsx'
 import { inputNotificationGroups } from './notification-groups.ts'
+
+function subscribeIdle(): () => void {
+  return () => {}
+}
 
 /** A local submission echo, or a Host-pending steering item without a local submission. */
 type PendingInput = ChatFlowSlotProps['pendingInputs'][number]
@@ -75,7 +79,14 @@ export const ChatFlow = memo(function ChatFlow({
   const running = useSession(snapshot => snapshot.running)
   const timing = useProjection('requestTiming')
   const budget = useProjection('contextBudget')
-  const streaming = useChat(snapshot => snapshot.legacy.partial !== null || snapshot.legacy.runningCalls.length > 0)
+  const assistant = useChat((snapshot) => {
+    const open = timing?.open
+    if (!open) return undefined
+    const turn = snapshot.timeline.turns.get(open.turn)
+    return turn?.steps.find(step => step.step === open.step)?.data.source('assistant-step')
+  })
+  const streaming = useSyncExternalStore(assistant?.subscribe ?? subscribeIdle,
+    () => Boolean(assistant?.getSnapshot()?.blocks.length))
   const parentSessionId = useSession(snapshot => snapshot.subagent?.address.parentSessionId)
   const agentPreset = useSessions((snapshot) => {
     const preset = snapshot.byId[sessionId]?.projectionValues?.agentPreset

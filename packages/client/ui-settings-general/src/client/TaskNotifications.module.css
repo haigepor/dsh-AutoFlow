@@ -343,7 +343,7 @@
   content: '';
   right: 0;
   height: 14px;
-  width: 1px;
+  width: 0.5px;
   background: var(--dsw-alias-border-l3);
 }
 

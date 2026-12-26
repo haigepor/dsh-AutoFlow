@@ -20,7 +20,7 @@ import { SECTION_ID, settingsCopy } from './copy.ts'
 export const name = 'next-prompt'
 
 /** Slots, the Host model catalog, and the config form that stores the choice. */
-export const inject = ['slots', 'remote', 'remote.session', 'configForms']
+export const inject = ['slots', 'remote', 'remote:session', 'configForms']
 
 /**
  * Share one model preference between General settings and the plugin's configuration page.

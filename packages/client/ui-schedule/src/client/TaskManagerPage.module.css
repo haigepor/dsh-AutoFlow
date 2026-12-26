@@ -72,10 +72,7 @@
   padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
 }
 
-/* The first-level page title, on the Plugins page's own `pageTitle` step
-   (20px/28px/500): this page and that page are sibling first-level entries, so
-   their titles share one size. The theme carries no size token for this step,
-   which is why every first-level page states the same literal. */
+/* The schedule list keeps its compact 20px heading alongside the action toolbar. */
 .pageHeading h1 {
   flex: 0 1 auto;
   min-width: 0;
@@ -655,7 +652,28 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
-.createTitle { margin: 0; font: inherit; font-weight: 500; }
+/* Creation has no detail views, so its bar is the panel's title row: the page
+   heading's 28px top inset puts the title on the page title's row, no rule runs
+   under it, and without the strip's 44px minimum the scrolling region's lead-in
+   starts the form level with the list. */
+.createBar {
+  align-items: flex-start;
+  height: auto;
+  min-height: 0;
+  padding-top: 28px;
+  border-bottom: 0;
+}
+
+/* The same macOS frame clearance `.pageHeading` adds above that inset. */
+:global([data-platform='darwin']) .createBar {
+  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+}
+
+/* The title's one-line box (its 28px line and 2px padding on each side), so
+   the 28px close control stays on the first line when a translated title wraps. */
+.createBar .detailActions {
+  min-height: 32px;
+}
 
 .detailTabs {
   display: flex;
@@ -817,6 +835,15 @@
 
 .retentionRule p + p {
   margin-top: 6px;
+}
+
+.locationLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .ruleRows {

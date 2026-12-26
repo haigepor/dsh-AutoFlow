@@ -17,6 +17,8 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
   color: var(--dsw-alias-label-tertiary);
 }
 .header::before,
@@ -47,6 +49,9 @@
   min-height: 24px;
   padding: 2px 0;
   color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+  -webkit-user-select: none;
+  user-select: none;
   font: var(--dsw-font-xxs-12);
 }
 .continuation::before,

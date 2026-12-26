@@ -61,11 +61,10 @@ class StubProvider implements SubagentProvider {
   readonly capabilities: SubagentCapabilities
   readonly inheritsParentContext: boolean
 
-  constructor(options?: { outputSchema?: boolean; inheritsParentContext?: boolean }) {
+  constructor(options?: { inheritsParentContext?: boolean }) {
     this.capabilities = {
       agentOptions: true,
       agentPreset: false,
-      outputSchema: options?.outputSchema ?? true,
       depthLimit: true,
     }
     this.inheritsParentContext = options?.inheritsParentContext ?? false
@@ -334,17 +333,12 @@ describe('dsh-tool-ralph', () => {
     expect(engine.requests).toHaveLength(0)
   })
 
-  it('rejects missing, unstructured, and parent-context-inheriting provider routes', async () => {
+  it('rejects missing and parent-context-inheriting provider routes', async () => {
     const missing = await setup({ provider: false })
     const missingResult = await execute(missing.ctx, { objective: 'Work.' }, { agent: missing.parent })
     expect((missingResult.content[0] as { text: string }).text).toContain('is not registered')
     expect(missingResult.error?.info).toEqual({ name: 'RalphError', code: 'RALPH_PROVIDER_UNAVAILABLE' })
     expect(missing.engine.requests).toHaveLength(0)
-
-    const unstructured = await setup({ provider: new StubProvider({ outputSchema: false }) })
-    const unstructuredResult = await execute(unstructured.ctx, { objective: 'Work.' }, { agent: unstructured.parent })
-    expect((unstructuredResult.content[0] as { text: string }).text).toContain('does not support structured output')
-    expect(unstructuredResult.error?.info).toEqual({ name: 'RalphError', code: 'RALPH_PROVIDER_UNSUPPORTED' })
 
     const inherited = await setup({ provider: new StubProvider({ inheritsParentContext: true }) })
     const inheritedResult = await execute(inherited.ctx, { objective: 'Work.' }, { agent: inherited.parent })

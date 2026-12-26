@@ -1,18 +1,7 @@
 /**
- * User-facing permission presets over the independent sandbox-mode and
- * approval-policy knobs. A switch records the selected preset, then writes
- * changed knobs through their canonical setters. Execution, prompt narration,
- * and replay keep reading their knob folds. The preset event preserves user
- * intent when two presets share a bundle. The Auto review integration may
- * publish one fixed, current-session-only preset with a synchronous admission
- * check; settings defaults remain limited to the configured table. An
- * explicit `/permission` command selection also records a configured preset
- * as the Workspace default for later blank Sessions. The read side exposes a
- * process catalog plus the current-value-only `permissions` Session
- * projection; the write side ships as the `/permission` command and the `set`
- * Remote, whose Session resource the session controller's resolver names from
- * `request.sessionId`.
- *
+ * Records preset intent even when two presets share settings. Write changed sandbox and approval values
+ * through their own setters. Session-only presets cannot become defaults.
+ * @see [Write path](../README.md#write-path)
  * @module dsh-permission-presets
  */
 import type {} from '@deepseek-ai/dsh-settings'
@@ -646,8 +635,13 @@ export class PermissionPresetService extends TypertRemoteService {
   private workspaceOf(session: Session, requireMembership: boolean): Workspace | undefined {
     const cwd = session.header.cwd
     if (cwd === undefined) return undefined
-    return this.ctx.get('workspaceRegistry')?.list().find(workspace => workspace.path === cwd
-      && (!requireMembership || workspace.sessionIds.includes(session.id)))
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry === undefined) return undefined
+    const matches = registry.list().filter(workspace =>
+      registry.environments.mainDirectory(workspace.defaultEnvironmentId) === cwd)
+    // Before attachment, a shared directory cannot identify whose permission default applies.
+    if (!requireMembership && matches.length === 1) return matches[0]
+    return matches.find(workspace => workspace.sessionIds.includes(session.id))
   }
 
   /**

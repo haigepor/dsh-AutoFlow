@@ -56,8 +56,9 @@ native/system/test/bin/
 .vscode/private-folder-alias.json
 
 # Generated company-signed CUA release record.
-/packages/experimental/cua-macos/cua-helper.json
+/packages/computer-use/cua-macos/cua-helper.json
 
 # Node heap snapshots and fatal-error reports that the source launchers write to the repository root.
 /Heap.*.heapsnapshot
 /report.*.json
+/review-*.html

@@ -63,7 +63,7 @@ it('adds, edits while disabled, enables, restarts and disables MCP without repla
   const { ctx, server, dir } = await fixture()
   const adapter = new MockAdapter([textResponse('before'), toolCallResponse('mcp-call', 'mcp__demo__ping', {}), textResponse('after'), textResponse('disabled')])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('existing-mcp-session'), { provider: 'mock', model: 'model' })
+  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('existing-mcp-session'), agentOptions: { provider: 'mock', model: 'model' } })
   const send = async (): Promise<void> => {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }))
     await agent.whenIdle()

@@ -39,6 +39,8 @@ The expanded sidebar fallback Settings trigger shares the compact navigation row
 
 Users reach the shell through the sidebar's bottom Settings control; feature plugins contribute their pages and onboarding steps through the slot ledgers this shell projects. In both the expanded sidebar and collapsed rail, the control exposes the localized Settings label as its accessible name. A pale-yellow **Disconnected** action beside Settings indicates browser offline suspension; its permanent retry glyph marks the retry action, which the Chinese outage copy also names (连接异常，刷新重试). Every recovery attempt shows the shared ongoing loader beside **Reconnecting** with one to three dots advancing every 500ms, and an attempt stays visible for at least 800ms so brief retries do not flicker. Selecting either yellow state starts an immediate retry; press feedback stays within the warning palette. Recovery changes the region to pale-green **Connected** for two seconds from the moment the green pill becomes visible. The pill fades in on appearance, fades out over 150ms on removal, and sizes to its current label. Initial startup and uninterrupted healthy operation remain silent. The shell opens the keyed `main` Settings page, projects its navigation from `settings.section`, and mounts exactly one onboarding step at a time.
 
+Windows, Linux and macOS desktop windows at every width, and wider browser windows, use the [frame’s shared overlay inset](../ui-layout/README.md#window-chrome-seat) and keep at least 24px of viewport margin. The mask leaves the Windows and Linux captions unpainted; the full-viewport layer still blocks background clicks.
+
 When the page reconnects to a Host running another release, a **Service version changed** dialog draws two lines: **Service** from the Host's previous release (gray) to its current release, joined by a thin solid green arrow because the Host already switched, and **Page** from the release this page booted from to the Host's release (gray), joined by an equally thin dashed gray arrow because only a reload completes it. A line shows versions when its two versions differ and commits otherwise. The page applies no plugin update from that release. **Reload to load the new version** loads it; **Not now**, the close control, a mask click, and Escape keep the page at its own release and stop asking about that Host release. When the Host returns to the page's release, the dialog closes and live updates resume.
 
 When the section navigation exceeds the panel's available height, the list scrolls independently of the settings content and keeps the Settings title fixed; in browsers below 840px the strip scrolls along its own axis the same way.
@@ -56,7 +58,7 @@ The Coding Tools switch controls the shared `ui-settings.enabled` preference des
 
 The General page renders the `settings.general.group` list as flat rows matching Appearance: 16px vertical padding, no horizontal inset, tertiary descriptions, and subtle separators between populated rows and groups. Group labels remain level-two headings for assistive navigation without visible header strips. Described selectors move below their labels and align to the trailing edge when the General content width is 520px or less. Group registrations supply a unique `id`, localized `label` (a string or locale-following function), and ascending `order`. Empty group outlets and empty child item outlets hide their groups without preventing later contributions; conditional rows leave no empty separators. Each feature owns its row copy, controls, and settings writes.
 
-For a group component that directly renders its child item outlet, the page draws a divider on each item registration’s final DOM root and removes it from the last non-empty registration. A `null` registration adds no divider. Plugins own the layout and separators inside a registration, including multiple Fragment roots; use element roots for automatic dividers, not plain text or portal-only output.
+For a group component that directly renders its child item outlet, the page draws one divider between two adjacent item registrations and removes the bottom border of each registration’s final DOM root. A `null` registration adds no divider. Plugins own the layout and separators inside a registration, including multiple Fragment roots; use element roots for automatic dividers, not plain text or portal-only output.
 
 Register into an existing group’s item slot to choose its location:
 
@@ -114,7 +116,11 @@ The onboarding ledger projects in ascending order and mounts exactly one step at
 
 An absent main Session does not start automatic onboarding while Settings is open. Archiving the selected Session therefore keeps the management page visible; explicitly requested onboarding remains available.
 
-Access: the settings shell and the `settings.open` shortcut are registered only while the current Peer may call `settings/describe`. The owner always has access.
+### Opening Settings from another plugin
+
+Other Client plugins read the optional `settingsNavigation` service through `ctx.get` and call `open({ section })` to open the dialog on a `settings.section` id; an unknown id opens the default section. The service exists with the settings shell, so it is absent when the current Peer lacks access.
+
+Access: the settings shell, `settingsNavigation`, and the `settings.open` shortcut are registered only while the current Peer may call `settings/describe`. The owner always has access.
 
 -----
 
@@ -166,7 +172,7 @@ These pages cover the settings surface family and the composition model.
 - [ui-sidebar](../ui-sidebar/README.md) — the sidebar shell hosting the `sidebar.settings` seat.
 - [ui-settings-models](../ui-settings-models/README.md) — the feature package contributing the DeepSeek onboarding step.
 - [settings](../../settings/README.md) — the durable user-settings seam and its file provider.
-- [Slot system standard](../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md) — the composition model behind the ledgers.
+- [Web Client Slots](../../../docs/subsystems/slots.md) — the composition model behind the ledgers.
 
 -----
 

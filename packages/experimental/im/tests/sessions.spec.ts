@@ -1,7 +1,8 @@
-/** `ctx.im.sessions`: records, durable delivery, reset/stop/bind/of, ephemeral disposal and restart recovery. */
+/** `ctx.im.sessions`: records, durable delivery, reset/stop/setChat/of, ephemeral disposal and restart recovery. */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from '@deepseek-ai/cordis-plugin-im-core'
-import { type SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import {
   ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImMessage, type ImSessionSpec,
 } from '../src/api.ts'
@@ -12,7 +13,6 @@ import {
   boot, cleanRoots, COMPOSITION, delivery, insertions, messagesDelivery, recovered, storedDeliveryIds,
   tamperDeliveries, type SessionsHarness,
 } from './support/sessions-harness.ts'
-import { brandString } from '@deepseek-ai/dsh-brand'
 
 const open: SessionsHarness[] = []
 
@@ -45,13 +45,15 @@ function message(text: string, seq = 1): ImMessage {
 }
 
 /** A session spec owned by the conversation plugin for the test chat. */
-function spec(patch: Partial<ImSessionSpec> = {}): ImSessionSpec {
+function spec(patch: Omit<Partial<ImSessionSpec>, 'chat'> & { chat?: ImChatKey | undefined } = {}): ImSessionSpec {
+  const { chat: patchChat, ...rest } = patch
+  const chat = 'chat' in patch ? patchChat : CHAT.key
   return {
     key: `conv:${CHAT.key}`,
     owner: 'conversation',
     composition: COMPOSITION,
-    bindings: [{ chat: CHAT.key, writable: true, home: true }],
-    ...patch,
+    ...chat === undefined ? {} : { chat },
+    ...rest,
   }
 }
 
@@ -71,15 +73,20 @@ describe('ImSessions records', () => {
     expect(record.generation).toBe(0)
     expect(record.key).toBe(`conv:${CHAT.key}`)
     expect(record.owner).toBe('conversation')
-    expect(record.bindings).toEqual([{ chat: CHAT.key, writable: true, home: true }])
+    expect(record.chat).toBe(CHAT.key)
     expect(harness.created).toEqual([record])
     expect(harness.host.get(record.sessionId)).toBe(record)
 
-    const again = await harness.host.ensure(spec({ composition: { ...COMPOSITION, model: 'other' }, output: 'summary' }))
+    const again = await harness.host.ensure(spec({
+      composition: { ...COMPOSITION, model: 'other' },
+      output: 'summary',
+      meta: { tag: 'v1' },
+    }))
     expect(again.sessionId).toBe(record.sessionId)
     expect(again.generation).toBe(0)
     expect(again.composition.model).toBe('other')
     expect(again.output).toBe('summary')
+    expect(again.meta).toEqual({ tag: 'v1' })
     expect(harness.created).toEqual([record])
     expect(harness.host.get('nope')).toBeUndefined()
   })
@@ -103,9 +110,9 @@ describe('ImSessions records', () => {
     const harness = await booted()
     const conversation = await harness.host.ensure(spec())
     const task = await harness.host.ensure(spec({
-      key: 'task:1', owner: 'tasks', parent: conversation.sessionId, bindings: [{ chat: CHAT.key, writable: false }],
+      key: 'task:1', owner: 'tasks', parent: conversation.sessionId, chat: CHAT.key,
     }))
-    const other = await harness.host.ensure(spec({ key: 'oneshot:1', owner: 'oneshot', bindings: [] }))
+    const other = await harness.host.ensure(spec({ key: 'oneshot:1', owner: 'oneshot', chat: undefined }))
 
     expect(harness.host.list().map(record => record.key)).toEqual([conversation.key, task.key, other.key])
     expect(harness.host.list({ owner: 'tasks' })).toEqual([task])
@@ -114,17 +121,58 @@ describe('ImSessions records', () => {
     expect(harness.host.list({ chat: ImChatKey('fake:bot', 'elsewhere') })).toEqual([])
   })
 
-  it('rewrites bindings through bind', async () => {
+  it('rewrites the default chat through setChat', async () => {
     const harness = await booted()
     const record = await harness.host.ensure(spec())
-    expect(harness.host.forChat(ImChatKey('fake:bot', 'other'))).toEqual([])
+    const other = ImChatKey('fake:bot', 'other')
+    expect(harness.host.forChat(other)).toEqual([])
 
-    await harness.host.bind(record.sessionId, [{ chat: ImChatKey('fake:bot', 'other'), writable: true, home: true }])
+    const updated = await harness.host.setChat(record.sessionId, other)
+    expect(updated.chat).toBe(other)
     expect(harness.host.forChat(CHAT.key)).toEqual([])
-    expect(harness.host.forChat(ImChatKey('fake:bot', 'other'))).toEqual([harness.host.get(record.key)])
-    expect(harness.host.get(record.key)?.bindings).toEqual([{ chat: ImChatKey('fake:bot', 'other'), writable: true, home: true }])
+    expect(harness.host.forChat(other)).toEqual([harness.host.get(record.key)])
+    expect(harness.host.get(record.key)?.chat).toBe(other)
 
-    await expect(harness.host.bind('missing', [])).rejects.toThrow(/No IM session missing is hosted/)
+    const cleared = await harness.host.setChat(record.key, undefined)
+    expect(cleared.chat).toBeUndefined()
+    expect('chat' in cleared).toBe(false)
+    expect(harness.host.forChat(other)).toEqual([])
+
+    await expect(harness.host.setChat('missing', other)).rejects.toThrow(/No IM session missing is hosted/)
+  })
+
+  it('rejects v1 im_sessions units and strips unknown fields on v2 rows without fabricating chat', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await booted({ pool })
+    await first.close()
+    open.splice(open.indexOf(first), 1)
+
+    // v1 unit stamps are no longer accepted by `im_sessions` v2.
+    pool.versions.set('im_sessions', 1)
+    await expect(booted({ pool })).rejects.toThrow()
+
+    // On a v2 unit, a record carrying stale `bindings` without `chat` strips `bindings` and leaves `chat` undefined
+    // rather than widening permissions to an unverified group chat.
+    pool.versions.set('im_sessions', 2)
+    const tables = pool.media.get('im_sessions')!.tables
+    const sessionsTable = new Map<string, unknown>()
+    tables.set('sessions', sessionsTable)
+    sessionsTable.set('k-legacy-row', {
+      key: 'k-legacy-row',
+      owner: 'conversation',
+      sessionId: sessionIdOf('k-legacy-row', 0),
+      composition: COMPOSITION,
+      generation: 0,
+      createdAt: 1,
+      lastActiveAt: 2,
+      bindings: [{ chat: ImChatKey('fake:bot', 'c1'), writable: false, thread: 't1' }],
+    })
+
+    const second = await booted({ pool })
+    const loaded = second.host.get('k-legacy-row')
+    expect(loaded).toBeDefined()
+    expect(loaded?.chat).toBeUndefined()
+    expect('bindings' in (loaded ?? {})).toBe(false)
   })
 
   it('refuses a session id that exists outside the IM store', async () => {
@@ -155,31 +203,31 @@ describe('ImSessions records', () => {
     expect(harness.host.of(record.sessionId)).toBe(harness.host.get(record.key))
 
     const child = await harness.ctx.agents.create({
-      sessionId: brandString<SessionId>('child-1'), meta: { parentSession: record.sessionId, origin: 'subagent' },
+      sessionId: SessionId('child-1'), meta: { parentSession: record.sessionId, origin: 'subagent' },
     })
     expect(harness.host.of(child.agent.session.id)).toBe(harness.host.get(record.key))
-    expect(harness.host.of(brandString<SessionId>('unknown'))).toBeUndefined()
+    expect(harness.host.of(SessionId('unknown'))).toBeUndefined()
 
     // An ordinary fork that retained its source id was never delegated the source's chat.
     const fork = await harness.ctx.agents.create({
-      sessionId: brandString<SessionId>('fork-1'), meta: { parentSession: record.sessionId },
+      sessionId: SessionId('fork-1'), meta: { parentSession: record.sessionId },
     })
     expect(harness.host.of(fork.agent.session.id)).toBeUndefined()
 
     // A side conversation of a hosted session, and its own subagents, take no chat from the source.
     const side = await harness.ctx.agents.create({
-      sessionId: brandString<SessionId>('side-1'), meta: { parentSession: record.sessionId, origin: 'side' },
+      sessionId: SessionId('side-1'), meta: { parentSession: record.sessionId, origin: 'side' },
     })
     const sideChild = await harness.ctx.agents.create({
-      sessionId: brandString<SessionId>('side-child-1'), meta: { parentSession: side.agent.session.id, origin: 'subagent' },
+      sessionId: SessionId('side-child-1'), meta: { parentSession: side.agent.session.id, origin: 'subagent' },
     })
     expect(harness.host.of(side.agent.session.id)).toBeUndefined()
     expect(harness.host.of(sideChild.agent.session.id)).toBeUndefined()
 
     // A parent cycle terminates instead of looping forever.
-    await harness.ctx.agents.create({ sessionId: brandString<SessionId>('loop-a'), meta: { parentSession: brandString<SessionId>('loop-b'), origin: 'subagent' } })
-    await harness.ctx.agents.create({ sessionId: brandString<SessionId>('loop-b'), meta: { parentSession: brandString<SessionId>('loop-a'), origin: 'subagent' } })
-    expect(harness.host.of(brandString<SessionId>('loop-a'))).toBeUndefined()
+    await harness.ctx.agents.create({ sessionId: SessionId('loop-a'), meta: { parentSession: SessionId('loop-b'), origin: 'subagent' } })
+    await harness.ctx.agents.create({ sessionId: SessionId('loop-b'), meta: { parentSession: SessionId('loop-a'), origin: 'subagent' } })
+    expect(harness.host.of(SessionId('loop-a'))).toBeUndefined()
   })
 })
 
@@ -285,7 +333,7 @@ describe('delivery', () => {
     expect(await insertions(harness, record.sessionId)).toHaveLength(1)
   })
 
-  it('keeps a binding committed while an admission awaits the formatter', async () => {
+  it('keeps a default chat update committed while an admission awaits the formatter', async () => {
     const harness = await booted()
     const other = ImChatKey('fake:bot', 'other')
     await harness.host.ensure(spec())
@@ -294,15 +342,13 @@ describe('delivery', () => {
     const admitting = harness.host.deliver(`conv:${CHAT.key}`, messagesDelivery('steer', [message('first')]))
     await hold.entered
 
-    // A second chat's message binds its chat while the first admission is still inside the formatter.
-    await harness.host.ensure(spec({
-      bindings: [{ chat: CHAT.key, writable: true, home: true }, { chat: other, writable: true }],
-    }))
+    // A chat reassignment lands while the first admission is still inside the formatter.
+    await harness.host.setChat(`conv:${CHAT.key}`, other)
     hold.release()
     await admitting
 
-    // The admission's own write must keep the binding that landed while it awaited.
-    expect(harness.host.get(`conv:${CHAT.key}`)?.bindings.map(binding => binding.chat)).toEqual([CHAT.key, other])
+    // The admission's own write must keep the default chat that landed while it awaited.
+    expect(harness.host.get(`conv:${CHAT.key}`)?.chat).toBe(other)
   })
 
   it('retries a recorded intent whose first admission failed', async () => {
@@ -583,7 +629,7 @@ describe('reset', () => {
     expect(second.host.pendingDeliveries()).toBe(0)
   })
 
-  it('serializes recover() behind an in-flight reset() without duplicating events or dropping concurrent bindings', async () => {
+  it('serializes recover() behind an in-flight reset() without duplicating events or dropping concurrent chat updates', async () => {
     const harness = await booted({ withoutStart: true })
     const origOpen = harness.ctx.storageDomain.open.bind(harness.ctx.storageDomain)
     let blockNextSessionPut = false
@@ -614,23 +660,17 @@ describe('reset', () => {
 
     // `this.resets` now holds the receipt while `save(next)` is paused inside `reset()`'s write/serial lock.
     harness.host.retry()
-    const bindPromise = harness.host.bind(record.key, [
-      { chat: CHAT.key, writable: true, home: true },
-      { chat: ImChatKey('fake:bot', 'other'), writable: false },
-    ])
+    const setChatPromise = harness.host.setChat(record.key, ImChatKey('fake:bot', 'other'))
     await Promise.resolve()
     await Promise.resolve()
     releaseSessionPut?.()
 
     await resetPromise
-    await bindPromise
+    await setChatPromise
     await harness.host.whenRecovered()
 
     expect(harness.host.get(record.key)?.generation).toBe(1)
-    expect(harness.host.get(record.key)?.bindings).toEqual([
-      { chat: CHAT.key, writable: true, home: true },
-      { chat: ImChatKey('fake:bot', 'other'), writable: false },
-    ])
+    expect(harness.host.get(record.key)?.chat).toBe(ImChatKey('fake:bot', 'other'))
     expect(harness.resets).toHaveLength(1)
     expect(harness.created).toHaveLength(2)
   })
@@ -826,7 +866,7 @@ describe('recovery', () => {
     open.splice(open.indexOf(first), 1)
 
     const second = await booted({ pool: first.pool, root: first.root, withoutStart: true })
-    tamperDeliveries(second.pool, stored => ({ ...stored, session: brandString<SessionId>('im-gone') }))
+    tamperDeliveries(second.pool, stored => ({ ...stored, session: SessionId('im-gone') }))
     const warn = vi.spyOn(second.ctx.logger, 'warn')
     await second.host.start()
     await recovered(second)

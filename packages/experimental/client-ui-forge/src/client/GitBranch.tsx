@@ -1,5 +1,5 @@
 /** Composer branch entry and local Git actions, sharing Forge's checkout and changes view. */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, type ChangeEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconCloseOutlineRegular,
@@ -8,13 +8,13 @@ import {
   Input, Menu, MenuItemButton,
   Modal, StateDot, TextArea, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ForgeBranches, ForgeGitFile, ForgeGitStatus, ForgeGitTarget } from '../types.ts'
 import type { NS, ForgePanelKey } from './locales.ts'
 import type { PanelSnapshot } from './source.ts'
-import { WorktreeToggle, type WorktreeToggleInjected } from './WorktreeToggle.tsx'
+import type {} from '@deepseek-ai/dsh-client-ui-worktree/client'
 import { RefreshGlyph } from './RefreshGlyph.tsx'
 import css from './GitBranch.module.css'
 
@@ -30,13 +30,11 @@ export interface GitBranchInjected {
   readonly viewChanges: () => void
   /** Open Forge's checkout status and refresh controls. */
   readonly viewCheckout: () => void
-  /** New Session worktree actions, using the same checkout snapshot. */
-  readonly worktree: Omit<WorktreeToggleInjected, 'hooks'>
   readonly report: (key: ForgePanelKey, params?: Readonly<Record<string, string>>) => void
 }
 
 /** Standard Session and locale props plus the entry's own injection. */
-export type GitBranchProps = InjectFace<GitBranchInjected> & PropsLocale<typeof NS>
+export type GitBranchProps = InjectFace<GitBranchInjected> & PropsRenderFactories & PropsLocale<typeof NS>
   & Pick<PropsRuntime<'conversation.composer.dock'>, 'useSession' | 'useAccess'>
 
 /** Split a repository-relative path into its base file name and parent directory. */
@@ -77,7 +75,8 @@ function statusToneOf(file: ForgeGitFile): string {
  * @returns the branch entry with its Git dialog.
  */
 export function GitBranch({
-  usePanel, useSession, useAccess, read, branches, commit, push, switchBranch, generate, viewChanges, viewCheckout, worktree, report, t,
+  usePanel, useSession, useAccess, read, branches, commit, push, switchBranch, generate,
+  viewChanges, viewCheckout, renderFactorySlot, report, t,
 }: GitBranchProps): ReactNode {
   const checkout = usePanel(snapshot => snapshot.state?.checkout)
   const worktreeRequest = usePanel(snapshot => snapshot.state?.worktree.request)
@@ -161,34 +160,22 @@ export function GitBranch({
     if (selectAllRef.current !== null) selectAllRef.current.indeterminate = someVisibleSelected
   }, [someVisibleSelected, allVisibleSelected, visibleFiles.length, open])
 
-  if (checkout?.state === 'failed') return <Tooltip label={checkout.message} side="top" portal>
-    <button type="button" className={css.trigger} aria-label={t('checkout.failed')} data-forge-git="" onClick={viewCheckout}>
-      <IconInfoOutlineRegular size={14} /><span className={css.branch}>{t('checkout.failed')}</span>
-    </button>
-  </Tooltip>
-  if (!known) return null
-  const name = current === null ? checkout.checkout.branch ?? checkout.checkout.commit ?? t('checkout.detached')
-    : current.branch ?? current.head?.slice(0, 7) ?? t('checkout.detached')
-  const entryLabel = t('git.entry', { branch: name })
-  const entryTip = worktreeRequest ? `${entryLabel} · ${t('worktree.label')} · ${worktreeRequest.from === null
-    ? t('worktree.baseHead') : t('worktree.base', { branch: worktreeRequest.from })}` : entryLabel
   const blocked = running ? t('git.busy') : current?.blocker === 'read-only' ? t('git.readOnly')
     : current?.blocker === 'outside-writable-root' ? t('git.outside') : null
   const locked = blocked !== null || pending || loading || readError !== null || current === null
   const remote = current === null ? '' : chosenRemote !== null && current.remotes.includes(chosenRemote) ? chosenRemote
     : current.remotes.find(candidate => current.upstream?.startsWith(`${candidate}/`))
       ?? (current.remotes.includes('origin') ? 'origin' : current.remotes[0] ?? '')
-  const paths = current?.files.filter(file => selected.has(file.path)).map(file => file.path) ?? []
+  const paths = useMemo(() => current?.files.filter(file => selected.has(file.path)).map(file => file.path) ?? [],
+    [current, selected])
   const conflicted = current?.files.some(file => file.conflicted) === true
   const matchingBranches = branchList?.ok
     ? branchList.value.branches.filter(branch => branch.toLowerCase().includes(query.trim().toLowerCase())) : []
   const pushable = !locked && canPush && remote !== '' && current.branch !== null && current.head !== null
   const committable = !locked && canCommit && !conflicted && paths.length > 0 && message.trim() !== ''
   const switchReason = blocked ?? (current !== null && current.files.length > 0 ? t('git.dirtySwitch') : null)
-  const branchLabel = current?.branch ?? name
-  const branchTip = t('git.branchTip', { branch: branchLabel, reason: switchReason ?? t('git.switch') })
-  const close = (): void => { setOpen(false); setBranchMenu(false); setRemoteMenu(false) }
-  const run = async (work: () => Promise<void>, kind: 'write' | 'generate' = 'write'): Promise<void> => {
+  const close = useCallback((): void => { setOpen(false); setBranchMenu(false); setRemoteMenu(false) }, [])
+  const run = useCallback(async (work: () => Promise<void>, kind: 'write' | 'generate' = 'write'): Promise<void> => {
     if (pending || current === null) return
     setOperation(kind)
     setError(null)
@@ -200,8 +187,8 @@ export function GitBranch({
       await reload(new AbortController().signal)
       setOperation(null)
     }
-  }
-  const commitSelected = (andPush: boolean): void => {
+  }, [current, pending, reload, t])
+  const commitSelected = useCallback((andPush: boolean): void => {
     if (!committable) return
     void run(async () => {
       const result = await commit(current, paths, message)
@@ -214,8 +201,8 @@ export function GitBranch({
       if (!pushed.ok) { setError(`${t('git.committedPushFailed')} ${pushed.error.message}`); return }
       report('git.pushed')
     })
-  }
-  const pickBranch = (branch: string): void => {
+  }, [commit, committable, current, message, paths, push, read, remote, report, run, t])
+  const pickBranch = useCallback((branch: string): void => {
     setBranchMenu(false); setQuery('')
     if (current === null || branch === current.branch || locked || switchReason !== null) return
     void run(async () => {
@@ -223,7 +210,7 @@ export function GitBranch({
       if (!result.ok) { setError(t('git.failed', { message: result.error.message })); return }
       report('git.switched', { branch })
     })
-  }
+  }, [current, locked, report, run, switchBranch, switchReason, t])
   const toggleSelectAllVisible = (checked: boolean): void => {
     setSelected((value) => {
       const next = new Set(value)
@@ -235,6 +222,10 @@ export function GitBranch({
     })
   }
   const title = t('git.title')
+  const selectRemote = useCallback((candidate: string) => {
+    setChosenRemote(candidate)
+    setRemoteMenu(false)
+  }, [])
   const hasChanges = current !== null && current.files.length > 0
   const isClean = current !== null && current.files.length === 0 && readError === null
   const fileFilterActive = trimmedFileQuery !== ''
@@ -245,6 +236,49 @@ export function GitBranch({
     ? t('git.filesFiltered', { matched: visibleFiles.length, total: current.files.length })
     : t('git.files', { count: current?.files.length ?? 0 })
 
+  const captureEscape = useCallback((event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !branchMenu && !remoteMenu && fileQuery !== '') {
+      event.preventDefault()
+      event.stopPropagation()
+      setFileQuery('')
+    }
+  }, [branchMenu, fileQuery, remoteMenu, setFileQuery])
+  const closeBranchMenu = useCallback(() => { setBranchMenu(false) }, [setBranchMenu])
+  const editQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [setQuery])
+  const refresh = useCallback(() => { void reload(new AbortController().signal) }, [reload])
+  const showChanges = useCallback(() => { close(); viewChanges() }, [close, viewChanges])
+  const generateMessage = useCallback(() => {
+    if (current === null) return
+    void run(async () => {
+      const result = await generate(current, paths)
+      if (result.ok) setMessage(result.value)
+      else setError(t('git.generateFailed', { message: result.error.message }))
+    }, 'generate')
+  }, [current, generate, paths, run, setError, setMessage, t])
+  const editMessage = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => { setMessage(event.target.value) }, [setMessage])
+  const closeRemoteMenu = useCallback(() => { setRemoteMenu(false) }, [setRemoteMenu])
+  const pushBranch = useCallback(() => {
+    if (current === null) return
+    void run(async () => {
+      const result = await push(current, remote)
+      if (result.ok) report('git.pushed'); else setError(t('git.failed', { message: result.error.message }))
+    })
+  }, [current, push, remote, report, run, setError, t])
+  const commitOnly = useCallback(() => { commitSelected(false) }, [commitSelected])
+  const commitAndPush = useCallback(() => { commitSelected(true) }, [commitSelected])
+  if (checkout?.state === 'failed') return <Tooltip label={checkout.message} side="top" portal>
+    <button type="button" className={css.trigger} aria-label={t('checkout.failed')} data-forge-git="" onClick={viewCheckout}>
+      <IconInfoOutlineRegular size={14} /><span className={css.branch}>{t('checkout.failed')}</span>
+    </button>
+  </Tooltip>
+  if (!known) return null
+  const name = current === null ? checkout.checkout.branch ?? checkout.checkout.commit ?? t('checkout.detached')
+    : current.branch ?? current.head?.slice(0, 7) ?? t('checkout.detached')
+  const entryLabel = t('git.entry', { branch: name })
+  const entryTip = worktreeRequest ? `${entryLabel} · ${t('worktree.label')} · ${worktreeRequest.from === null
+    ? t('worktree.baseHead') : t('worktree.base', { branch: worktreeRequest.from })}` : entryLabel
+  const branchLabel = current?.branch ?? name
+  const branchTip = t('git.branchTip', { branch: branchLabel, reason: switchReason ?? t('git.switch') })
   return <>
     <Tooltip label={entryTip} side="top" portal>
       <button type="button" className={css.trigger} aria-haspopup="dialog" aria-expanded={open}
@@ -256,13 +290,7 @@ export function GitBranch({
       </button>
     </Tooltip>
     <Modal open={open} title={title} onClose={close} surface="opaque" headless className={clsx(css.dialog, hasChanges && css.withChanges)}
-      onKeyDownCapture={(event) => {
-        if (event.key === 'Escape' && !branchMenu && !remoteMenu && fileQuery !== '') {
-          event.preventDefault()
-          event.stopPropagation()
-          setFileQuery('')
-        }
-      }}>
+      onKeyDownCapture={captureEscape}>
       <div className={css.body} data-forge-git-panel="" aria-busy={pending || loading}>
         <header className={css.header}>
           <h2>{title}</h2>
@@ -271,7 +299,7 @@ export function GitBranch({
         </header>
         <div className={css.content}>
           <div className={css.toolbar}>
-            <Menu open={branchMenu} portal dense onClose={() => { setBranchMenu(false) }}
+            <Menu open={branchMenu} portal dense onClose={closeBranchMenu}
               className={css.branchMenu} listClassName={css.menu} anchor={(
                 <Tooltip label={branchTip} portal side="bottom">
                   <span className={css.branchAnchor}>
@@ -287,14 +315,12 @@ export function GitBranch({
               )}>
               <div className={css.search} data-forge-branch-search=""><Input className={clsx(css.searchInput)} icon={<IconSearchOutlineRegular size={14} />}
                 aria-label={t('git.search')} placeholder={t('git.search')} value={query}
-                onChange={(event) => { setQuery(event.target.value) }} /></div>
+                onChange={editQuery} /></div>
               {branchList === null ? <div className={css.hint}><StateDot state="ongoing" /></div>
                 : !branchList.ok ? <div className={css.hint} role="alert">{t('toast.branchesFailed')}</div>
                   : matchingBranches.length === 0 ? <p className={css.menuEmpty} role="status">{t('git.noBranches')}</p>
                     : matchingBranches.map(branch => (
-                      <MenuItemButton key={branch} current={branch === current?.branch} onSelect={() => { pickBranch(branch) }}>
-                        <span className={css.branchOption} data-forge-branch-name="">{branch}</span>
-                      </MenuItemButton>
+                      <GitOption key={branch} branch current={branch === current?.branch} value={branch} onPick={pickBranch} />
                     ))}
             </Menu>
             {current !== null && current.upstream !== null && current.ahead !== null
@@ -311,13 +337,13 @@ export function GitBranch({
             <div className={css.tools}>
               <Tooltip label={t('diff.refresh')} portal side="bottom">
                 <Button size="sm" className={css.iconAction} aria-label={t('diff.refresh')} disabled={pending || loading}
-                  icon={<RefreshGlyph busy={loading} size={15} />} onClick={() => { void reload(new AbortController().signal) }} />
+                  icon={<RefreshGlyph busy={loading} size={15} />} onClick={refresh} />
               </Tooltip>
               <Button size="sm" variant="outline" className={css.viewChanges} icon={<IconFilesDiffOutlineRegular size={14} />}
-                onClick={() => { close(); viewChanges() }}>{t('git.changes')}</Button>
+                onClick={showChanges}>{t('git.changes')}</Button>
             </div>
           </div>
-          <WorktreeToggle usePanel={usePanel} {...worktree} showCurrentBranch={false} t={t} />
+          {renderFactorySlot('worktree.toggle', { showCurrentBranch: false }, { fallback: null })}
           {blocked !== null && <p className={css.hint} role="status">{blocked}</p>}
           {readError !== null && <p className={css.error} role="alert">{t('git.statusFailed', { message: readError })}</p>}
           {error !== null && <p className={css.error} role="alert">{error}</p>}
@@ -403,15 +429,11 @@ export function GitBranch({
                   </Tooltip>
                   <Button size="sm" variant="outline" className={css.generate} icon={<IconSparkleRegular size={14} />}
                     disabled={pending || running || loading || readError !== null || !canGenerate || paths.length === 0}
-                    onClick={() => { void run(async () => {
-                      const result = await generate(current, paths)
-                      if (result.ok) setMessage(result.value)
-                      else setError(t('git.generateFailed', { message: result.error.message }))
-                    }, 'generate') }}>{t(operation === 'generate' ? 'git.generating' : 'git.generate')}</Button>
+                    onClick={generateMessage}>{t(operation === 'generate' ? 'git.generating' : 'git.generate')}</Button>
                 </div>
                 <div className={css.editor}>
                   <TextArea id={messageId} className={css.message} value={message} rows={4} disabled={pending}
-                    placeholder={t('git.messagePlaceholder')} onChange={(event) => { setMessage(event.target.value) }} />
+                    placeholder={t('git.messagePlaceholder')} onChange={editMessage} />
                   <div className={css.editBottom}>
                     <IconBranchOutlineRegular size={14} />
                     <span className={css.destination}>{branchLabel}</span>
@@ -431,28 +453,26 @@ export function GitBranch({
           <div className={css.footer}>
             <div className={css.footerStart}>
               {remote === '' ? <span className={css.hint}>{t('git.noRemote')}</span> : <Menu
-                open={remoteMenu} portal dense onClose={() => { setRemoteMenu(false) }} anchor={(
+                open={remoteMenu} portal dense onClose={closeRemoteMenu} anchor={(
                   <button type="button" className={css.remoteTrigger} disabled={pending} aria-haspopup="menu" aria-expanded={remoteMenu}
                     onClick={() => { setRemoteMenu(value => !value) }}>
                     <IconRemoteConnectionOutlineRegular size={14} />
                     <span>{t('git.remote', { remote })}</span>
                     <IconChevronDownOutlineRegular size={12} />
                   </button>
-                )}>{current.remotes.map(candidate => <MenuItemButton key={candidate} current={remote === candidate}
-                  onSelect={() => { setChosenRemote(candidate); setRemoteMenu(false) }}>{candidate}</MenuItemButton>)}</Menu>}
+                )}>{current.remotes.map(candidate => (
+                  <GitOption key={candidate} current={remote === candidate} value={candidate} onPick={selectRemote} />
+                ))}</Menu>}
               <Button size="sm" variant="outline" className={css.footerButton} icon={<IconUploadOutlineRegular size={14} />}
-                disabled={!pushable} onClick={() => { void run(async () => {
-                  const result = await push(current, remote)
-                  if (result.ok) report('git.pushed'); else setError(t('git.failed', { message: result.error.message }))
-                }) }}>{t('git.push')}</Button>
+                disabled={!pushable} onClick={pushBranch}>{t('git.push')}</Button>
             </div>
             {hasChanges && <div className={css.actions}>
               {pending && <StateDot state="ongoing" />}
               <Button size="sm" variant={remote === '' ? 'primary' : 'outline'} className={css.footerButton} disabled={!committable}
-                onClick={() => { commitSelected(false) }}>{t('git.commit')}</Button>
+                onClick={commitOnly}>{t('git.commit')}</Button>
               {remote !== '' && (
                 <Button size="sm" variant="primary" className={css.footerButton} disabled={!committable || !canPush || current.branch === null}
-                  onClick={() => { commitSelected(true) }}>{t('git.commitPush')}</Button>
+                  onClick={commitAndPush}>{t('git.commitPush')}</Button>
               )}
             </div>}
           </div>
@@ -460,4 +480,16 @@ export function GitBranch({
       </div>
     </Modal>
   </>
+}
+
+function GitOption({ value, current, onPick, branch = false }: {
+  value: string
+  current: boolean
+  onPick: (value: string) => void
+  branch?: boolean
+}): ReactNode {
+  const select = useCallback(() => { onPick(value) }, [onPick, value])
+  return <MenuItemButton current={current} onSelect={select}>
+    {branch ? <span className={css.branchOption} data-forge-branch-name="">{value}</span> : value}
+  </MenuItemButton>
 }

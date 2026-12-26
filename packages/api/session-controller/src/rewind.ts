@@ -11,7 +11,12 @@ export interface RewindCut {
 /** Newest retractable turn-opening messages exposed by the rewind command. */
 export const REWIND_RECENT_LIMIT = 5
 
-/** The newest first-human message of each Turn. */
+/**
+ * Find recent turn-opening human messages, excluding steering input.
+ * @param events - Session events in log order.
+ * @param limit - Number of recent turn openers to retain.
+ * @returns IDs eligible for the recency check.
+ */
 export function recentRetractableUserMessageIds(
   events: readonly SessionEvent[],
   limit = REWIND_RECENT_LIMIT,

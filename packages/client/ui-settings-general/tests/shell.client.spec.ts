@@ -11,6 +11,7 @@ import { createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-clie
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { inject } from '../src/client/index.ts'
 import type { SettingsRootInjected } from '../src/client/shell-contract.ts'
+import { createSettingsShellStore } from '../src/client/shell-store.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
 import { SettingsPage } from '../src/client/SettingsPage.tsx'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -212,7 +213,7 @@ describe('ui-settings-general shell', () => {
   }, COLD_BOOT_TIMEOUT_MS)
 
   it('declares its services', () => {
-    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'layout', 'settingsSearch', 'modules', 'remoteAccess'])
+    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'remote:settings', 'configForms', 'shortcuts', 'layout', 'settingsSearch', 'modules', 'remoteAccess'])
   })
 
   it('occupies sidebar.settings and shell.overlay, and declares every child slot', async ({ start }) => {
@@ -234,6 +235,16 @@ describe('ui-settings-general shell', () => {
       expect(c.ctx.layout.panelInfo.getSnapshot().activePanelId).toBe(page)
     }
     disposeTask()
+  })
+
+  it('opens the shared settings dialog on a section through settingsNavigation and withdraws it with the shell', async ({ start }) => {
+    const c = await start()
+    const store = c.ctx.slots.entries('sidebar.settings')[0]!.store as ReturnType<typeof createSettingsShellStore>
+    c.ctx.settingsNavigation.open({ section: 'models' })
+    expect(store.create().getSnapshot()).toMatchObject({ open: true, activeId: 'models' })
+    await c.unload(SELF)
+    await c.flush()
+    expect(c.ctx.get('settingsNavigation')).toBeUndefined()
   }, COLD_BOOT_TIMEOUT_MS)
 
   withoutSettingsAccess('leaves sidebar.settings unoccupied while the current Peer may not read the settings description', async ({ start }) => {

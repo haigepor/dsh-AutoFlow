@@ -1,6 +1,6 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { MemorySessionDataService, createInboxStub, createUnpublishedSession, unsupportedModel, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createInboxStub, createUnpublishedSession, unsupportedModel, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -487,10 +487,10 @@ describe('dsh-tool-workflow', () => {
       const parent: Agent = {
         id: session.id, options: {}, session, model: unsupportedModel(),
         inbox: createInboxStub(), status: 'idle', ctx,
-        send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
+        send: () => {}, wake: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
         runMaintenance: task => task(new AbortController().signal), whenIdle: () => Promise.resolve(),
       }
-      await ctx.agents.register(parent)
+      await registerTestAgent(ctx, parent)
       return { ctx, engine, parent, session }
     }
 
@@ -671,7 +671,7 @@ describe('dsh-tool-workflow', () => {
       await ctx.plugin(SubagentRuntime)
       ctx.subagents.registerProvider({
         name: 'spawn',
-        capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+        capabilities: { agentOptions: true, agentPreset: false, depthLimit: true },
         inheritsParentContext: false,
         start: () => Promise.reject(new Error('the parked-script fixture must not start a child')),
       })
@@ -709,7 +709,7 @@ describe('dsh-tool-workflow', () => {
       await ctx.plugin(SubagentRuntime)
       ctx.subagents.registerProvider({
         name: 'spawn',
-        capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+        capabilities: { agentOptions: true, agentPreset: false, depthLimit: true },
         inheritsParentContext: false,
         start: () => Promise.reject(new Error('the scriptonly fixture must not start a child')),
       })
@@ -720,10 +720,10 @@ describe('dsh-tool-workflow', () => {
       const parent: Agent = {
         id: session.id, options: {}, session, model: unsupportedModel(),
         inbox: createInboxStub(), status: 'idle', ctx,
-        send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
+        send: () => {}, wake: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
         runMaintenance: task => task(new AbortController().signal), whenIdle: () => Promise.resolve(),
       }
-      await ctx.agents.register(parent)
+      await registerTestAgent(ctx, parent)
 
       const result = await execute(ctx, {
         script: 'log("halfway")\nreturn { ok: true }',

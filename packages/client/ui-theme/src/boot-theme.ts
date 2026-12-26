@@ -6,7 +6,7 @@
  * that the client presenters adopt.
  */
 
-import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
+import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver/types'
 import {
   DEFAULT_ACCENT, DEFAULT_CORNER_PRESET, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE,
   DEFAULT_GLIDE_DURATION, DEFAULT_PREFERENCE, DEFAULT_SESSION_LOADER, DEFAULT_THEME_SET,

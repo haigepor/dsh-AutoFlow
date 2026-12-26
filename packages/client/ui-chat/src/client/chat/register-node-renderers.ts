@@ -4,7 +4,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { PerformanceUsageMode } from '../../chat-settings.ts'
 import { NS } from '../locale.ts'
 import { AssistantNodeView, type AssistantNodeInjected } from './AssistantNodeView.tsx'
-import { sessionFilePath } from '../file-path.ts'
+import { sessionExecutionHost, sessionFilePath } from '../file-path.ts'
 import { AssistantContent } from './AssistantContent.tsx'
 import { UserPreview } from './UserContent.tsx'
 import { CommandNodeView, ManualCompactionNodeView } from './CommandNodeView.tsx'
@@ -71,6 +71,7 @@ export function registerChatNodeRenderers(
     },
     inject: (sessionId): AssistantNodeInjected => ({
       resolveFilePath: sessionFilePath(ctx, sessionId),
+      resolveFileHost: () => sessionExecutionHost(ctx, sessionId)?.id,
       fileMentions: (owner, getFileTriggerProps) => ctx.get('chatFileMentions')?.forClosing(owner, sessionId, getFileTriggerProps),
     }),
   }, AssistantNodeView))

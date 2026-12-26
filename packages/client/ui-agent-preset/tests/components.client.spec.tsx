@@ -14,6 +14,7 @@ import { AgentPresetComposerSeat } from '../src/client/AgentPresetComposerSeat.t
 import type { AgentPresetComposerSeatProps } from '../src/client/AgentPresetComposerSeat.tsx'
 import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelProps } from '../src/client/AgentPresetLabel.tsx'
+import type { PresetDisplaySource } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatProps } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatState } from '../src/client/seat-store.ts'
@@ -145,8 +146,9 @@ function renderComposerSeat(
   return { ...actions, sessions, store, view, showSession: (sessionId: string) => { view.rerender(seat(sessionId)) } }
 }
 function renderLabel(
-  summary: { blank: boolean; projectionValues?: { agentPreset?: string | null } } | undefined,
+  summary: SummaryView | undefined,
   roster: Partial<AgentPresetSeatState> = {},
+  readLabel: (sessionId: string) => Promise<PresetDisplaySource | null> = async () => null,
   developerToolsEnabled = true,
 ) {
   // The chip and the label read the same roster, metadata included.
@@ -164,6 +166,7 @@ function renderLabel(
     load, select, introduced: vi.fn(), dismissRefusal,
     sessionId,
     useSessions: bindSnapshotSelector(sessions),
+    readLabel,
     useAgentPresetSeat: bindSnapshotSelector(store),
     useDeveloperTools: bindSnapshotSelector(developerTools),
     t: (key: keyof typeof en, params?: Record<string, unknown>) => translate(key, params),
@@ -691,7 +694,7 @@ describe('the session-header label', () => {
   })
 
   it('retains a hidden coding preset’s display name while filtering its menu entry', async () => {
-    renderLabel({ blank: false, projectionValues: { agentPreset: 'ptc' } }, { options: [{ id: 'standard' }, { id: 'ptc' }] }, false)
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'ptc' } }, { options: [{ id: 'standard' }, { id: 'ptc' }] }, undefined, false)
     fireEvent.click(screen.getByRole('button', { name: en.presetPtcName }))
     expect(screen.queryByRole('menuitem', { name: /^PTC mode/ })).toBeNull()
     expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
@@ -754,6 +757,67 @@ describe('the session-header label', () => {
     // The session's own summary is the authority on which preset it runs; the
     // roster only supplies the display name, and its arrival is a later frame.
     expect(screen.getByTitle(en.headerHint).textContent).toBe('standard')
+  })
+
+  it('reads the session-scoped preset label when the roster cannot be read', async () => {
+    const readLabel = vi.fn(async (): Promise<PresetDisplaySource | null> => ({ id: 'ptc' }))
+    renderLabel({
+      blank: true,
+      projectionValues: { agentPreset: 'ptc' },
+    }, { error: 'remote-access/denied', options: [] }, readLabel)
+
+    expect(readLabel).toHaveBeenCalledWith('s1')
+    await waitFor(() => {
+      expect(screen.getByTitle(en.presetPtcDescription).textContent).toBe(en.presetPtcName)
+    })
+    cleanup()
+
+    readLabel.mockResolvedValueOnce({ id: 'ptc', name: 'My workflow', description: 'My description' })
+    renderLabel({
+      blank: true,
+      projectionValues: { agentPreset: 'ptc' },
+    }, { error: 'remote-access/denied', options: [] }, readLabel)
+    await waitFor(() => {
+      expect(screen.getByTitle('My description').textContent).toBe('My workflow')
+    })
+    cleanup()
+
+    readLabel.mockResolvedValueOnce(null)
+    renderLabel({
+      blank: true,
+      projectionValues: { agentPreset: 'mine' },
+    }, { error: 'remote-access/denied', options: [] }, readLabel)
+
+    await waitFor(() => {
+      expect(screen.getByTitle(en.headerHint).textContent).toBe('mine')
+    })
+  })
+
+  it('keeps the recorded id when the session-scoped label read fails', async () => {
+    const readLabel = vi.fn(async (): Promise<PresetDisplaySource | null> => {
+      throw new Error('label unavailable')
+    })
+    renderLabel({
+      blank: true,
+      projectionValues: { agentPreset: 'ptc' },
+    }, { error: 'remote-access/denied', options: [] }, readLabel)
+
+    await waitFor(() => { expect(readLabel).toHaveBeenCalledWith('s1') })
+    expect(screen.getByTitle(en.headerHint).textContent).toBe('ptc')
+  })
+
+  it('ignores a session-scoped label read that settles after unmount', async () => {
+    const pending = Promise.withResolvers<PresetDisplaySource | null>()
+    const readLabel = vi.fn(() => pending.promise)
+    const { view } = renderLabel({
+      blank: true,
+      projectionValues: { agentPreset: 'ptc' },
+    }, { error: 'remote-access/denied', options: [] }, readLabel)
+
+    await waitFor(() => { expect(readLabel).toHaveBeenCalledWith('s1') })
+    view.unmount()
+    pending.resolve({ id: 'ptc' })
+    await act(async () => { await Promise.resolve() })
   })
 
   it('renders nothing, and reads no roster, when the session records no preset', async () => {

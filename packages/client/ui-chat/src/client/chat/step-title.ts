@@ -8,6 +8,7 @@ import { de, en, es, fr, ja, pt, ru, zh, type ChatKey } from '../locale.ts'
 const titles = { de, en, es, fr, ja, pt, ru, zh }
 
 /**
+ * Translate step titles in the language recorded for the group.
  * @param language - preference at the time this group was recorded.
  * @param ui - current UI translator for older conversations.
  * @returns the translator for the heading, not the command or surrounding UI.

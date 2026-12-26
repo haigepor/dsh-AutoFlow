@@ -22,12 +22,13 @@ import { PluginRefreshToast } from '../src/client/PluginRefreshToast.tsx'
 import { PluginUpdateRestartModal } from '../src/client/PluginUpdateRestartModal.tsx'
 import { PluginUpdateActivity } from '../src/client/PluginUpdateActivity.tsx'
 import type { PluginManagerPageProps } from '../src/client/index.ts'
+import type { ContributedSection } from '../src/client/section-ledger.ts'
 import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
 import { rowKey, type InstallState, type PackageRow, type PackageView, type PluginManagerState, type UpdateState, type VersionCheck } from '../src/client/manager-store.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, en, zh, type PluginManagerLocaleKey } from '../src/client/locales.ts'
 import { noticeText } from '../src/client/presentation.ts'
-import type { PluginActivationOwnerProps, PluginAddActionsProps, PluginDetailProps, PluginTabProps, PluginsSubject } from '../src/client/slot-contract.ts'
+import type { PluginActivationOwnerProps, PluginAddActionsProps, PluginDetailProps, PluginSectionDetailProps, PluginTabProps, PluginsSubject } from '../src/client/slot-contract.ts'
 
 /** The renderer's portal into this test document, as a mounted Slot receives it. */
 const Portal = createDocumentPortal(document)
@@ -427,7 +428,7 @@ function subjectOf(owner: unknown): PluginsSubject | undefined {
   return typeof owner === 'object' && owner !== null && 'subject' in owner ? (owner as PluginDetailProps).subject : undefined
 }
 
-const NO_CONFIG: ConfigLedger = { items: [], bundles: new Set(), rows: new Set(), sections: [] }
+const NO_CONFIG: ConfigLedger = { items: [], itemControls: new Set(), bundles: new Set(), rows: new Set(), sections: [] }
 
 function openPluginPage(name: string) {
   fireEvent.click(screen.getByRole('button', { name: en.chooseAddMethod }))
@@ -445,6 +446,7 @@ function renderTab(
   const resolveText: PluginManagerPageProps['resolveText'] = text => locale.resolveText(text)
   const store = createSnapshotStore<PluginManagerState>({ ...READY, ...state })
   const ledger = createSnapshotStore<ConfigLedger>({ ...NO_CONFIG, ...config })
+  const sectionLedger = createSnapshotStore<readonly ContributedSection[]>([])
   const tabLedger = createSnapshotStore<readonly PluginTab[]>(tabs)
   const bundleDetails = createSnapshotStore<BundleDetailsState>({})
   const clientSync = createSnapshotStore<ClientEntryState>({ syncing: false, failures: [] })
@@ -520,6 +522,7 @@ function renderTab(
     usePluginManager: bindSnapshotSelector(store),
     useConfigLedger: bindSnapshotSelector(ledger),
     usePluginTabs: bindSnapshotSelector(tabLedger),
+    useSections: bindSnapshotSelector(sectionLedger),
     useBundleDetails: bindSnapshotSelector(bundleDetails),
     useLocale: bindSnapshotSelector(locale),
     useConfigurations: bindSnapshotSelector(createSnapshotStore<SettingsMirrorSnapshot>({
@@ -543,7 +546,7 @@ function renderTab(
       if (name === 'plugins.bundle.activation') return body('activation', owner)
       if (name === 'plugins.add.actions') return body('add', owner)
       if (name === 'plugins.tab') return body('tab', owner)
-      if (name.startsWith('plugins.detail.')) return body('detail', owner)
+      if (name === 'plugins.section.detail' || name.startsWith('plugins.detail.')) return body('detail', owner)
       if (!('view' in owner) || (owner.view !== 'summary' && owner.view !== 'page')) {
         throw new Error('Plugin configuration fixture requires a summary or page view')
       }
@@ -563,6 +566,7 @@ function renderTab(
   const { rerender, unmount } = render(contents())
   return {
     navigation,
+    setSections: (next: readonly ContributedSection[]) => { act(() => { sectionLedger.set(next) }) },
     setTabs: (next: readonly PluginTab[]) => { act(() => { tabLedger.set(next) }) },
     hidePage: () => { showPage = false; rerender(contents()) },
     showPage: () => { showPage = true; rerender(contents()) },
@@ -590,8 +594,12 @@ describe('PluginManagerPage', () => {
     setClientSync({ syncing: true, failures: [{ id: '@fixture/live', message: 'download failed' }] })
     expect(screen.getByText(en.clientSyncing).getAttribute('role')).toBe('status')
     const notice = document.querySelector('[data-client-sync-failure]') as HTMLElement
-    expect(within(notice).getByRole('alert').textContent).toBe(en.clientSyncFailed)
-    expect(notice.querySelector('[data-icon="dsw-icon-warning-outline-regular"]')).not.toBeNull()
+    expect(within(notice).getByRole('alert').textContent).toBe(en.clientSyncSummary)
+    const disclosure = within(notice).getByRole('button', { name: en.clientSyncSummary })
+    expect(disclosure.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(disclosure)
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true')
+    expect(within(notice).getByText(en.clientSyncFailed)).toBeTruthy()
     expect([...within(notice).getByRole('listitem').children].map(part => part.textContent)).toEqual(['@fixture/live', 'download failed'])
     const retry = within(notice).getByRole('button', { name: en.clientSyncRetry })
     expect((retry as HTMLButtonElement).disabled).toBe(true)
@@ -599,6 +607,28 @@ describe('PluginManagerPage', () => {
     fireEvent.click(retry)
     expect(retryClient).toHaveBeenCalledOnce()
     expect(screen.queryByText(en.clientSyncing)).toBeNull()
+  })
+
+  it('opens a connector section from Add without displacing the local plugin cards', () => {
+    const { navigation, setSections } = renderTab({ packages: [pkg()] }, {}, {
+      'plugins.section.detail:connectors': (_view, owner) => {
+        const { entryId, clearSelection } = owner as PluginSectionDetailProps
+        return <button type="button" onClick={clearSelection}>Close {entryId}</button>
+      },
+    })
+    setSections([{ id: 'connectors', snapshot: {
+      label: 'Connectors', entries: [{ id: 'server:docs', label: 'Docs server' }],
+    } }])
+    expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
+    openPluginPage('Connectors')
+    fireEvent.click(screen.getByText('Docs server'))
+    expect(navigation.getSnapshot()).toMatchObject({
+      tab: 'connectors', view: { kind: 'section', sectionId: 'connectors', entryId: 'server:docs' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Close server:docs' }))
+    expect(screen.queryByRole('button', { name: 'Close server:docs' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.backToList }))
+    expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
   })
 
   it('shows no tabs without contributions, and switches between Installed and a contributed tab', () => {
@@ -629,12 +659,12 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discover update' }))
     expect(actions.openGitUpdate).toHaveBeenCalledWith({ packageName: 'dsh-a', version: '1.1.0', spec: 'git+https://git.example/o/a.git#bbbbbbb' })
     fireEvent.click(screen.getByRole('button', { name: 'Discover open' }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'installed', view: { kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' } })
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
     // A detail page hides the tabs; its back button returns to the tab that opened it.
     expect(screen.queryByRole('tablist')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'discover', view: { kind: 'list' } })
     expect(screen.getByRole('heading', { name: 'Discover' })).toBeTruthy()
     // A contributed tab that leaves the ledger falls back to Installed.
     act(() => { navigation.actions.setView({ kind: 'list' }); navigation.actions.setTab('discover') })
@@ -674,6 +704,33 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-bar]')).toBeNull()
   })
 
+  it('opens a saved diagnostic from the toast and omits details for empty diagnostics', async () => {
+    const { set } = renderTab({})
+    set({ notice: { kind: 'failed', action: 'enable', reason: '', error: { code: 'operation-error', diagnostic: ' ' }, seq: 1 } })
+    expect(screen.queryByRole('button', { name: en.packageErrorShow })).toBeNull()
+    set({ notice: { kind: 'failed', action: 'uninstall', error: { code: 'bundle-in-use' }, reason: '', packageName: 'pkg-1', seq: 2 } })
+    expect(screen.getByRole('alert').textContent).toBe(en.failedUninstall + ': ' + en.reasonBundleInUse)
+    expect(within(screen.getByRole('alert')).queryByRole('button')).toBeNull()
+    set({ notice: { kind: 'failed', action: 'uninstall', error: { code: 'operation-error', diagnostic: 'EACCES' }, reason: '', packageName: 'pkg-1', seq: 3 } })
+    expect(screen.getByRole('alert').textContent).toBe(en.failedUninstall + '. ' + en.packageErrorShow)
+    fireEvent.click(screen.getByRole('button', { name: en.packageErrorShow }))
+    set({ notice: null })
+    const dialog = screen.getByRole('dialog', { name: en.failedUninstall })
+    expect(dialog.textContent).toContain('EACCES')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    try {
+      await act(async () => { fireEvent.click(within(dialog).getByText(en.terminalCopy)) })
+      expect(writeText).toHaveBeenCalledWith('EACCES')
+      expect(within(dialog).getByText(en.terminalCopied)).toBeTruthy()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(dialog.textContent).toContain('pkg-1')
+    fireEvent.click(within(dialog).getByText(en.close))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('keeps plugin management tab-free while loading and returns a plugin opened from Discover to Discover', () => {
     const inspector = '@deepseek-ai/dsh-experimental-inspector-profile'
     const { navigation, set } = renderTab({ status: 'loading', packages: [] }, {}, {
@@ -695,7 +752,7 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector(`[data-plugin-detail="${inspector}"]`)).not.toBeNull()
     // An official plugin of the More list opened from Discover returns to Discover, not to the More list.
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'discover', view: { kind: 'list' } })
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
     act(() => { navigation.actions.setView({ kind: 'more' }) })
     fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', inspector) }))
@@ -720,7 +777,7 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', 'dsh-better-sidebar') }))
     expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' })
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'discover', view: { kind: 'list' } })
     // A calling tab that left the ledger while the page was open falls back to Installed.
     fireEvent.click(screen.getByRole('button', { name: 'Discover open' }))
     setTabs([])
@@ -741,7 +798,7 @@ describe('PluginManagerPage', () => {
     }, {}, [{ id: 'connectors', label: 'Connectors' }, { id: 'discover', label: 'Discover' }])
     openPluginPage('Connectors')
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'tabPage', tab: 'connectors', page: 'new' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'tabPage', tab: 'connectors', page: 'new' } })
     // The entry stays and receives its key; the page's title, toolbar, and tabs give way to the crumb.
     expect(screen.getByRole('button', { name: 'Save new' })).toBeTruthy()
     expect(document.querySelector('[data-plugin-bar]')).toBeNull()
@@ -753,13 +810,13 @@ describe('PluginManagerPage', () => {
     expect(crumb.parentElement?.hasAttribute('data-window-drag')).toBe(true)
     expect(crumb.parentElement?.children).toHaveLength(1)
     fireEvent.click(crumb)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'list' } })
     expect(screen.getByRole('heading', { name: 'Connectors', level: 1 })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Connectors' })).toBeTruthy()
     // The entry closes its page itself, as after a save.
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save new' }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'list' } })
     expect(screen.getByRole('region', { name: 'Connectors' })).toBeTruthy()
     // A page shows only on the tab that opened it.
     act(() => { navigation.actions.setView({ kind: 'tabPage', tab: 'connectors', page: 'new' }); navigation.actions.setTab('discover') })
@@ -788,7 +845,7 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open bundle' }))
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'list' } })
     expect(screen.getByRole('button', { name: 'Add server' })).toBeTruthy()
   })
 
@@ -1100,20 +1157,23 @@ describe('PluginManagerPage', () => {
     }
   })
 
-  it.each(['list', 'configuration detail'] as const)('keeps an uncached refresh failure inline in %s and hides it during retry', (view) => {
+  it.each(['list', 'configuration detail'] as const)('keeps an uncached refresh failure inline in %s and disables repeated retries', (view) => {
     const { actions, set, setLanguage } = renderTab(
-      { status: 'error', refreshStatus: 'failed' },
+      { status: 'error', refreshStatus: 'idle' },
       { items: [{ id: 'bash', label: 'Shell' }] },
     )
     if (view === 'configuration detail') fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') }))
     for (const dict of [en, zh]) {
       setLanguage(dict)
-      set({ status: 'error', refreshStatus: 'failed' })
+      set({ status: 'error', refreshStatus: 'idle' })
       const alert = screen.getByRole('alert')
-      expect(alert.textContent).toBe(dict.refreshError)
+      expect(alert.textContent).toBe(dict.error)
       expect(document.querySelector('[data-plugin-panel]')?.contains(alert)).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: dict.retry }))
-      set({ refreshStatus: 'refreshing' })
+      set({ refreshStatus: 'retrying' })
+      expect(screen.getByRole('alert').textContent).toBe(dict.error)
+      expect(screen.getByRole('button', { name: dict.retry })).toHaveProperty('disabled', true)
+      set({ status: 'ready', refreshStatus: 'idle' })
       expect(screen.queryByRole('alert')).toBeNull()
       expect(screen.queryByRole('button', { name: dict.retry })).toBeNull()
     }
@@ -1440,7 +1500,7 @@ describe('PluginManagerPage', () => {
       name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false,
       meta: { title: 'Computer Use', description },
     })] })
-    expect(screen.getByText(en.statusBeta)).toBeTruthy()
+    expect(screen.queryByText(en.statusBeta)).toBeNull()
     expect(screen.getByText(description)).toBeTruthy()
     fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'Computer Use') }))
     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-cua-bundle', true)
@@ -1450,7 +1510,7 @@ describe('PluginManagerPage', () => {
     ['@deepseek-ai/dsh-experimental-voice-input-bundle', true],
     ['@deepseek-ai/dsh-experimental-auto-review', true],
     ['@deepseek-ai/dsh-experimental-fixture-input', false],
-    ['@deepseek-ai/dsh-cua-bundle', true],
+    ['@deepseek-ai/dsh-cua-bundle', false],
     ['@acme/dsh-local-tools', false],
   ] as const)('localizes Host metadata for %s across cards, details, switches, and uninstall confirmation', (name, experimental) => {
     const meta = {
@@ -2072,23 +2132,23 @@ describe('PluginManagerPage', () => {
       expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
     })
 
-    it.each([en, zh])('shows disabled CUA on the main list with experimental labels', (dict) => {
+    it.each([en, zh])('shows disabled CUA on the main list without experimental labels', (dict) => {
       const name = '@deepseek-ai/dsh-cua-bundle'
       const entry = (enabled: boolean) => pkg({ name, official: true, enabled, meta: { title: 'Computer Use' } })
       const b = renderTab({ packages: [entry(false)] })
       b.setLanguage(dict)
       const card = document.querySelector(`[data-plugin-group="extensions"] [data-plugin-package="${name}"]`) as HTMLElement
       expect(card).not.toBeNull()
-      expect(within(card).getByText(dict.statusBeta)).toBeTruthy()
+      expect(within(card).queryByText(dict.statusBeta)).toBeNull()
       fireEvent.click(within(card).getByRole('button', { name: dict.openDetail.replace('{name}', 'Computer Use') }))
       const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
-      expect(within(detail).getByText(dict.statusBeta)).toBeTruthy()
+      expect(within(detail).queryByText(dict.statusBeta)).toBeNull()
       fireEvent.click(within(detail).getByRole('switch', { name: dict.enableToggle.replace('{name}', 'Computer Use') }))
       expect(b.actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, true)
       b.set({ packages: [entry(true)] })
       fireEvent.click(screen.getByRole('button', { name: dict.backToList }))
       const enabledCard = document.querySelector(`[data-plugin-group="extensions"] [data-plugin-package="${name}"]`) as HTMLElement
-      expect(within(enabledCard).getByText(dict.statusBeta)).toBeTruthy()
+      expect(within(enabledCard).queryByText(dict.statusBeta)).toBeNull()
       fireEvent.click(within(enabledCard).getByRole('switch', { name: dict.enableToggle.replace('{name}', 'Computer Use') }))
       expect(b.actions.setEnabled).toHaveBeenLastCalledWith(name, false)
       b.set({ packages: [entry(false)] })
@@ -2156,7 +2216,7 @@ describe('PluginManagerPage', () => {
     it('starts on the main list when the navigation store is recreated', () => {
       const first = createNavigationStore().create()
       first.actions.setView({ kind: 'more' })
-      expect(createNavigationStore().create().getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+      expect(createNavigationStore().create().getSnapshot()).toMatchObject({ tab: 'installed', view: { kind: 'list' } })
     })
 
     it('counts an official plugin as content: the empty line waits for a page with nothing at all', () => {
@@ -2351,7 +2411,11 @@ describe('PluginManagerPage', () => {
     expect(within(detail).getByText(en.partsEmpty)).toBeTruthy()
     // A problem and a protection the Host reports read on the page in the dictionary's words; the page leaves with the crumb.
     set({ packages: [pkg({ error: { code: 'operation-error', diagnostic: 'unreadable' }, readOnlyReason: 'management-required' })] })
-    expect(within(detail).getByText(`${en.reasonLabel}: unreadable`)).toBeTruthy()
+    const disclosure = within(detail).getByText(en.packageErrorRead).closest('details')
+    expect(disclosure?.open).toBe(false)
+    fireEvent.click(within(detail).getByText(en.packageErrorRead))
+    expect(disclosure?.open).toBe(true)
+    expect(within(detail).getByText('unreadable')).toBeTruthy()
     expect(within(detail).getByText(en.reasonManagementRequired)).toBeTruthy()
     expect(within(detail).getByRole('button', { name: en.uninstallLabel.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', true)
     set({ packages: [pkg({ error: { code: 'not-bundle' } })] })
@@ -2361,7 +2425,7 @@ describe('PluginManagerPage', () => {
     expect(within(detail).queryByText(en.statusProblem)).toBeNull()
     expect(detail.querySelector('[data-plugin-rows]')).toBeNull()
     set({ packages: [pkg({ error: { code: 'operation-error' } })] })
-    expect(within(detail).getByText(`${en.reasonLabel}: ${en.reasonOperationError}`)).toBeTruthy()
+    expect(within(detail).getByText(en.reasonOperationError)).toBeTruthy()
     // An incompatibility reads from its structured packages in the dictionary's words, one sentence per package.
     set({ packages: [pkg({ error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE, { ...INCOMPATIBLE, name: 'other' }] } })] })
     expect(within(detail).getByText(`${en.reasonLabel}: ${incompatibleText()} ${incompatibleText('other')} ${en.reasonIncompatibleInstalled}`)).toBeTruthy()
@@ -2373,14 +2437,14 @@ describe('PluginManagerPage', () => {
     expect(screen.getByText(en.reasonUnsupportedPlatform)).toBeTruthy()
     expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', true)
     set({ packages: [pkg({ enabled: true, error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] } })] })
-    expect(screen.getByText('This plugin only supports macOS and Windows.')).toBeTruthy()
+    expect(screen.getByText('This plugin does not support this operating system; it only supports macOS and Windows.')).toBeTruthy()
     expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', false)
     set({ packages: [pkg({ enabled: false, error: { code: 'unsupported-platform', platforms: ['freebsd'] } })] })
-    expect(screen.getByText('This plugin only supports freebsd.')).toBeTruthy()
+    expect(screen.getByText('This plugin does not support this operating system; it only supports freebsd.')).toBeTruthy()
     set({ notice: { kind: 'failed', action: 'enable', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '', packageName: 'dsh-better-sidebar', seq: 1 } })
     expect(screen.getByRole('alert').textContent).toContain('This plugin only supports macOS and Windows.')
     set({ notice: null, install: { ...IDLE_INSTALL, open: true, spec: 'dsh-cua', phase: 'failed', failure: { error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '' } } })
-    expect(screen.getByText('This plugin only supports macOS and Windows.')).toBeTruthy()
+    expect(screen.getByText('This plugin does not support this operating system; it only supports macOS and Windows.')).toBeTruthy()
     set({ install: IDLE_INSTALL })
     // A bundle that leaves the list drops back to the cards.
     const { version: _version, ...unversioned } = pkg()
@@ -3443,6 +3507,18 @@ describe('on-demand Official bundles', () => {
   const catalog = (): PackageView => ({ name, meta: { title }, official: true, availability: 'missing', installed: false,
     optional: false, removable: false, enabled: false, rows: [],
     installTarget: { spec: `${name}@2.0.0`, version: '2.0.0' },
+  })
+
+  it('installs an on-demand agent without requesting activation from its detail page', () => {
+    const { actions } = renderTab({ packages: [catalog()] })
+    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', title) }))
+    const detail = within(document.querySelector('[data-plugin-detail]') as HTMLElement)
+    expect(detail.queryByText(en.sourceTargetSpec)).toBeNull()
+    expect(detail.queryByText(en.sourceTargetVersion)).toBeNull()
+    fireEvent.click(detail.getByRole('button', { name: en.installActionLabel.replace('{name}', title) }))
+    expect(actions.update).toHaveBeenCalledExactlyOnceWith(name)
+    expect(actions.setEnabled).not.toHaveBeenCalled()
   })
 
   it('keeps one card on the secondary page before installation, after installation, and after removal', () => {

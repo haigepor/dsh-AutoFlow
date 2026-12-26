@@ -15,6 +15,7 @@ import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { checkWindowsCppRuntime } from './windows-cpp-runtime.ts'
 
+import { nativeBuildEnvironment } from './native-package-builds.mjs'
 import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
 
 const run = promisify(execFile)
@@ -76,9 +77,17 @@ async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): P
       failures.push({ tool: 'vswhere', detail: error instanceof Error ? error.message : String(error) })
     }
   }
-  if (failures.length === 0) {
+  if (failures.length === 0 && environment.DSH_DESKTOP_TARGET_ARCH !== 'arm64') {
     try { await checkWindowsCppRuntime(environment) }
     catch (error) { failures.push({ tool: 'Microsoft C++ x64 runtime', detail: error instanceof Error ? error.message : String(error) }) }
+  }
+  // NSIS needs the x86 helper even when the application is built with the ARM64 toolchain.
+  if (process.platform === 'win32' && environment.DSH_DESKTOP_TARGET_ARCH !== undefined) {
+    try {
+      nativeBuildEnvironment(environment.DSH_DESKTOP_TARGET_ARCH, scrubWindowsSigningEnvironment(environment))
+    } catch (error) {
+      failures.push({ tool: 'MSVC', detail: error instanceof Error ? error.message : String(error) })
+    }
   }
   return failures
 }

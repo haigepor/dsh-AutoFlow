@@ -100,6 +100,9 @@
       "path": "../../util/workspace-path"
     },
     {
+      "path": "../../session/working-directory"
+    },
+    {
       "path": "../forge"
     },
     {
@@ -107,6 +110,9 @@
     },
     {
       "path": "../worktree"
+    },
+    {
+      "path": "../client-ui-worktree/tsconfig.client.json"
     }
   ]
 }

@@ -2054,6 +2054,7 @@ label.registryOption {
 
 /* A bundle's Versions section: one summary row that unfolds into the newer versions or the registries asked. */
 .versionPanel {
+  container-name: plugin-version-panel;
   container-type: inline-size;
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
@@ -2156,12 +2157,44 @@ button.versionSummary:focus-visible {
 
 .versionSummaryEnd {
   display: inline-flex;
+  line-height: 18px;
   flex: none;
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
+}
+
+@container plugin-version-panel (max-width: 320px) {
+  .versionSummary {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 12px;
+  }
+
+  .versionSummary > .versionGlyph {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .versionSummary > .versionSummaryText {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .versionSummary > .versionSummaryEnd {
+    grid-column: 2;
+    grid-row: 2;
+    gap: 6px;
+    justify-self: start;
+    justify-content: flex-start;
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
 }
 
 .versionBody {
@@ -3811,4 +3844,109 @@ button.versionSummary:focus-visible {
   .spotlightIndicator::after {
     transition: none;
   }
+}
+
+.sectionWorkspace {
+  --plugin-mine-row-inset: var(--dsh-sidebar-row-padding, 6px);
+  --plugin-header-compact-height: 52px;
+  --plugin-page-content-max: 100%;
+  --mine-available-height: max(220px, calc(100dvh - 168px));
+  min-height: min(480px, 60dvh);
+}
+
+.failureTarget {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.actionDiagnostic {
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  padding: 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.readError:not([data-client-sync-failure]) > [role='alert'] {
+  flex-basis: max-content;
+}
+
+.readError:not(:first-child) {
+  margin-block-start: 24px;
+}
+
+.packageError {
+  flex-basis: 100%;
+  background: light-dark(var(--dsw-alias-interactive-bg-hover-danger), color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent));
+}
+
+.packageErrorDetails {
+  flex: 1;
+  min-width: 0;
+  /* Keep the summary's focus ring inside the disclosure's scrollable area. */
+  margin: -4px;
+  padding: 4px;
+}
+
+.packageErrorSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+/* Move the disclosure control below before the summary text needs to wrap beside it. */
+.packageErrorSummary > .failureText {
+  flex-basis: max-content;
+}
+
+.packageErrorSummary > .detailsToggle {
+  flex: none;
+}
+
+.packageErrorSummary::-webkit-details-marker {
+  display: none;
+}
+
+.packageErrorSummary:focus-visible {
+  border-radius: var(--dsw-radius-xs);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.packageErrorHide,
+.packageErrorDetails[open] .packageErrorShow {
+  display: none;
+}
+
+.packageErrorDetails[open] .packageErrorHide {
+  display: inline;
+}
+
+.packageErrorDetails[open] .detailsChevron {
+  transform: rotate(180deg);
+}
+
+.packageErrorBody {
+  max-block-size: 240px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-block-start: 6px;
+}
+
+.packageErrorDiagnostic {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }

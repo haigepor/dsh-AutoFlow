@@ -1,6 +1,7 @@
 /** Localized notification text. Only fixed labels and aggregate counts reach system surfaces. */
 import type { Entry } from './task-inbox.ts'
 
+/** Simplified Chinese labels for task settings, inbox rows and desktop alerts. */
 export const zh = {
   center: '任务通知', unread: '项未读', readAll: '全部已读', close: '关闭', empty: '暂无任务通知',
   banners: '桌面通知', description: '应用在后台时，仅提醒待处理事项和异常', private: '隐藏通知内容',
@@ -22,7 +23,9 @@ export const zh = {
   openSession: '打开会话', openTask: '查看任务', openCenter: '查看通知', view: '查看',
   update: '有新的任务动态', testBody: '桌面通知已就绪',
 }
+/** Keys shared by all notification dictionaries. */
 export type CopyKey = keyof typeof zh
+/** English notification labels, including the fallback for other locales. */
 export const en: Record<CopyKey, string> = {
   center: 'Task notifications', unread: 'unread', readAll: 'Mark all as read', close: 'Close', empty: 'No task notifications',
   banners: 'Desktop notifications', description: 'Only for requests and failures while the app is in the background.', private: 'Hide notification details',
@@ -45,7 +48,12 @@ export const en: Record<CopyKey, string> = {
   update: 'New task activity', testBody: 'Desktop notifications are ready',
 }
 
-/** @param t - active dictionary. @param item - one notification. @returns safe summary for the inbox and banner. */
+/**
+ * Format a notification from localized labels and aggregate counts.
+ * @param t - active dictionary.
+ * @param item - one notification.
+ * @returns safe summary for the inbox and banner.
+ */
 export function describe(t: (key: CopyKey) => string, item: Entry): string {
   const operation = Object.hasOwn(zh, item.operation) ? t(item.operation as CopyKey) : t(item.source)
   if (item.source === 'interaction') return operation

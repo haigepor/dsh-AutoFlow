@@ -8,6 +8,7 @@ type Recap = Pick<ProcessActivitySummary, 'outcome' | 'amount'>
 type Task = RunningProcessActivity | 'test' | 'dependencies' | 'structure' | 'analysis' | 'jobs'
 
 /**
+ * Classify tool calls for the process recap, distinguishing jobs from shell commands.
  * @param tool - call whose arguments identify the operation.
  * @param kind - activity reported by the tool name.
  * @returns the operation for the group heading and completed recap.

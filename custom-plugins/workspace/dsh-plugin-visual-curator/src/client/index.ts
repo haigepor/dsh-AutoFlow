@@ -78,7 +78,7 @@ function createEntry() {
     const BatchConversation = createWallpaperBatchSidebar(React)
     const NativeExecution = createNativeExecution(React)
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.credentials', 'layout', 'uiConversation', 'sessions', 'uiWorkspace'],
+      inject: ['slots', 'locale', 'remote', 'remote:pluginManager', 'remote:credentials', 'layout', 'uiConversation', 'sessions', 'uiWorkspace'],
       apply(ctx: EntryContext) {
         const namespace = 'visualCuratorEntry', panel = 'visual-curator-page'
         ctx.effect(() => ctx.locale.register(namespace, { en, zh }), 'Visual Curator entry locale')

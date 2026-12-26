@@ -27,7 +27,7 @@ export function DeveloperToolsRow({ useDeveloperTools, setEnabled, t }:
     void setEnabled(next).catch(() => { setFailed(true) }).finally(() => { setBusy(false) })
   }, [setEnabled])
   return <GeneralRow title={t('developerTools.title')} description={t('developerTools.description')}
-    error={failed ? t('developerTools.error') : undefined}>
+    error={failed ? t('saveFailed') : undefined}>
     <Switch checked={enabled} loading={busy} label={t('developerTools.title')}
       onChange={handleChange} />
   </GeneralRow>

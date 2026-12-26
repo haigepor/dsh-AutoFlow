@@ -18,7 +18,6 @@ This optional experimental bundle adds a GitHub CLI setup page to the Plugins pa
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
-- [Dev Note](#dev-note)
 
 -----
 

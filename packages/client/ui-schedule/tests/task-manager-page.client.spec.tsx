@@ -24,7 +24,6 @@ import {
 import { en, zh } from '../src/client/task-manager-locales.ts'
 import css from '../src/client/TaskManagerPage.module.css'
 import modalCss from '../../ui-primitives/src/client/Modal.module.css'
-import pluginsCss from '../../ui-plugin-manager/src/client/PluginManagerPage.module.css'
 import { pinSystemZone } from './zone-fixture.ts'
 
 /** The Modal layer's own padding, which the delete dialog's cap has to clear. */
@@ -816,7 +815,7 @@ describe('Task manager catalog', () => {
     fireEvent.click(dailyRow)
     const detail = screen.getByRole('complementary', { name: dictionary['detail.label'] })
     expect(within(detail).getByRole('button', { name: `${dictionary['rule.repeat']} ${dictionary['rule.daily']}` })).toBeDefined()
-    expect(within(detail).getByRole('button', { name: dictionary['timing.time'] }).textContent).toBe('23:00:00')
+    expect(within(detail).getByRole('button', { name: dictionary['timing.time'] }).textContent).toBe('23:00')
     expect(within(detail).queryByText(dictionary['frequency.once'], { exact: true })).toBeNull()
   })
 
@@ -1605,6 +1604,7 @@ describe('Task manager details', () => {
     expect(detail.querySelector(`.${css.detailScroll}`)?.contains(footer)).toBe(false)
     // The overflow menu and the close control sit in the top strip, not in the heading row.
     const strip = detail.querySelector(`.${css.detailTabsBar}`)!
+    expect(strip.matches(`.${css.createBar}`)).toBe(false)
     expect(strip.contains(within(detail).getByRole('button', { name: dictionary['detail.more'] }))).toBe(true)
     expect(strip.contains(within(detail).getByRole('button', { name: dictionary['detail.close'] }))).toBe(true)
     expect(detail.querySelector('header')?.contains(strip)).toBe(false)
@@ -1884,6 +1884,29 @@ describe('Task detail metrics', () => {
     expect(stylesheet).toMatch(/\.instruction:focus\s*\{[^}]*border-color:\s*var\(--dsw-alias-state-business-primary\);/)
     expect(stylesheet).toMatch(/\.ruleRows\s*\{[^}]*border-radius:\s*var\(--dsw-radius-lg\);/)
   })
+
+  it('makes the creation bar a title row on the page heading inset', () => {
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/client/TaskManagerPage.module.css'), 'utf8')
+    const bar = /^\.createBar\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
+    const heading = /^\.pageHeading\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
+    const darwin = (name: string): string =>
+      new RegExp(`^:global\\(\\[data-platform='darwin'\\]\\) \\.${name}\\s*\\{([^}]*)\\}`, 'm').exec(stylesheet)?.[1] ?? ''
+    // The bar takes the page heading's own top inset, macOS clearance included,
+    // so the panel title shares the page title's row; no rule runs under it.
+    const inset = /padding-top:\s*([^;]+);/
+    expect(inset.exec(bar)?.[1]).toBe('28px')
+    expect(inset.exec(heading)?.[1]).toBe('28px')
+    expect(darwin('createBar')).toMatch(/padding-top:\s*calc\(28px \+ var\(--dsh-frame-top-clearance, 0px\)\);/)
+    expect(darwin('createBar')).toBe(darwin('pageHeading'))
+    // The bar ends at the title, so the scrolling region's lead-in starts the
+    // form on the page heading's own 24px step below that row.
+    expect(bar).toMatch(/(?<!-)height:\s*auto;/)
+    expect(bar).toMatch(/min-height:\s*0;/)
+    expect(bar).toMatch(/border-bottom:\s*0;/)
+    // A wrapped translated title keeps the close control on its first 32px line.
+    expect(bar).toMatch(/align-items:\s*flex-start;/)
+    expect(stylesheet).toMatch(/^\.createBar \.detailActions\s*\{[^}]*min-height:\s*32px;/m)
+  })
 })
 
 describe('Mock detail metrics shared with the task list', () => {
@@ -1976,8 +1999,6 @@ describe('Mock detail metrics shared with the task list', () => {
     expect(headerAction).toMatch(/padding:\s*0 12px;/)
     expect(headerAction).toMatch(/border-radius:\s*var\(--dsw-radius-md\);/)
     const headingTitle = /\.pageHeading h1\s*\{([^}]*)\}/.exec(stylesheet)?.[1] ?? ''
-    // The first-level title step is the Plugins page's `pageTitle`, not the
-    // mock's larger page heading; the equality case below pins that pair.
     expect(headingTitle).toMatch(/font-size:\s*20px;/)
     expect(headingTitle).toMatch(/line-height:\s*28px;/)
     // The mock's `.list-tools` and `.tab`.
@@ -2047,16 +2068,12 @@ describe('Mock detail metrics shared with the task list', () => {
     expect(stylesheet.match(/\.pageHeading h1\s*\{/g)).toHaveLength(1)
   })
 
-  it('sizes the page title exactly like the first-level Plugins page title', () => {
-    // Both pages are first-level sidebar entries, so their titles must resolve
-    // to one step. jsdom loads no CSS, so both sheets are installed under their
-    // Vite module names and the computed declarations are compared: the Plugins
-    // page owns `pageTitle`, and this page's heading has to keep matching it.
+  it('keeps the compact list title and the larger Plugins title at the same font weight', () => {
     const ourSheet = readFileSync(resolve(import.meta.dirname, '../src/client/TaskManagerPage.module.css'), 'utf8')
       .replaceAll('.pageHeading', `.${css.pageHeading}`)
     const pluginsSheet = readFileSync(
       resolve(import.meta.dirname, '../../ui-plugin-manager/src/client/PluginManagerPage.module.css'), 'utf8',
-    ).replaceAll('.pageTitle', `.${pluginsCss.pageTitle}`)
+    ).match(/^\.pageTitle\s*\{[^}]+\}/m)![0].replace('.pageTitle', '.pluginsTitle')
     const sheet = document.createElement('style')
     sheet.textContent = `${ourSheet}\n${pluginsSheet}`
     document.head.append(sheet)
@@ -2065,13 +2082,13 @@ describe('Mock detail metrics shared with the task list', () => {
     const ours = document.createElement('h1')
     oursWrapper.append(ours)
     const theirs = document.createElement('h1')
-    theirs.className = pluginsCss.pageTitle as string
+    theirs.className = 'pluginsTitle'
     document.body.append(oursWrapper, theirs)
     try {
       const oursStyle = getComputedStyle(ours)
       const theirsStyle = getComputedStyle(theirs)
-      expect(oursStyle.fontSize).toBe(theirsStyle.fontSize)
-      expect(oursStyle.lineHeight).toBe(theirsStyle.lineHeight)
+      expect(theirsStyle.fontSize).toBe('24px')
+      expect(theirsStyle.lineHeight).toBe('32px')
       expect(oursStyle.fontWeight).toBe(theirsStyle.fontWeight)
       expect(oursStyle.fontSize).toBe('20px')
       expect(oursStyle.lineHeight).toBe('28px')
@@ -2389,7 +2406,7 @@ describe('timing pickers', () => {
     expect(clockColumn('timing.hour')).toBeDefined()
     expect(screen.queryByRole('listbox', { name: en['timing.second'] })).toBeNull()
     fireEvent.click(within(clockColumn('timing.minute')).getByRole('option', { name: '05' }))
-    expect(timeButton().textContent).toBe('23:05:00')
+    expect(timeButton().textContent).toBe('23:05')
     clickSave()
     expect(h.props.hostActions.edit).toHaveBeenCalledExactlyOnceWith({
       id: daily.id, action: 'update', expectedUpdatedAt: daily.updatedAt,
@@ -2410,7 +2427,7 @@ describe('timing pickers', () => {
     const walked = within(hour).getByRole('option', { name: '22' })
     expect(document.activeElement).toBe(walked)
     fireEvent.keyDown(walked, { key: 'Enter' })
-    expect(timeButton().textContent).toBe('22:00:00')
+    expect(timeButton().textContent).toBe('22:00')
     expect(document.activeElement).toBe(within(hour).getByRole('option', { name: '22' }))
   })
 

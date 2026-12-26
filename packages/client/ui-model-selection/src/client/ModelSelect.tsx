@@ -1,6 +1,7 @@
 /** The composer shares the per-session catalog and selection writer with /model. */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent } from 'react'
+import type {} from '@deepseek-ai/dsh-agent-team/client'
 import clsx from 'clsx'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelReasoningEffort, ModelServiceTier } from '@deepseek-ai/dsh-api-settings-controller/types'
@@ -12,15 +13,15 @@ import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@d
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ModelLabelOwner, ModelMenuControls, ModelMenuPaneRef, ModelSelectInjected } from './slots.ts'
-import { orderModelProviders } from './provider-order.ts'
+import { pickerGroups } from './provider-order.ts'
 import { preservedEffort, selectableEfforts } from './directory.ts'
 import css from './ModelSelect.module.css'
 
-type PickerSlots = 'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'
+type PickerSlots = 'conversation.input.model.teamIcon' | 'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'
   | 'conversation.input.model.icon' | 'conversation.input.model.manage' | 'conversation.input.model.permission'
 
 type PickerProps = InjectFace<ModelSelectInjected>
-  & Pick<PropsRuntime<'conversation.input.model'>, 'locked' | 'optionsLocked' | 'useMobile' | 'useDocumentPortal'> & PropsLocale<'model'>
+  & Pick<PropsRuntime<'conversation.input.model'>, 'locked' | 'optionsLocked' | 'useProjection' | 'useMobile' | 'useDocumentPortal'> & PropsLocale<'model'>
   & Pick<PropsRenderSlots<PickerSlots>, 'renderSlot'>
 
 function Star({ filled, size = 14 }: { filled: boolean; size?: number }) {
@@ -55,7 +56,8 @@ function Bolt() {
  * @returns the picker, or null for a session without model selection.
  */
 export function ModelSelect({ locked, optionsLocked, available, directory, load, select, resolveText, t, renderSlot,
-  useMobile, useDocumentPortal, useModelFavorites, saveFavorites }: PickerProps) {
+  useProjection, useMobile, useDocumentPortal, useModelFavorites, saveFavorites }: PickerProps) {
+  const teamEnabled = useProjection('agentTeam', team => team?.enabled === true)
   const state = useSyncExternalStore(
     fn => directory.subscribe(fn),
     () => directory.getSnapshot(),
@@ -88,11 +90,11 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
   }
 
   const accountProviderName = t('provider.account')
-  const groups = useMemo(() => orderModelProviders(state.groups).map(group => ({
+  const groups = useMemo(() => pickerGroups(state.groups, accountProviderName).map(group => ({
     ...group,
     provider: {
       id: group.id,
-      name: group.id === 'deepseek-account' ? accountProviderName : group.name,
+      name: group.name,
     },
   })), [state.groups, accountProviderName])
   const catalog = useMemo(() => groups.flatMap(group => group.models.map(model => ({
@@ -319,19 +321,22 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
     ? t('trigger.loading')
     : currentChoice?.model.name
       ?? t('trigger.fallback')
-  const triggerParts = [modelLabel, effortLabel, triggerSpeedLabel].filter((part): part is string => part !== undefined)
+  const showTeam = teamEnabled && !waiting
+  const triggerParts = [modelLabel, effortLabel, triggerSpeedLabel, showTeam ? t('trigger.team') : undefined].filter((part): part is string => part !== undefined)
   const triggerLabel = triggerParts.join(' · ')
   const triggerAria = waiting
     ? t('trigger.loading')
-    : currentChoice === undefined
-      ? t('trigger.selectAria')
-      : effortLabel !== undefined && triggerSpeedLabel !== undefined
-        ? t('trigger.ariaEffortSpeed', { model: modelLabel, effort: effortLabel, speed: triggerSpeedLabel })
-        : effortLabel !== undefined
-          ? t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
-          : triggerSpeedLabel !== undefined
-            ? t('trigger.ariaSpeed', { model: modelLabel, speed: triggerSpeedLabel })
-            : t('trigger.aria', { model: modelLabel })
+    : showTeam
+      ? currentChoice === undefined ? triggerLabel : t('trigger.aria', { model: triggerLabel })
+      : currentChoice === undefined
+        ? t('trigger.selectAria')
+        : effortLabel !== undefined && triggerSpeedLabel !== undefined
+          ? t('trigger.ariaEffortSpeed', { model: modelLabel, effort: effortLabel, speed: triggerSpeedLabel })
+          : effortLabel !== undefined
+            ? t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
+            : triggerSpeedLabel !== undefined
+              ? t('trigger.ariaSpeed', { model: modelLabel, speed: triggerSpeedLabel })
+              : t('trigger.aria', { model: modelLabel })
   const renderModelLabel = (
     provider: ModelLabelOwner['provider'], model: ModelLabelOwner['model'],
     placement: ModelLabelOwner['placement'], selected: boolean,
@@ -395,12 +400,13 @@ export function ModelSelect({ locked, optionsLocked, available, directory, load,
           }
         }}
       >
-        {currentChoice
-          ? mark(currentChoice.group.id, 16, currentChoice.model)
-          : <IconDataOutlineRegular size={16} />}
+        {showTeam
+          ? <span className={css.triggerIcon}>{renderSlot('conversation.input.model.teamIcon', { size: 16 }, { fallback: <IconDataOutlineRegular size={16} /> })}</span>
+          : currentChoice ? mark(currentChoice.group.id, 16, currentChoice.model) : <IconDataOutlineRegular size={16} />}
         <span className={css.triggerLabel}>
           {currentChoice === undefined ? modelLabel : renderModelLabel(currentChoice.group.provider, currentChoice.model, 'trigger', true)}
         </span>
+        {showTeam && <span className={css.teamIcon}>{renderSlot('conversation.input.model.teamIcon', { size: 14 })}</span>}
         {effortLabel !== undefined && <span className={css.triggerEffort}>{effortLabel}</span>}
         {triggerSpeedLabel !== undefined && <span className={css.triggerEffort}>{triggerSpeedLabel}</span>}
         {busy

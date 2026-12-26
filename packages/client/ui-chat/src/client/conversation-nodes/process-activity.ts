@@ -328,7 +328,10 @@ export function processActivity(
  * @param nodes - group members in display order.
  * @returns the stable summary and the activity to pair with a title when one is available.
  */
-export function processTools(nodes: readonly ChatNode[]) {
+export function processTools(nodes: readonly ChatNode[]): {
+  summary: ProcessActivitySummary
+  fallbackActivity: RunningProcessActivity | 'structure' | undefined
+} {
   const counts = new Map<ProcessActivity, number>()
   const seen = new Set<string>()
   const integrations = new Set<string>()

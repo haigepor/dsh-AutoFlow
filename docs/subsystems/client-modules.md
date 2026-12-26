@@ -4,7 +4,7 @@ English | [中文](client-modules.zh.md)
 
 The web plugin table: the Node half of the client module system in [dsh-client-modules](../../packages/client/modules), provided as `ctx.clientModules` (`ClientModuleRegistry`). It scans the host Loader's entries for packages declaring `dsh.client`, composes the `window.__DSH_BOOT__` entry graph, serves versioned one-or-more-resource combo scripts under `/plugins`, and answers every index-injection collection with the boot protocol rows — the four faces of one service. It is an optional capability of the web GUI stack, not part of the agent-loop spine, and it is a consumer of [dsh-host-webserver](../../packages/host/webserver): the carrier described in [web-server.md](web-server.md) supplies the prefix route and the `webserver/index-inject` event this service answers. The same package's browser half (`ctx.modules`, the lazy-CJS module table that fetches and materializes these bundles) is kernel machinery documented in the [package README](../../packages/client/modules/README.md), not here.
 
-Source: [`packages/client/modules/src/client/manifest.ts`](../../packages/client/modules/src/client/manifest.ts)
+Source: [`packages/client/modules/src/protocol.ts`](../../packages/client/modules/src/protocol.ts)
 
 ## The wire
 
@@ -44,13 +44,13 @@ interface WebBootEntry {
 
 ```ts type-equiv
 /** Initial scheduling phase for one revisioned combo script. */
-type WebBootBatchPhase = 'bootstrap' | 'application'
+type WebBootBatchPhase = 'bootstrap' | 'application' | 'deferred'
 ```
 
 ```ts type-equiv
 /** One initial combo script; a scheduling phase may span several descriptors. */
 interface WebBootBatch {
-  /** Parser-blocking bootstrap or preloaded application scheduling. */
+  /** Parser-blocking bootstrap, preloaded first-paint application, or post-mount deferred scheduling. */
   phase: WebBootBatchPhase
   /** Content-addressed combo script reference, document-relative like {@link WebBootEntry.url}. */
   url: string

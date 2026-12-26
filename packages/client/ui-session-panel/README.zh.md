@@ -56,11 +56,30 @@ Conversation 容器宽度达到 920px 时，展开的概览以 `clamp(264px, 24c
 
 一个分栏是 `conversation.session.panel.section` 列表中的一次注册：`id` 用于寻址，`order` 决定用户[调整顺序](#section-order)之前的可移动分栏排序，必填的 `label` 提供本地化标题。分栏组件收到 `presentation`（`docked`）与无效果的 `dismissOverlay()`。没有渲染内容时，标题也会隐藏。标题尾部内容注册到同 `id` 的 keyed slot `conversation.session.panel.section.actions`；悬停时拖动图标取代它。没有 label 的分栏会报告到控制台并被省略。内置「环境」分栏使用 `order: 1000`，无论已保存顺序如何都固定末尾。
 
-多个插件共用一个标题时，把行注册到分栏拥有者的行 slot 中。内置「环境」分栏（`id: 'environment'`，`order: 0`）声明 `conversation.session.panel.environment.row`，其中的行与分栏收到相同的 owner props；其 `project` 行（`order: 0`）显示会话的工作目录：`workingDirectory` 投影记录的当前目录；投影尚未送达或没有记录时，依次取会话创建时所在的目录、列出本会话的工作区目录。该行先显示目录名，再以三级文字色显示父目录，放不下时以省略号截断；悬停 500ms 后出现的提示写明工作目录并给出完整路径。两处都把宿主家目录缩写为 `~`。右键该行或点其「更多」按钮会打开共享的 `directory` 上下文菜单。forge 套件在 order 20 与 30 处添加检出行与本地变更行。拥有共享分栏的插件用同样方式声明自己的行 slot。
+多个插件共用一个标题时，把行注册到分栏拥有者的行 slot 中。内置「环境」分栏（`id: 'environment'`，`order: 1000`）声明 `conversation.session.panel.environment.row`，其中的行与分栏收到相同的 owner props。其 `environment` 条目（`order: -10`）是第一行：一个立方体图标，加上列出本会话的工作区的标题。带有首次使用时自动标题的工作区，按读者的语言显示为默认工作区的名称。悬停 500ms 后出现的提示写明**工作区环境**和这个标题。`useWorkspaceAccess(workspaceId, 'workspace/rename')` 回答 true 时，行末是**编辑工作区**按钮，经 `ctx.uiWorkspace.editProject` 打开该工作区的编辑工作区对话框。这个按钮始终显示；在有悬停指针的设备上，其他行的「更多」按钮只在悬停或键盘聚焦时显示。只有 `uiWorkspace` 服务可用时才注册这个条目；没有工作区列出本会话时，它不渲染任何内容。
+
+`project` 条目（`order: 0`）用一行显示会话的主目录：会话创建时所在的目录，因此工作目录移到 worktree 的会话显示的是它开始时所在的目录。会话列表中没有该会话的目录时，该行依次取 `workingDirectory` 投影记录的当前目录、列出本会话的工作区目录。该行先显示目录名，再以三级文字色显示父目录，放不下时以省略号截断；悬停 500ms 后出现的提示写明**主目录**并给出完整路径。两处都把宿主家目录缩写为 `~`。右键该行或点其名为**主目录操作**的「更多」按钮，会打开针对该目录的共享 `directory` 上下文菜单。列出本会话的工作区的已保存环境里还有其余目录时，该行在父目录的位置显示它们的数量（如 **+2**，用的是活动分栏标题旁数量的 badge），整行是一个按钮：点一下把这些目录列为它下方挂在树状连线上的行，再点一下收起。连线从主目录图标下方沿这些行向下延伸，在最后一行拐向该行。这些行的写法和单目录行相同，提示里写**目录**，并带各自目录的 `directory` 上下文菜单。Host 报告不可用的目录（不存在，或者不是文件夹）显示警告三角，并在父目录的位置显示提醒色的**不可用** badge，主目录行上它在数量之前；它的提示写**主目录不可用**或**目录不可用**。其余目录里有不可用的时，数量的 badge 换成提醒色，按钮的无障碍名称写明有几个不可用。在读者点这一行之前，列表只在其余目录里有不可用的时展开，所以 Host 的答案会把它打开，目录回来后又把它收起；从第一次点击起以读者的选择为准，直到该行重新挂载，跨挂载不记忆。Host 不监视目录：可以调用 `workspace/checkResources` 的读者在这些行挂载、目录列表变化、窗口重新获得焦点时，通过 `ctx.workspaces.checkResources` 询问所显示的目录。条目经自己注入的 hook 从 `ctx.workspaces.environments` 和 `ctx.workspaces.unavailableDirectories` 读取环境和不可用的目录；组合里没有这项服务时只显示主目录，不带标签。forge 套件在 order 20 与 30 处添加检出行与本地变更行。拥有共享分栏的插件用同样方式声明自己的行 slot。
 
 Component Factory `conversation.session.panel.indicators` 为标题栏按钮和胶囊渲染 `conversation.session.panel.indicator` 列表。各贡献收到 `panelShown`，胶囊还传入 `summary: true`。在标题栏，各贡献共用 6×6px 角标区域，并用视觉隐藏的状态文字组成按钮名称。摘要模式下，用标有 `data-panel-summary="running"` 或 `data-panel-summary="attention"` 的根 `span` 渲染紧凑可见状态文字。胶囊优先显示提醒，否则仅显示第一条运行摘要，空内容保持隐藏。没有状态需要报告，或展开面板已经提供相同信息时，返回 `null`。
 
 标题栏角标按 `order` 升序叠放。「子智能体」（`10`）与「后台任务」（`20`）报告运行中的工作。forge 提醒角标（`100`）在变更请求需要处理时使用警告色，面板展开时也保留。
+
+<a id="session-island"></a>
+
+<a id="session-activities-and-the-session-island"></a>
+### 会话活动与会话岛
+
+`ctx.sessionPanelActivities.register(activity)` 注册一个活动分栏，返回供 `ctx.effect` 使用的释放函数。注册时不允许重复 id。普通分栏和活动分栏的 id 相同时只显示一个。会话岛快照统计进行中的工作，标题栏保留紧凑角标。条目状态如下：
+
+| 状态 | 活动 |
+|---|---|
+| `running` | 正在运行 |
+| `attention` | 需要人工关注或处理 |
+| `waiting` | 正在等待触发条件、依赖或计划 |
+| `done` | 已正常完成或执行完毕 |
+| `failed` | 以失败结束 |
+| `canceled` | 已取消或应要求停止 |
+| `inactive` | 空闲或尚未开始：既不在运行，也不在等待 |
 
 各行共享同一外观，但不共享组件。分栏的组件或「环境」分栏的行条目自己写行的标记并标出各个部分，由面板的样式表统一排版，因此不同包的图标、文字与尾部区域对齐，而行里放什么由各包自己决定。
 
@@ -101,14 +120,22 @@ Component Factory `conversation.session.panel.indicators` 为标题栏按钮和�
 
 | 文件 | 作用 |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | 字典、`sessionPanelActivities` 服务、开关、面板、「环境」分栏与项目行 |
+| [`src/client/index.ts`](src/client/index.ts) | 字典、`sessionPanelActivities` 服务、开关、面板、「环境」分栏及其环境行与主目录行 |
 | [`src/client/slots.ts`](src/client/slots.ts) | Slot 声明与组件 props |
 | [`src/client/visibility.ts`](src/client/visibility.ts) | 呈现方式、共享隐藏与展开状态、停靠探针与每个会话的停靠空间 |
 | [`src/client/sections.ts`](src/client/sections.ts) | 分栏名单与持久化的用户顺序，「环境」固定末尾 |
 | [`src/client/SessionPanel.tsx`](src/client/SessionPanel.tsx) | 面板、停靠探针、分栏标题及其拖动排序，以及 Esc 处理 |
+| [`src/client/ActivitySection.tsx`](src/client/ActivitySection.tsx) | 统一实时活动列表渲染、按权重自动折叠选择、自动计时、停止确认，以及悬停、抽屉与行尾控件接线 |
+| [`src/client/ActivitySection.module.css`](src/client/ActivitySection.module.css) | 活动行排版、停止胶囊显隐、行尾控件列、折叠切换对齐与展开内容间距 |
+| [`src/client/ActivityStatusIcon.tsx`](src/client/ActivityStatusIcon.tsx) | 七态活动状态图标组件（`running`、`attention`、`waiting`、`done`、`failed`、`canceled`、`inactive`） |
+| [`src/client/ActivityStatusIcon.module.css`](src/client/ActivityStatusIcon.module.css) | 语义状态图标颜色 |
 | [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | 标题栏显示控件与角标 |
+| [`src/client/glow.ts`](src/client/glow.ts) | 边框光晕的圆角矩形轨迹、缩放重映射与 Web Animation 控制器 |
+| [`src/client/activities.ts`](src/client/activities.ts) | `sessionPanelActivities` 服务、结构去重、回退时间戳与按会话条目缓存 |
+| [`src/client/island.ts`](src/client/island.ts) | 按分栏顺序推导的会话岛快照与引用稳定的进行中计数 |
 | [`src/client/SessionPanel.module.css`](src/client/SessionPanel.module.css) | 胶囊与面板几何、停靠探针及带标记的行规则 |
-| [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | 工作目录行 |
+| [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | 主目录行 |
+| [`src/client/ProjectEnvironmentRow.tsx`](src/client/ProjectEnvironmentRow.tsx) | 环境行：工作区名称和编辑工作区按钮 |
 | [`src/client/PanelFold.tsx`](src/client/PanelFold.tsx) | 被收起自定义列表的收起控件，以 Component Factory 提供 |
 | [`src/client/PanelDetails.tsx`](src/client/PanelDetails.tsx) | 行的悬停卡片里的详情，以 Component Factory 提供 |
 
@@ -123,6 +150,7 @@ Component Factory `conversation.session.panel.indicators` 为标题栏按钮和�
 - [`dsh-client-ui-chat`](../ui-chat/README.zh.md#scroll-ownership)——正文滚动与输入框的归属。
 - [`dsh-client-ui-conversation`](../ui-conversation/README.zh.md)——会话标题栏工具区、主体任务栏与共享布局预留。
 - [`dsh-client-ui-primitives`](../ui-primitives/README.zh.md#component-catalog)——`Button`、`Tooltip`、图标，以及模态层与输入法组合的判断。
+- [`dsh-client-ui-workspace`](../ui-workspace/README.zh.md#workspace-folders)——环境行的按钮打开的编辑工作区对话框。
 
 -----
 
@@ -143,6 +171,8 @@ Component Factory `conversation.session.panel.indicators` 为标题栏按钮和�
 
 - **窄容器隐藏概览**——低于 920px 停靠断点时，概览隐藏，标题栏按钮不可用。
 - **没有运行环境行**——客户端没有区分本机、SSH 主机或沙箱模式的会话级信息，因此「环境」分栏只显示工作目录。
+- **工作区的其余目录在这里只读**——「环境」分栏把它们列在主目录行之后，并带目录菜单；添加、移除和调整顺序在该工作区的编辑工作区对话框里进行。
+- **目录是否可用靠询问，不靠监视**——**不可用**标签反映 Host 最近一次的答案，在这些行挂载、目录列表变化或窗口重新获得焦点时取得。
 - **不能隐藏分栏**——所有有内容的分栏都会显示；用户可以调整分栏顺序，但不能隐藏某个分栏。
 - **调整顺序需要鼠标**——拖动使用浏览器的拖放，触摸不会触发拖放，面板也不提供用键盘调整顺序的方式。
 - **分栏顺序只保存在一个浏览器里**——它存放在 `localStorage` 中，不会随用户到另一个浏览器或设备。

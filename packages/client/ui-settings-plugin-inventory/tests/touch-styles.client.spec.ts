@@ -70,7 +70,7 @@ describe('built-in plugin inventory touch rules', () => {
     // An expanded card shows the same surface as a hovered one, and it must hold on
     // a touch client: it belongs outside the hover fence, not inside it.
     expect(ruleBody(".card[data-open='true'] > .cardContent"))
-      .toContain('background: var(--dsw-alias-interactive-bg-hover)')
+      .toContain('background: var(--dsh-settings-surface-hover, var(--dsw-alias-interactive-bg-hover))')
     expect(hoverBlock()).not.toContain('data-open')
   })
 

@@ -1,12 +1,13 @@
 /** Model-first settings with a provider setup page and focused editing dialogs. */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, IconPlusOutlineRegular, IconTrashOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
+import { AuxiliaryModels, auxiliaryActions } from './AuxiliaryModels.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, reasoningLevelChoices } from './store.ts'
 import { modelReasoningOptions } from './model-reasoning.ts'
@@ -275,6 +276,10 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
 
 function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderSlot: ModelsRenderSlot }): ReactNode {
   const { controller, operations, schema, t } = injected
+  const auxiliary = useMemo(() => ({
+    ...auxiliaryActions(controller, operations),
+    reload: () => controller.reloadAuxiliary(),
+  }), [controller, operations])
   const snapshot = injected.useSnapshot(value => value)
   const deepSeekAccountName = t('deepSeekAccount')
   const state = useMemo(() => ({ ...snapshot, rows: snapshot.rows.map(row => row.entry.provider === 'deepseek-account'
@@ -332,7 +337,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
    * The busy flags reset here because a panel that closes itself on success
    * unmounts before it can report idle.
    */
-  const closeAdd = (): void => {
+  const closeAdd = useCallback((): void => {
     setEditing(undefined)
     setModelEdit(undefined)
     setAddOpen(false)
@@ -340,20 +345,20 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     setCatalogBusy(false)
     setCustomBusy(false)
     setEditorBusy(false)
-  }
+  }, [])
 
-  const closeEditor = (changed: boolean, target: ProviderIdentity): void => {
+  const closeEditor = useCallback((changed: boolean, target: ProviderIdentity): void => {
     closeAdd()
     if (changed) announceSaved(target)
-  }
+  }, [announceSaved, closeAdd])
 
-  const closeDelete = (): void => {
+  const closeDelete = useCallback((): void => {
     if (deleting) return
     setDeleteTarget(undefined)
     setDeleteFailure(undefined)
-  }
+  }, [deleting, setDeleteFailure, setDeleteTarget])
 
-  const setProviderEnabled = async (row: ProviderRow, enabled: boolean): Promise<void> => {
+  const setProviderEnabled = useCallback(async (row: ProviderRow, enabled: boolean): Promise<void> => {
     const namespace = state.namespaces.get(row.entry.settingsNs)
     if (namespace === undefined) throw new Error(t('settingsPathUnresolvable'))
     const written = await operations.writeSettings(row.entry.settingsNs, [{
@@ -363,9 +368,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       throw new Error(written.kind === 'conflict' ? t('conflict') : written.message)
     }
     await controller.load()
-  }
+  }, [controller, operations, state, t])
 
-  const deleteSelection = async (target: DeleteTarget): Promise<string | undefined> => {
+  const deleteSelection = useCallback(async (target: DeleteTarget): Promise<string | undefined> => {
     if (target.model !== undefined) {
       const ops = pathOps(target.settingsPath, undefined, { models: target.model.remaining })
       const written = await operations.writeSettings(target.settingsNs, ops, target.model.revision)
@@ -375,9 +380,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     }
     return target.reset === undefined ? removeProviderProfile(operations, controller, target)
       : resetProviderConfiguration(operations, controller, target.reset, t('resetUnavailable'))
-  }
+  }, [controller, operations, t])
 
-  const confirmDelete = (): void => {
+  const confirmDelete = useCallback((): void => {
     /* v8 ignore next -- the action only renders with a target and is disabled while a deletion is pending */
     if (deleteTarget === undefined || deleting) return
     const removedProvider = deleteTarget.provider
@@ -397,38 +402,11 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       })
       .catch((error: unknown) => { setDeleteFailure(error instanceof Error ? error.message : t('resetUnavailable')) })
       .finally(() => { setDeleting(false) })
-  }
+  }, [deleteSelection, deleteTarget, deleting, setDeleteFailure, setDeleteTarget, setDeleting, setEditing, setResetEpoch, t])
 
   const emptyPageHeader = <header className={styles['pageHeader']} data-settings-page-header>
     <h1 className={styles['title']}>{t('title')}</h1>
   </header>
-  if ((state.status === 'idle' || state.status === 'loading') && state.namespaces.size === 0) {
-    return <div className={styles['section']} aria-busy="true">
-      {emptyPageHeader}<span className={styles['srOnly']} role="status">{t('loading')}</span><ModelsSkeleton />
-    </div>
-  }
-  if (state.status === 'error' && state.namespaces.size === 0) {
-    /* v8 ignore next -- an error status always carries text; the fallback satisfies the nullable type */
-    const errorText = state.error ?? ''
-    return (
-      <div className={styles['section']}>
-        {emptyPageHeader}
-        <p className={styles['error']}>{`${t('loadFailed')}: ${errorText}`}</p>
-        <button type="button" className={styles['secondaryButton']} onClick={() => { void controller.load() }}>
-          {t('retry')}
-        </button>
-      </div>
-    )
-  }
-  if (!hasReadySnapshot && state.status !== 'ready') {
-    return (
-      <div className={styles['section']}>
-        {emptyPageHeader}
-        <p className={styles['intro']}>{t('intro')}</p>
-      </div>
-    )
-  }
-
   // The saved provider as the directory currently names it. The route id is
   // what the apply cannot change, so it is what the notice is keyed by; a row
   // the same apply removed keeps the captured identity, since nothing newer
@@ -444,10 +422,10 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // step: whether the user already has a provider to talk to.
   const configured = state.rows.filter(row => row.configured)
   const configurable = state.rows.filter(row => state.namespaces.has(row.entry.settingsNs))
-  const addable: AddableRow[] = state.rows.flatMap((row) => {
+  const addable = useMemo<AddableRow[]>(() => state.rows.flatMap((row) => {
     const namespace = state.namespaces.get(row.entry.settingsNs)
     return namespace === undefined || row.configured ? [] : [{ row, namespace }]
-  })
+  }), [state])
   // Each mode is offered while its namespace is mounted and enabled while it
   // has something to offer; the card shows the chosen mode where both are
   // offered, else the only one there is. A mode's panel is mounted while it is
@@ -462,16 +440,18 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const mode: AddMode = bothOffered ? addMode : customOffered ? 'custom' : 'catalog'
   const mounted = (candidate: AddMode): boolean => mode === candidate || visited.has(candidate)
   const switchLocked = catalogBusy || customBusy || editorBusy || deleting
+  const startAdd = useCallback(() => {
+    if (controller.store.getSnapshot().status !== 'ready') return
+    const first = addable[0]
+    const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
+    setSavedTarget(undefined); setModelEdit(undefined)
+    setEditing(first === undefined ? undefined : targetOf(first.row))
+    setAddMode(initial); setVisited(new Set([initial])); setAddOpen(true)
+  }, [addable, catalogEnabled, controller])
   const addButton = directoryTab !== 'subscription' && (catalogOffered || customOffered) ? (
     <Button ref={addTriggerRef} variant="primary" size="sm" icon={<IconPlusOutlineRegular size={14} />}
       disabled={state.status !== 'ready' || !state.writable || switchLocked || (!catalogEnabled && !customEnabled)}
-      onClick={() => { if (controller.store.getSnapshot().status !== 'ready') return
-        const first = addable[0]
-        const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
-        setSavedTarget(undefined); setModelEdit(undefined)
-        setEditing(first === undefined ? undefined : targetOf(first.row))
-        setAddMode(initial); setVisited(new Set([initial])); setAddOpen(true)
-      }}>{t('add')}</Button>
+      onClick={startAdd}>{t('add')}</Button>
   ) : null
   const pageHeader = <header className={styles['pageHeader']} data-settings-page-header>
     <h1 className={styles['title']}>{t('title')}</h1>
@@ -496,11 +476,11 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     ? undefined
     : state.rows.find(row => row.entry.provider === draft.target.provider)
   const selectedProvider = configured.find(row => row.entry.provider === editing?.provider)
-  const resetFor = (row: ProviderRow): ProviderReset | undefined => {
+  const resetFor = useCallback((row: ProviderRow): ProviderReset | undefined => {
     const namespace = state.namespaces.get(row.entry.settingsNs)
     return row.entry.provider === 'deepseek-official' && namespace !== undefined ? providerResetTarget(row, namespace, state.rows) : undefined
-  }
-  const openDelete = (row: ProviderRow, model?: ModelEditTarget): void => {
+  }, [state])
+  const openDelete = useCallback((row: ProviderRow, model?: ModelEditTarget): void => {
     if (controller.store.getSnapshot().status !== 'ready') return
     setDeleteFailure(undefined)
     if (model !== undefined) {
@@ -514,11 +494,73 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     }
     const reset = resetFor(row)
     setDeleteTarget({ ...targetOf(row), ...(reset === undefined ? {} : { reset }) })
+  }, [controller, resetFor, setDeleteFailure, setDeleteTarget, state])
+
+  const retryLoad = useCallback(() => { void controller.load() }, [controller])
+  const switchMode = useCallback((next: AddMode) => {
+    setProviderMenuOpen(false)
+    setAddMode(next)
+    setVisited(previous => new Set([...previous, next]))
+  }, [setAddMode, setProviderMenuOpen, setVisited])
+  const pickProvider = useCallback((id: string) => {
+    const picked = addable.find(candidate => candidate.row.entry.provider === id)
+    if (picked === undefined) return
+    setEditing(targetOf(picked.row))
+    setProviderMenuOpen(false)
+  }, [addable, setEditing, setProviderMenuOpen])
+  const closeCatalog = useCallback(
+    (changed: boolean) => { if (draft !== undefined) closeEditor(changed, draft.target) },
+    [closeEditor, draft],
+  )
+  const closeCustom = useCallback((changed: boolean) => {
+    closeAdd()
+    if (changed) void controller.load()
+  }, [closeAdd, controller])
+  const removeSelected = useCallback(
+    () => { if (selectedProvider !== undefined) openDelete(selectedProvider) },
+    [openDelete, selectedProvider],
+  )
+  const clearSaved = useCallback(() => { setSavedTarget(undefined) }, [setSavedTarget])
+  const editProvider = useCallback((row: ProviderRow, model?: ModelEditTarget) => {
+    if (controller.store.getSnapshot().status !== 'ready') return
+    if (row.entry.provider === 'autoflow-codex') { setDirectoryTab('subscription'); return }
+    setSavedTarget(undefined); setModelEdit(model); setEditing(targetOf(row))
+  }, [controller, setDirectoryTab, setEditing, setModelEdit, setSavedTarget])
+  const canRemove = useCallback((row: ProviderRow) => {
+    const reset = resetFor(row)
+    return row.removable || (reset !== undefined && (reset.fields.length > 0 || reset.credentialRef !== undefined))
+  }, [resetFor])
+  const closeDialog = useCallback(() => { if (!switchLocked) closeAdd() }, [closeAdd, switchLocked])
+  if ((state.status === 'idle' || state.status === 'loading') && state.namespaces.size === 0) {
+    return <div className={styles['section']} aria-busy="true">
+      {emptyPageHeader}<span className={styles['srOnly']} role="status">{t('loading')}</span><ModelsSkeleton />
+    </div>
+  }
+  if (state.status === 'error' && state.namespaces.size === 0) {
+    /* v8 ignore next -- an error status always carries text; the fallback satisfies the nullable type */
+    const errorText = state.error ?? ''
+    return (
+      <div className={styles['section']}>
+        {emptyPageHeader}
+        <p className={styles['error']}>{`${t('loadFailed')}: ${errorText}`}</p>
+        <button type="button" className={styles['secondaryButton']} onClick={retryLoad}>
+          {t('retry')}
+        </button>
+      </div>
+    )
+  }
+  if (!hasReadySnapshot && state.status !== 'ready') {
+    return (
+      <div className={styles['section']}>
+        {emptyPageHeader}
+        <p className={styles['intro']}>{t('intro')}</p>
+      </div>
+    )
   }
 
   const editorSurface = (<>
     {state.status === 'error' && <div><p role="alert" className={styles['error']}>{state.error}</p>
-      <Button variant="outline" onClick={() => { void controller.load() }}>{t('retry')}</Button></div>}
+      <Button variant="outline" onClick={retryLoad}>{t('retry')}</Button></div>}
     <section className={`${styles['detail']} ${directoryStyles['editorSurface']}`} data-model-editor={modelEdit !== undefined}
       aria-label={t('providerDetails')}>
       {addOpen ? (
@@ -526,11 +568,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           <ProviderAddNavigation id={addId} mode={mode} catalogOffered={catalogOffered} customOffered={customOffered}
             catalogEnabled={catalogEnabled} customEnabled={customEnabled} disabled={switchLocked} t={t}
             onActionsTarget={setAddActionsTarget}
-            onChange={(next) => {
-              setProviderMenuOpen(false)
-              setAddMode(next)
-              setVisited(previous => new Set([...previous, next]))
-            }} />
+            onChange={switchMode} />
           <div className={connectStyles['content']}>
             {mounted('catalog') && draft !== undefined
               ? (
@@ -550,12 +588,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       selected={{ id: draft.target.provider, label: draft.target.displayName }}
                       onOpenChange={setProviderMenuOpen}
                       t={t}
-                      onSelect={(id) => {
-                        const picked = addable.find(candidate => candidate.row.entry.provider === id)
-                        if (picked === undefined) return
-                        setEditing(targetOf(picked.row))
-                        setProviderMenuOpen(false)
-                      }}
+                      onSelect={pickProvider}
                     />
                   </div>
                   <ProviderEditor
@@ -578,7 +611,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                     {...addRow?.credentialChecks === undefined ? {} : { credentialChecks: addRow.credentialChecks }}
                     t={t}
                     readOnly={!state.writable}
-                    onClose={(changed) => { closeEditor(changed, draft.target) }}
+                    onClose={closeCatalog}
                     onBusyChange={setCatalogBusy}
                   />
                   {addRow === undefined
@@ -610,10 +643,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                     operations={operations}
                     t={t}
                     readOnly={!state.writable}
-                    onClose={(changed) => {
-                      closeAdd()
-                      if (changed) void controller.load()
-                    }}
+                    onClose={closeCustom}
                     onBusyChange={setCustomBusy}
                   />
                 </div>
@@ -652,7 +682,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                 ? <Button variant="ghost" size="sm" icon={<IconTrashOutlineRegular size={16} />}
                   disabled={switchLocked || !state.writable}
                   aria-label={providerCopy(t(resetFor(selected) === undefined ? 'removeProvider' : 'resetProvider'), target)}
-                  onClick={() => { openDelete(selected) }}>{t(resetFor(selected) === undefined ? 'remove' : 'resetConfirm')}</Button>
+                  onClick={removeSelected}>{t(resetFor(selected) === undefined ? 'remove' : 'resetConfirm')}</Button>
                 : undefined,
               readOnly: !state.writable,
               pinnedActions: true, onBusyChange: setEditorBusy,
@@ -684,27 +714,23 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
               key={saveNoticeSeq}
               text={providerCopy(t('savedProvider'), savedIdentity)}
               tone="success"
-              onDone={() => { setSavedTarget(undefined) }}
+              onDone={clearSaved}
             />
           )}
         <ModelsDirectory state={state} schema={schema} t={t} tab={directoryTab} onTabChange={setDirectoryTab} renderSlot={renderSlot}
-          onRetry={() => { void controller.load() }}
+          onRetry={retryLoad}
           onToggleProvider={setProviderEnabled}
-          onEdit={(row, model) => {
-            if (controller.store.getSnapshot().status !== 'ready') return
-            if (row.entry.provider === 'autoflow-codex') { setDirectoryTab('subscription'); return }
-            setSavedTarget(undefined); setModelEdit(model); setEditing(targetOf(row))
-          }}
+          onEdit={editProvider}
           onRemove={openDelete}
-          removable={(row) => {
-            const reset = resetFor(row)
-            return row.removable || (reset !== undefined && (reset.fields.length > 0 || reset.credentialRef !== undefined))
-          }} />
+          removable={canRemove} />
       </div>
       {addOpen ? <section ref={addPageRef} className={connectStyles['page']} data-provider-page data-models-subpage aria-label={t('add')}>
         {editorSurface}
       </section> : <ModelEditorDialog open={editing !== undefined} provider={modelEdit === undefined}
-        onClose={() => { if (!switchLocked) closeAdd() }} t={t}>{editorSurface}</ModelEditorDialog>}
+        onClose={closeDialog} t={t}>{editorSurface}</ModelEditorDialog>}
+      {!addOpen && state.auxiliary !== undefined && (
+        <AuxiliaryModels {...auxiliary} data={!addOpen && state.auxiliary} readOnly={!state.writable} loading={state.status !== 'ready'} t={t} />
+      )}
       {!addOpen && renderSlot('settings.models.footer', {})}
       <Modal
         open={deleteTarget !== undefined}

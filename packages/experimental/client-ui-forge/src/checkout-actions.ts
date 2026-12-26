@@ -1,11 +1,16 @@
 /** Local checkout status and explicit Git writes under the Session's permissions. */
 
+import { isAbsolute, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { gitIn, type GitConfig, type Inspection } from './git.ts'
 import type { ForgeGitFile, ForgeGitStatus, ForgeGitTarget } from './types.ts'
-import { within } from './worktree.ts'
+
+function within(root: string, path: string): boolean {
+  const rest = relative(root, path)
+  return rest === '' || (rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest))
+}
 
 /** Read NUL-delimited porcelain v1, whose rename destination precedes its original path. */
 function changedFiles(text: string): ForgeGitFile[] {

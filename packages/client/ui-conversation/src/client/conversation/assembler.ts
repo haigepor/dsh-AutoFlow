@@ -231,7 +231,10 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     this.resetViewBuilders()
   }
 
-  /** @returns An empty window with the same selected targets for a suspended binding. */
+  /**
+   * Retain subscriptions while suspending the current conversation.
+   * @returns An empty window with the same selected targets for a suspended binding.
+   */
   emptyWindow(): ConversationNodeAssembler {
     const empty = new ConversationNodeAssembler(this.eventDefinitions, this.viewDefinitions, this.groupDefinitions)
     for (const target of this.activeTargets) empty.activeTargets.add(target)

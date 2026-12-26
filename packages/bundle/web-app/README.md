@@ -7,9 +7,9 @@ kind: "package-bundle"
 
 English | [中文](README.zh.md)
 
-Desktop analytics follows the [product collection policy](../../client/product-analytics/README.md), including its live application setting. Web usage is excluded.
+Desktop and Web analytics follow the [product collection policy](../../client/product-analytics/README.md), including its live application setting.
 
-Desktop analytics schedules partial batches every 30 seconds, with a 15-second exporter timeout and a 20-second processor timeout. Shutdown allows 2 seconds to drain, then cancels pending requests and retry waits so telemetry does not keep the Host alive. Pending events may be lost on exit.
+Product analytics schedules partial batches every 30 seconds, with a 15-second exporter timeout and a 20-second processor timeout. Shutdown allows 2 seconds to drain, then cancels pending requests and retry waits so telemetry does not keep the Host alive. Pending events may be lost on exit.
 
 ## Summary
 
@@ -33,7 +33,7 @@ AutoFlow includes the [startup animation plugin](../../../custom-plugins/workspa
 
 Start the GUI, open your browser, and start talking to the agent. The flags fine-tune the invocation.
 
-[Agent Teams UI](../../client/ui-agent-team/README.md) loads with this bundle. Enable it per Session in the model and reasoning menu; shared tasks open below the member tree from the Subagent control.
+[Agent Teams UI](../../client/ui-agent-team/README.md) loads with this bundle. The model and reasoning menu sets Team mode for the current tree and the default for new root Sessions. The Subagent control opens shared tasks below the member tree.
 
 ### Starting the Web GUI
 
@@ -55,6 +55,8 @@ Saved model selections override the composition default. The settings card accep
 The built-in `redteam` preset is available in Web and Desktop without a `.chain` marker. It provides red-team skills and filesystem, terminal, and Web tools while preserving the session's sandbox and approval settings, including when switching presets or resuming. For tasks requiring unrestricted access, separately select **Full access** or **Auto** in the permission selector; Auto requires its review integration. Windows enables PowerShell; other platforms enable Bash.
 
 IG5 ships with the preset and exposes its core tools directly, including the crypto, protocol, and package data lanes, which need no engine runtime. Advanced tools require `mcp__ig5__ig5_profile` with `{"toolset":"full"}` and any runtime that the selected operation needs. See the bundled `redteam-ig5` skill. The `redteam-toolkit` skill keeps verified machine records in `<DSH_HOME>/redteam/toolkit/index.md`; its bundled catalog is a template. Dependency checks cover the current task, so unrelated external services do not block local analysis.
+
+The `chat` preset limits model calls to `web_search` and `web_fetch` through its [native tool registry](../../core/tool-registry-native/README.md#use-this-package). Each tool still depends on [Web provider availability](../../web/tool-web/README.md). Chat omits the [working directory line](../../context/working-directory-context/README.md#use-this-package) and keeps the date, weekday, platform and language reminder.
 
 The `minimal` agent preset uses a persistent shell, the `read_image` tool, and a fixed persona, with automatic history compaction and the idle-session `/compact` command. It shares the Host token meter and owns an isolated compaction backend. [Compaction configuration and retention](../../compaction/compaction-basic/README.md#use-this-package) follow the existing backend. Image reads reuse the Host filesystem and attachment store and require an image-capable model; text read, write, and edit tools remain excluded.
 
@@ -107,6 +109,8 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 Each browser session selects a shipped preset (`standard` by default). The Agent presets settings page changes the default and edits preset child plugins; saves persist in `$DSH_HOME/profiles/web/cordis.patch.yml`. Standard, PTC, and Creator enable the plugin-management tool only when the Host provides an editable profile.
 
 Both modes expose read-only runtime inspection through `cordis_inspect`; see [its context effects](../../extensions/tool-cordis/README.md#model-experience). Standard, PTC, and Creator include the `dsh-doc` skill for questions about DSH and requested plugin or preset work. It guides the agent to the installed version's documentation and source. See [Model Experience](#model-experience) for loading and context effects.
+
+The Standard, PTC, and Creator presets mount [progress-updates](../../context/progress-updates/README.md) to request brief updates before work begins and at natural checkpoints.
 
 The packaged skill uses the custom skill root: a same-named project skill overrides it, and it overrides same-named user skills. One catalog entry wins without an error; see [skill-root priority](../../skill/skill-filesystem/README.md).
 

@@ -41,7 +41,7 @@
 .cardHeader, .cardTools, .accountIdentity, .identityMeta { display: flex; align-items: center; }
 .cardHeader { justify-content: space-between; gap: 10px; }
 .cardTools { flex: none; gap: 10px; }
-.cardTools .expandButton, .footerActions > button { color: var(--dsw-alias-label-secondary); border-radius: 50%; width: 32px; height: 32px; padding: 0; }
+.cardTools .expandButton, .footerActions > button { color: var(--dsw-alias-label-secondary); border-radius: 50%; corner-shape: round; width: 32px; height: 32px; padding: 0; }
 @media (hover: hover) {
   .footerActions > button:last-child:enabled:hover { color: var(--dsw-alias-state-error-primary); }
 }
@@ -78,7 +78,7 @@
 .quotaValue { color: var(--dsw-alias-label-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
 .quota[data-quota-level='warning'] .quotaValue { color: var(--dsw-alias-state-warn-label); }
 .quota[data-quota-level='critical'] .quotaValue { color: var(--dsw-alias-state-error-primary); }
-.quotaTrack { height: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, currentColor 9%, transparent); }
+.quotaTrack { height: 6px; border-radius: 999px; corner-shape: round; overflow: hidden; background: color-mix(in srgb, currentColor 9%, transparent); }
 .quotaTrack > span { display: block; height: 100%; border-radius: inherit; background: var(--quota-fill); transition: width var(--ds-transition-duration-slow, 0.3s) var(--ds-ease-in-out, ease), background-color var(--ds-transition-duration-slow, 0.3s) var(--ds-ease-in-out, ease); }
 .quota small { display: block; margin-top: 6px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); font-variant-numeric: tabular-nums; }
 .resetBanner {

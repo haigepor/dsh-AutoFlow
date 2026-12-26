@@ -37,7 +37,7 @@ export function ConversationContent(props: ConversationContentProps) {
 function EditableConversationContent(props: ConversationContentProps) {
   const {
     sessionId, phase, hero, useSession, useSessions, useSessionStatus,
-    useWorkspaces, useInput, useComposerBlock, renderSlot, renderSlotChain,
+    useWorkspaces, useInput, useComposerBlock, useWorkspaceMark, renderSlot, renderSlotChain,
     moveDraft, t, useFactorySlot, inputActions,
   } = props
   const session = useSession(snapshot => snapshot)
@@ -131,6 +131,7 @@ function EditableConversationContent(props: ConversationContentProps) {
   // A plugin this package cannot import (ui-model-selection) says this session cannot
   // send; its reason is already localized by whoever raised it.
   const composerBlock = useComposerBlock(block => block)
+  const marked = useWorkspaceMark(registered => registered)
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
@@ -193,16 +194,8 @@ function EditableConversationContent(props: ConversationContentProps) {
   const zone: InputZone | undefined =
     session === undefined || inputState === undefined ? undefined : { session, input: inputState }
 
-  // The chip is a selector; label resolution walks the flow top-down:
-  //   1. a just-picked workspace (pending) → its title;
-  //   2. cold start, no session yet → placeholder ("Choose workspace");
-  //   3. the blank session's workspace is in the list → its title;
-  //   4. list still loading → cwd folder name bridges so the title does not
-  //      flash on refresh (empty cwd → placeholder);
-  //   5. list ready but no owning workspace (deleted from the sidebar) →
-  //      placeholder, never the deleted folder's name via cwd.
-  // A title still automatic reads in the reader's language, matching the
-  // sidebar row the same Workspace has there.
+  // Prefer a pending choice. Use the directory name only while workspace data loads. Once loaded, show
+  // the placeholder for a missing workspace so a deleted name cannot reappear.
   const storedChipTitle = pendingWorkspace?.title
     ?? (sessionId === undefined
       ? undefined
@@ -220,6 +213,10 @@ function EditableConversationContent(props: ConversationContentProps) {
       <WorkspaceChip
         buttonRef={pickerAnchor}
         label={chipTitle}
+        renderSlot={renderSlot}
+        // A mark describes this Session, so it shows only while the control names this Session's workspace: not on
+        // the placeholder, and not while a picked workspace is waiting for its own Session.
+        marked={marked && sessionId !== undefined && chipTitle !== undefined && pendingWorkspace === undefined}
         menuOpen={pickerOpen}
         onClick={toggleWorkspacePicker}
         t={t}
@@ -284,7 +281,7 @@ function EditableConversationContent(props: ConversationContentProps) {
   const composerBar = (
     <div className={clsx(css.composerStack, hero && css.composerHero)}>
       {hero && (
-        <HeroShell
+        <HeroShell standalone={props.variant !== 'embedded'}
           t={t} headline={props.headline}
           renderSlot={renderSlot}
           belowHeadline={renderSlot('conversation.hero.suggestions', {

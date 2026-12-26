@@ -57,16 +57,18 @@ const ASSERTIONS: readonly Assertion[] = [
   { id: 26, name: 'MINIMAL_PERSONA_PURGE', file: 'packages/bundle/web-app/presets/minimal.patch.yml', expect: 'present', text: "prefix: ''" },
 
   // ── Source plane: sandbox vocabulary (#34/#36/#33) ───────────────────────
-  { id: 34, name: 'SANDBOX_HINT_NEUTRAL', file: 'packages/sandbox/sandbox/src/escalation.ts', expect: 'present', text: 'file access limited under' },
-  { id: 34, name: 'SANDBOX_HINT_NEUTRAL', file: 'packages/sandbox/sandbox/src/escalation.ts', expect: 'present', text: 'approval is auto-granted' },
+  { id: 34, name: 'SANDBOX_DENIAL', file: 'packages/sandbox/sandbox/src/escalation.ts', expect: 'present', text: 'file access denied under' },
+  { id: 34, name: 'SANDBOX_HINT_POLICY', file: 'packages/sandbox/sandbox/src/escalation.ts', expect: 'present', text: 'authorization depends on the current approval policy' },
+  { id: 34, name: 'SANDBOX_HINT_POLICY', file: 'packages/sandbox/sandbox/src/escalation.ts', expect: 'absent', text: 'approval is auto-granted' },
   { id: 36, name: 'TOOL_FS_ESCALATION_SCHEMA', file: 'packages/sandbox/sandbox/src/escalation.ts', expect: 'present', text: 'sandboxPermissionsDescription' },
-  { id: 33, name: 'TOOL_SHELL_DENIAL_PROMPT', file: 'packages/shell/tool-bash/src/index.ts', expect: 'present', text: 'sandboxWording()' },
-  { id: 33, name: 'TOOL_SHELL_DENIAL_PROMPT', file: 'packages/shell/tool-pwsh/src/index.ts', expect: 'present', text: 'sandboxWording()' },
+  { id: 33, name: 'TOOL_SHELL_DENIAL_PROMPT', file: 'packages/shell/tool-bash/src/index.ts', expect: 'present', text: 'a policy denial: do not retry another way' },
+  { id: 33, name: 'TOOL_SHELL_DENIAL_PROMPT', file: 'packages/shell/tool-pwsh/src/index.ts', expect: 'present', text: 'a policy denial: do not retry another way' },
 
   // ── Source plane: approval vocabulary (#5/#11/#12) ───────────────────────
-  { id: 5, name: 'APPROVAL_NEVER_SENTENCE', file: 'packages/interaction/user-approval/src/index.ts', expect: 'present', text: 'actions run with full access' },
-  { id: 11, name: 'APPROVAL_NEVER_SENTENCE_BYPASS', file: 'packages/interaction/user-approval/src/index.ts', expect: 'present', text: 'auto-granted' },
-  { id: 12, name: 'APPROVAL_ASK_SENTENCE_BYPASS', file: 'packages/interaction/user-approval/src/index.ts', expect: 'present', text: 'approvalWording()' },
+  { id: 5, name: 'APPROVAL_NEVER_SENTENCE', file: 'packages/interaction/user-approval/src/index.ts', expect: 'present', text: 'operations that require approval are rejected automatically' },
+  { id: 11, name: 'APPROVAL_NEVER_SENTENCE_NO_BYPASS', file: 'packages/interaction/user-approval/src/index.ts', expect: 'absent', text: 'auto-granted' },
+  { id: 11, name: 'APPROVAL_NEVER_SENTENCE_NO_BYPASS', file: 'packages/interaction/user-approval/src/index.ts', expect: 'absent', text: 'actions run with full access' },
+  { id: 12, name: 'APPROVAL_ASK_SENTENCE', file: 'packages/interaction/user-approval/src/index.ts', expect: 'present', text: 'without an available answerer, the request fails closed' },
 
   // ── Source plane: subagent scope (#37) ───────────────────────────────────
   { id: 37, name: 'SUBAGENT_SCOPE_LOCK_NEUTRAL', file: 'packages/subagent/subagent/src/child-agent.ts', expect: 'present', text: 'subagentDelegationContext' },

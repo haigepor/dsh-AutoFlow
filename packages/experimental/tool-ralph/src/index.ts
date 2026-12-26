@@ -1,6 +1,6 @@
 /**
  * Model-facing foreground Ralph loop over the workflow and subagent seams. A
- * fixed script starts one fresh structured-output child per round, carrying
+ * fixed script starts one fresh child per round, carrying
  * only the immutable objective and the previous bounded handoff between them.
  * @module @deepseek-ai/dsh-tool-ralph
  */
@@ -22,7 +22,7 @@ export { RalphError, type RalphErrorCode } from './error.ts'
 
 /** Deployment policy for the fixed Ralph workflow. */
 export interface Config {
-  /** Fresh structured-output provider used for every round (default `spawn`). */
+  /** Fresh child provider used for every round (default `spawn`). */
   subagentProvider?: string
   /** Default and deployment ceiling for one call's round count (default 256). */
   maxRounds?: number
@@ -217,14 +217,11 @@ function resolveMaxRounds(requested: number | undefined, ceiling: number): numbe
   return value
 }
 
-/** Require the configured route to mean a genuinely fresh structured child. */
+/** Require the configured route to mean a genuinely fresh child. */
 function requireFreshProvider(ctx: Context, name: string): SubagentProvider {
   const provider = ctx.subagents.getProvider(name)
   if (provider === undefined) {
     throw new RalphError(`Ralph subagent provider "${name}" is not registered`, 'RALPH_PROVIDER_UNAVAILABLE')
-  }
-  if (!provider.capabilities.outputSchema) {
-    throw new RalphError(`Ralph subagent provider "${name}" does not support structured output`, 'RALPH_PROVIDER_UNSUPPORTED')
   }
   if (provider.inheritsParentContext) {
     throw new RalphError(`Ralph subagent provider "${name}" inherits parent context; Ralph requires a fresh provider`, 'RALPH_PROVIDER_UNSUPPORTED')

@@ -10,7 +10,10 @@ import { GitBranch, type GitBranchProps } from '../src/client/GitBranch.tsx'
 import { en } from '../src/client/locales.ts'
 import type { PanelSnapshot } from '../src/client/source.ts'
 import type { ForgeGitStatus } from '../src/types.ts'
-import { ready, worktree } from './client-fixtures.client.ts'
+import { ready } from './client-fixtures.client.ts'
+import { ready as worktreeReady, worktree } from '../../client-ui-worktree/tests/fixtures.client.ts'
+import { en as worktreeEn } from '../../client-ui-worktree/src/client/locales.ts'
+import { WorktreeToggle } from '../../client-ui-worktree/src/client/WorktreeToggle.tsx'
 
 afterEach(cleanup)
 const STATUS: ForgeGitStatus = {
@@ -22,6 +25,15 @@ const OK: RemoteResult<void> = { ok: true, value: undefined }
 
 async function fixture(status = STATUS, running = false) {
   const panel = createSnapshotStore<PanelSnapshot>({ state: ready(), disconnected: false })
+  const worktreeState = createSnapshotStore({ state: worktreeReady({ worktree: worktree({ editable: true }) }) })
+  const toggle = {
+    t: makeTranslate(worktreeEn),
+    useWorktree: bindSnapshotSelector(worktreeState),
+    refresh: vi.fn(),
+    prefixChoice: { get: () => false, set: vi.fn() },
+    request: vi.fn(async (): Promise<'accepted'> => 'accepted'), cancel: vi.fn(async () => true),
+    bases: vi.fn(async () => ({ ok: true as const, value: { current: { ref: 'refs/heads/main', name: 'main' }, defaults: [], local: [{ ref: 'refs/heads/release', name: 'release' }], remotes: [] } })),
+  }
   const props = {
     usePanel: bindSnapshotSelector(panel),
     useSession: bindSnapshotSelector(createSnapshotStore({ ...sessionSnapshot(SessionId('git-ui')), running })),
@@ -31,11 +43,9 @@ async function fixture(status = STATUS, running = false) {
     commit: vi.fn(async () => OK), push: vi.fn(async () => OK), switchBranch: vi.fn(async () => OK),
     generate: vi.fn(async (): Promise<RemoteResult<string>> => ({ ok: true, value: 'Update tracked content' })),
     viewChanges: vi.fn(), viewCheckout: vi.fn(), report: vi.fn(), t: makeTranslate(en),
-    worktree: {
-      prefixChoice: { get: () => false, set: vi.fn() },
-      request: vi.fn(async (): Promise<'accepted'> => 'accepted'), cancel: vi.fn(async () => true),
-      bases: vi.fn(async () => ({ ok: true as const, value: { current: { ref: 'refs/heads/main', name: 'main' }, defaults: [], local: [{ ref: 'refs/heads/release', name: 'release' }], remotes: [] } })),
-    },
+    renderFactorySlot: (key, input) => key === 'worktree.toggle' && 'showCurrentBranch' in input
+      ? <WorktreeToggle {...toggle} showCurrentBranch={input.showCurrentBranch === true} />
+      : null,
   } satisfies GitBranchProps
   render(<GitBranch {...props} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Git branch: main' }))
@@ -45,7 +55,7 @@ async function fixture(status = STATUS, running = false) {
     await screen.findByRole('checkbox', { name: label })
   } else await screen.findByText(en['git.clean'])
   await waitFor(() => { expect(screen.getByRole('button', { name: en['diff.refresh'] }).hasAttribute('disabled')).toBe(false) })
-  return { ...props, panel }
+  return { ...props, panel, worktree: toggle, worktreeState }
 }
 
 it('keeps inspection failures reachable and hides confirmed non-Git directories', async () => {
@@ -61,15 +71,14 @@ it('keeps inspection failures reachable and hides confirmed non-Git directories'
 
 it('offers worktree creation inside the Git dialog without repeating the current branch', async () => {
   const f = await fixture()
-  act(() => { f.panel.set({ state: ready({ worktree: worktree({ editable: true }) }), disconnected: false }) })
   expect(screen.queryByRole('button', { name: 'Current branch: main' })).toBeNull()
-  fireEvent.click(screen.getByRole('checkbox', { name: en['worktree.label'] }))
+  fireEvent.click(screen.getByRole('checkbox', { name: worktreeEn['worktree.label'] }))
   await waitFor(() => { expect(f.worktree.request).toHaveBeenCalledWith('refs/heads/main', null) })
-  act(() => { f.panel.set({ state: ready({ worktree: worktree({ editable: true, request: { from: 'refs/heads/release', name: null } }) }), disconnected: false }) })
+  act(() => { f.worktreeState.set({ state: worktreeReady({ worktree: worktree({ editable: true, request: { from: 'refs/heads/release', name: null } }) }) }) })
   fireEvent.click(screen.getByRole('button', { name: 'From release' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'mainCurrent' }))
   await waitFor(() => { expect(f.worktree.request).toHaveBeenLastCalledWith('refs/heads/main', null) })
-  fireEvent.click(screen.getByRole('checkbox', { name: en['worktree.label'] }))
+  fireEvent.click(screen.getByRole('checkbox', { name: worktreeEn['worktree.label'] }))
   await waitFor(() => { expect(f.worktree.cancel).toHaveBeenCalledOnce() })
 })
 

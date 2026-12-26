@@ -21,7 +21,7 @@ browser.__ModuleLoader__.load({ id: 'dsh-plugin-codex-subscription', factory(req
   const ui = require('@deepseek-ai/dsh-client-ui-primitives/client') as typeof import('@deepseek-ai/dsh-client-ui-primitives/client')
   const { ToolCard, ConversationCard } = createImageCard(React, ui)
   const ProcessStatus = createImageProcessStatus(React, ui)
-  return { inject: ['slots', 'locale', 'resources', 'uiConversation', 'remote', 'remote.pluginManager'], apply(ctx: Context) {
+  return { inject: ['slots', 'locale', 'resources', 'uiConversation', 'remote', 'remote:pluginManager'], apply(ctx: Context) {
     ctx.effect(() => ctx.locale.register('codexImages', { en, zh }), 'Codex image dictionaries')
     ctx.effect(() => {
       const style = document.createElement('style'); style.dataset['codexImageUi'] = ''; style.textContent = css; document.head.append(style)

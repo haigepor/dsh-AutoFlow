@@ -13,6 +13,7 @@ export const DEFAULT_QUIET_MS = 480_000
 export const SOFT_WAIT_MS = 600_000
 
 /**
+ * Check the elapsed time and tool count since the last progress note.
  * @param results - tool results since the last standalone update.
  * @param elapsedMs - time since that update, in milliseconds.
  * @returns whether routine work warrants an optional progress check.
@@ -22,6 +23,7 @@ export function routineProgressDue(results: number, elapsedMs: number): boolean 
 }
 
 /**
+ * Format the title language for inclusion in a recorded update.
  * @param language - selected step title language.
  * @returns the stable first sentence of the recorded step title guidance.
  */

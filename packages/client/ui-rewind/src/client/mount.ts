@@ -27,7 +27,7 @@ const LISTED_TIMEOUT_MS = 10_000
  * @param ctx - Client plugin lifetime.
  */
 export async function mountRewind(ctx: Context): Promise<void> {
-  await ctx.inject(['remote.session', 'slots', 'locale', 'sessions', 'uiWorkspace', 'conversation'], registerAction)
+  await ctx.inject(['remote:session', 'slots', 'locale', 'sessions', 'uiWorkspace', 'conversation'], registerAction)
 }
 
 /**

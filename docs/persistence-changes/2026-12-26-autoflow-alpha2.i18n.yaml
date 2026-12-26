@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-26-autoflow-alpha2.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-26-autoflow-alpha2.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-26-autoflow-alpha2:
+  en: 48ede01d57385ae1
+  zh: 67501fb0be7c88c1
+/2026-12-26-autoflow-alpha2/summary:
+  en: 18dd416e7eebb288
+  zh: 6adf43d23ca52773
+/2026-12-26-autoflow-alpha2/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-26-autoflow-alpha2/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-26-autoflow-alpha2/compatibility:
+  en: e4b0fd11de636159
+  zh: 458e4b4150319ef2
+/2026-12-26-autoflow-alpha2/verification:
+  en: c17d8cc208d7e3fd
+  zh: 419bc3685612b7cd
+/2026-12-26-autoflow-alpha2/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

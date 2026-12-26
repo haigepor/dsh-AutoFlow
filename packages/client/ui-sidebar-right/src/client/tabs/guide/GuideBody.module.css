@@ -91,6 +91,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .moreMenu { width: max-content; max-width: min(480px, calc(100vw - 24px)); }
@@ -141,7 +142,10 @@
   opacity: 0;
 }
 
-.entry:focus-visible .shortcut, .entry:hover .shortcut { opacity: 1; }
+.entry:focus-visible .shortcut { opacity: 1; }
+@media (hover: hover) {
+  .entry:hover .shortcut { opacity: 1; }
+}
 
 .search:focus-within, .moreButton:focus-visible, .entry:focus-visible, .results button:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);

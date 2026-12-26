@@ -64,9 +64,9 @@ it('separates source controls from the switches on consistently sized skill card
     const { x, y, width } = element.getBoundingClientRect()
     return { x, y, width }
   }))
-  expect(desktop[0].y).toBe(desktop[1].y)
-  expect(desktop[0].x).toBeLessThan(desktop[1].x)
-  expect(desktop[0].width).toBe(desktop[1].width)
+  expect(desktop[0]!.y).toBe(desktop[1]!.y)
+  expect(desktop[0]!.x).toBeLessThan(desktop[1]!.x)
+  expect(desktop[0]!.width).toBe(desktop[1]!.width)
   await compareOrRefreshGolden(
     fileURLToPath(new URL('./expected/skills-settings-source.expected.md', import.meta.url)),
     await captureStableAria(page, '[data-skill-source="user-dsh"]', scaffold.workspaceCwd),
@@ -77,8 +77,8 @@ it('separates source controls from the switches on consistently sized skill card
     const { x, y, width } = element.getBoundingClientRect()
     return { x, y, width }
   }))
-  expect(narrow[0].x).toBe(narrow[1].x)
-  expect(narrow[0].y).toBeLessThan(narrow[1].y)
+  expect(narrow[0]!.x).toBe(narrow[1]!.x)
+  expect(narrow[0]!.y).toBeLessThan(narrow[1]!.y)
   expect(await source.getByText('启用来源', { exact: true }).isVisible()).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -201,9 +201,9 @@ it('creates a skill, previews two-column cards and reads inline details before r
       return { x: box.x, y: box.y, width: box.width }
     }),
   )
-  expect(boxes[0].y).toBe(boxes[1].y)
-  expect(boxes[1].y).toBeLessThan(boxes[2].y)
-  expect(boxes[0].x).toBeLessThan(boxes[1].x)
+  expect(boxes[0]!.y).toBe(boxes[1]!.y)
+  expect(boxes[1]!.y).toBeLessThan(boxes[2]!.y)
+  expect(boxes[0]!.x).toBeLessThan(boxes[1]!.x)
   await section.getByRole('button', { name: '查看 web-directory', exact: true }).click()
   const preview = page.locator('[data-skill-settings][data-settings-subpage="true"]')
   await preview.getByRole('heading', { name: '浏览器技能', exact: true }).waitFor()
@@ -221,8 +221,8 @@ it('creates a skill, previews two-column cards and reads inline details before r
   await section.getByRole('button', { name: '查看 web-directory', exact: true }).waitFor()
   await page.setViewportSize({ width: 480, height: 900 })
   const narrow = await cards.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().y))
-  expect(narrow[0]).toBeLessThan(narrow[1])
-  expect(narrow[1]).toBeLessThan(narrow[2])
+  expect(narrow[0]!).toBeLessThan(narrow[1]!)
+  expect(narrow[1]!).toBeLessThan(narrow[2]!)
   await page.setViewportSize({ width: 1440, height: 1000 })
   await section.getByRole('button', { name: '新建技能', exact: true }).click()
   const creating = page.getByRole('dialog', { name: '新建技能', exact: true })

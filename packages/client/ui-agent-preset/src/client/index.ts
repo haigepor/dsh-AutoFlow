@@ -75,7 +75,7 @@ export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.t
 
 /** Required services (cordis fiber inject); `uiResponsive` owns the hero chip's `useMediaQuery` prop. */
 export const inject = [
-  'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
+  'slots', 'sessions', 'locale', 'remote', 'remote:agentPresets', 'remote:settings', 'configForms', 'uiResponsive',
 ]
 
 /**
@@ -256,7 +256,13 @@ export function apply(ctx: ClientContext): void {
       }
     }
 
-    const labelInjected = (sessionId: SessionId): AgentPresetLabelInjected => seatInjected(sessionId)
+    const labelInjected = (sessionId: SessionId): AgentPresetLabelInjected => ({
+      ...seatInjected(sessionId),
+      readLabel: async (sessionId) => {
+        const result = await ctx.remote.agentPresets.label(sessionId)
+        return result.ok ? result.value : null
+      },
+    })
 
     const startCreatorDraft = () => {
       // The Host composes the reused draft or new Session; the stage only drives the chip's display and introduction.

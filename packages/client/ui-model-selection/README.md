@@ -7,7 +7,7 @@ kind: "package-reference"
 
 English | [中文](README.zh.md)
 
-Desktop product events use the optional [product analytics service](../product-analytics/README.md); ordinary Web interactions are excluded.
+Desktop and Web interactions follow the [product analytics policy](../product-analytics/README.md).
 
 ## Summary
 
@@ -41,9 +41,11 @@ Search spans all providers and matches model names, IDs, descriptions and provid
 
 The current model determines the available reasoning efforts and speed tiers. The speed selector appears only when the catalog advertises tiers. Changing either option preserves the other.
 
-Both entries list DeepSeek Account and DeepSeek API first, then other providers in catalog order. `/model` groups choices by provider. When you switch models in either picker, the new model keeps your saved reasoning effort if it offers the same level ID. Otherwise it uses its own default.
+Both entries list DeepSeek Account and DeepSeek API first, then other providers in catalog order. `/model` groups choices by provider. When you switch models in either picker, the new model keeps your saved reasoning effort if it offers the same level ID. Otherwise it uses its own default. For DeepSeek Account and DeepSeek API, the menu offers `off` only when it is the model’s default effort.
 
-The composer replaces the model and effort text with the Models icon when the expanded controls cannot share one line, and restores the text when space permits. The full selection remains available in the trigger's accessible name, tooltip, and menu.
+With [agent teamwork](../ui-agent-team/README.md#use-this-package) enabled, the model button shows the Agents icon before the effort caption or beside “Select model” when the saved model is absent from the catalog. The icon and caption use the send button's color. A long model name truncates before a short effort caption. A long effort name also truncates so the icon stays visible and the send button remains accessible. The menu still lets you change the effort when the model supports it. Turning teamwork off removes the icon and accent color.
+
+When the controls cannot fit on one line, the button replaces the text with the Agents icon if teamwork is enabled and the icon is available. Otherwise it uses the Models icon. The tooltip and accessible name retain the full model name and effort caption, plus Team when enabled. The text returns when space permits.
 
 ### Model label extensions
 
@@ -52,6 +54,10 @@ The composer replaces the model and effort text with the Models icon when the ex
 Contributions must render non-interactive inline content, such as a colored name or badge. The selector owns clicks, search, focus, disabled states, check marks, reasoning effort, and trigger accessibility text. An absent contribution, including after plugin disposal, displays the catalog name with its optional `model.badge` before the name in the trigger and after it in menus: a `Tag` in the badge's tone whose text is resolved for the active locale. Long catalog names ellipsize within the available width while the badge remains visible. A contribution replaces both and receives the badge in its owner props. The trigger and root-menu value use the slot only when the selected model is present in the displayed catalog; otherwise they keep the built-in placeholder. During refresh, retained catalog entries continue to use the slot. The composer menu uses CSS anchors to follow its trigger and label size changes within the layout viewport. Pinch zoom scales the menu with the page; it may extend beyond the visual viewport, including while the keyboard is open. `/model` command rows use the command popup's separate rendering API.
 
 Import this package's `/client` declarations type-only, then register through `ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register({ name: 'conversation.input.model.label' }, ModelLabel))`. Derive `ModelLabel` props from `PropsRuntime<'conversation.input.model.label'>`; use provider IDs to choose CSS Module classes and retain `model.name` as the text. Registration follows the declaration and contributing plugin lifetimes. Without a component replacement, styles can target the enclosing label's `data-provider-id` and `data-model-id` attributes in all three placements.
+
+### Team icon extension
+
+`conversation.input.model.teamIcon` is a session-scoped, inline `single` slot for the icon shown before the effort caption and as the compact trigger while teamwork is enabled. Its owner props provide `size` in CSS pixels. The model seat owns visibility, color, and placement. Contributions must render a non-interactive icon in the current color. The [agent teamwork UI](../ui-agent-team/README.md#use-this-package) contributes the Agents icon. Without a contribution, the expanded button omits the icon and the compact button shows the Models icon.
 
 ### Unroutable sessions
 
@@ -74,6 +80,8 @@ Menus use the shared `MenuSurface` material, including the macOS backing for bac
 <summary>Implementation internals — click to expand</summary>
 
 The composer and `/model` share [provider ordering](src/client/provider-order.ts) and [text search](../../util/text-search/README.md). The command supplies groups through the [popupSelect API](../ui-commands/README.md#use-this-package). The picker indexes the full catalog so a query can reach other providers.
+
+Plugin settings observe `ctx.modelDirectories.catalogState` for available models and active tasks. They call `pickerGroups()` for the same provider order, labels and reasoning capabilities as the composer, including levels that the composer hides for conversations. The Models page calls `readCatalog()` to reuse the same result or join a pending read. A change to task declarations refreshes this catalog without selecting a model for any Session. `refreshCatalog()` resolves when the latest read publishes its result or error, even if a newer read replaces the original request.
 
 Two entries over ONE per-session directory owned by `ModelDirectoryResolver` (`ctx.modelDirectories`): the `/model` popupSelect contribution (registered through `ctx.commandUi`) and the composer's named `conversation.input.model` seat both load the session's available directory through `models.catalog` and submit through the same `ModelDirectory` instance, so a switch made in either entry is what the other shows next. Directory loads and selections share a generation counter so an older response never overwrites a newer one. The directory publishes the latest submitted selection as `pending` until it settles or a connection reset invalidates it; a connection reset drops every resident projection and repulls the Host-restored selection before display. Directories are per-session, resolved lazily, and disposed with the session scope; ordinary Sessions call `session.selectModel`, while local continuable subagents call `subagents.selectModelByUser` with the child Session id and read the child’s own `modelSelection` projection. Every resident directory refetches directly on forwarded `llm/adapters-updated`, `llm/models-updated`, `settings/document-updated`, and credential update events.
 

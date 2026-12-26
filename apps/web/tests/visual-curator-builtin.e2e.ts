@@ -167,6 +167,7 @@ it('opens the five-view Visual Curator sourcing workbench with desktop inspector
   const columns = await workbench.locator('.vc-sourcing-sidebar, .vc-sourcing-search, .vc-sourcing-inspector').evaluateAll(elements =>
     elements.map(element => ({ left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right })))
   const [sidebar, center, right] = columns
+  if (!sidebar || !center || !right) throw new Error('Expected sidebar, content and inspector columns')
   expect(sidebar.right).toBeLessThanOrEqual(center.left)
   expect(center.right).toBeLessThanOrEqual(right.left)
   await capture('search-inspector-desktop')

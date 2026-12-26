@@ -56,11 +56,28 @@ The order is one preference for every Session, persisted in the browser's `local
 
 A section is one `conversation.session.panel.section` list registration: `id` addresses it, `order` sorts movable sections until the reader [arranges them](#section-order), and the required `label` provides its localized title. Its component receives `presentation` (`docked`) and a no-op `dismissOverlay()`. Rendering nothing hides the title too. Register trailing title content in the keyed `conversation.session.panel.section.actions` slot under the same `id`; the drag handle replaces it on hover. A section without a label is reported to the console and omitted. The built-in Environment section uses `order: 1000` and stays last regardless of saved order.
 
-Plugins share a title by registering rows in a section owner's row slot. The built-in Environment section (`id: 'environment'`, `order: 1000`) declares `conversation.session.panel.environment.row`, whose rows receive the same owner props as a section; its `project` row (`order: 0`) shows the Session's working folder: the current directory from the `workingDirectory` projection, or, before the projection arrives or when it records none, the directory the Session was created in, then the directory of the Workspace that lists the Session. The row shows the folder name followed by its parent folder in tertiary ink, which clips with an ellipsis; its tooltip, shown after 500ms of hover, names the working folder and gives the full path. Both abbreviate the Host home to `~`. Right-clicking the row or pressing its More button opens the shared `directory` context menu. The forge bundle adds its checkout and local changes rows at orders 20 and 30. A plugin that owns a shared section declares its own row slot the same way.
+Plugins share a title by registering rows in a section owner's row slot. The built-in Environment section (`id: 'environment'`, `order: 1000`) declares `conversation.session.panel.environment.row`, whose rows receive the same owner props as a section. Its `environment` entry (`order: -10`) is the first row: a cube icon and the title of the Workspace that lists the Session. A Workspace that carries the automatic first-use title reads as the default workspace name in the reader's language. The row's tooltip, shown after 500ms of hover, reads **Workspace environment** and that title. While `useWorkspaceAccess(workspaceId, 'workspace/rename')` answers true, the row ends with an **Edit workspace** button, which opens that Workspace's Edit workspace dialog through `ctx.uiWorkspace.editProject`. The button is always shown; on a device with a hovering pointer, the other rows show their More button only on hover or keyboard focus. The entry registers only while the `uiWorkspace` service is available, and renders nothing while no Workspace lists the Session.
+
+The `project` entry (`order: 0`) shows the Session's main folder in one row: the directory the Session was created in, so a Session whose working directory moved to a worktree names the folder it started from. While the Session list holds no directory for the Session, the row names the current directory from the `workingDirectory` projection, then the directory of the Workspace that lists the Session. The row shows the folder name followed by its parent folder in tertiary ink, which clips with an ellipsis; its tooltip, shown after 500ms of hover, reads **Main folder** and gives the full path. Both abbreviate the Host home to `~`. Right-clicking the row or pressing its More button, named **Main folder actions**, opens the shared `directory` context menu for that folder. When the saved environment of the Workspace that lists the Session holds other folders, the row shows their count, as **+2** in the badge an activity title uses for its count, in place of the parent folder and is one button: pressing it lists those folders as rows on a tree line under it, and pressing it again hides them. The tree line runs down under the main folder's icon beside those rows and turns to the last row. Each row reads like the one-folder row, with **Folder** in its tooltip and the `directory` context menu of its own folder. A folder the Host reported unavailable, that is missing or not a folder, shows a warning triangle and an **Unavailable** badge in the attention tone in place of its parent folder, before the count on the main folder row, and its tooltip reads **Main folder unavailable** or **Folder unavailable**. While one of the other folders is unavailable, the count's badge takes the attention tone and the button's accessible name says how many are unavailable. Until the reader presses the row, the list is open exactly while one of the other folders is unavailable, so an answer from the Host opens it and a folder that returns closes it; from the first press the reader's choice holds until the row mounts anew, and nothing is remembered across mounts. The Host watches no folder: a reader who may call `workspace/checkResources` asks about the shown folders through `ctx.workspaces.checkResources` when the rows mount, when their list changes, and when the window regains focus. The entry reads the environments and the unavailable folders from `ctx.workspaces.environments` and `ctx.workspaces.unavailableDirectories` through its own injected hooks, and shows the main folder alone, unmarked, in a composition without that service. The forge bundle adds its checkout and local changes rows at orders 20 and 30. A plugin that owns a shared section declares its own row slot the same way.
 
 The `conversation.session.panel.indicators` Component Factory renders the `conversation.session.panel.indicator` list for both the header button and capsule. Contributions receive `panelShown`; the capsule also passes `summary: true`. In the header, contributions share a 6×6px mark area and include visually hidden status text in the button name. In summary mode, render compact visible status text on a root `span` marked `data-panel-summary="running"` or `data-panel-summary="attention"`. The capsule prioritizes attention; otherwise it shows only the first running summary, and empty content stays hidden. Return `null` when there is no status to report or the expanded panel already provides the same information.
 
 Header marks overlap in ascending `order`. Subagents (`10`) and Background jobs (`20`) report running work. The forge attention indicator (`100`) uses the warning color while a change request needs attention, including when the panel is expanded.
+
+<a id="session-island"></a>
+### Session activities and the Session island
+
+`ctx.sessionPanelActivities.register(activity)` contributes an activity section and returns a disposer for `ctx.effect`. A duplicate id fails registration. A section and an activity with the same id render once. The derived island snapshot counts ongoing work; the header uses the compact indicator slot. An item has one of these states:
+
+| Status | The activity |
+|---|---|
+| `running` | Is at work now |
+| `attention` | Needs human attention or input |
+| `waiting` | Waits for a trigger, dependency, or schedule |
+| `done` | Ended normally or ran to completion |
+| `failed` | Ended in a failure |
+| `canceled` | Was canceled or stopped on request |
+| `inactive` | Is idle or not started: it neither runs nor waits |
 
 Rows share one look without sharing a component. A section's component, or an Environment row entry, writes its row's markup and marks the parts, and the panel's stylesheet lays them out, so icon, text, and trailing areas line up across packages while each package owns what its row contains.
 
@@ -101,14 +118,22 @@ The `sessionPanelActivities` service keeps registered activities and, for each S
 
 | File | Role |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the `sessionPanelActivities` service, the toggle, the panel, the Environment section, and the project row |
+| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the `sessionPanelActivities` service, the toggle, the panel, the Environment section, and its environment and main folder rows |
 | [`src/client/slots.ts`](src/client/slots.ts) | Slot declarations and component props |
 | [`src/client/visibility.ts`](src/client/visibility.ts) | Presentation, the shared hidden and expansion state, the dock probes, and each Session's room to dock |
 | [`src/client/sections.ts`](src/client/sections.ts) | Section roster and persisted reader order, with Environment held last |
 | [`src/client/SessionPanel.tsx`](src/client/SessionPanel.tsx) | The panel, its dock probe, its section titles with their drag reordering, and Escape handling |
+| [`src/client/ActivitySection.tsx`](src/client/ActivitySection.tsx) | Unified live activity list renderer, weighted auto-collapse selection, automatic timers, stop confirmation, and hover, drawer, and row-end control wiring |
+| [`src/client/ActivitySection.module.css`](src/client/ActivitySection.module.css) | Activity row layout, stop pill visibility, the row-end control column, fold toggle alignment, and expanded content spacing |
+| [`src/client/ActivityStatusIcon.tsx`](src/client/ActivityStatusIcon.tsx) | Seven-state activity status glyph component (`running`, `attention`, `waiting`, `done`, `failed`, `canceled`, `inactive`) |
+| [`src/client/ActivityStatusIcon.module.css`](src/client/ActivityStatusIcon.module.css) | Semantic status icon colors |
 | [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | The header visibility control and its indicators |
+| [`src/client/glow.ts`](src/client/glow.ts) | The border glow's rounded-rectangle track, resize remapping, and Web Animation controller |
+| [`src/client/activities.ts`](src/client/activities.ts) | The `sessionPanelActivities` service, structural deduplication, fallback timestamps, and per-Session item cache |
+| [`src/client/island.ts`](src/client/island.ts) | Derived Session island snapshot in section order with identity-stable ongoing counts |
 | [`src/client/SessionPanel.module.css`](src/client/SessionPanel.module.css) | Capsule and panel geometry, the docking probe, and marked row rules |
-| [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | The working folder row |
+| [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | The main folder row |
+| [`src/client/ProjectEnvironmentRow.tsx`](src/client/ProjectEnvironmentRow.tsx) | The environment row: the Workspace's name and its Edit workspace button |
 | [`src/client/PanelFold.tsx`](src/client/PanelFold.tsx) | The fold control of a folded custom list, offered as a Component Factory |
 | [`src/client/PanelDetails.tsx`](src/client/PanelDetails.tsx) | The details in a row's hover card, offered as a Component Factory |
 
@@ -123,6 +148,7 @@ The `sessionPanelActivities` service keeps registered activities and, for each S
 - [`dsh-client-ui-chat`](../ui-chat/README.md#scroll-ownership) — transcript scrolling and composer ownership.
 - [`dsh-client-ui-conversation`](../ui-conversation/README.md) — Session header utilities, body rail, and shared layout reservation.
 - [`dsh-client-ui-primitives`](../ui-primitives/README.md#component-catalog) — `Button`, `Tooltip`, the icons, and the modal and composition guards.
+- [`dsh-client-ui-workspace`](../ui-workspace/README.md#workspace-folders) — the Edit workspace dialog that the environment row's button opens.
 
 -----
 
@@ -143,6 +169,8 @@ These limits define current package constraints, not a task backlog.
 
 - **Narrow containers hide the overview** — below the 920px docking breakpoint, the overview is hidden and the header toggle is unavailable.
 - **No execution environment row** — the Client has no per-Session fact for the local machine, an SSH host, or the sandbox mode, so the Environment section names only the working folder.
+- **A Workspace's other folders are read-only here** — the Environment section lists them behind the main folder row with the directory menu; adding, removing, and reordering them happens in the Workspace's Edit workspace dialog.
+- **Folder availability is asked, not watched** — the **Unavailable** tag reflects the Host's latest answer, taken when the rows mount, their list changes, or the window regains focus.
 - **Sections cannot be hidden** — every live section shows; the reader can reorder sections but not hide one.
 - **Reordering needs a mouse** — dragging uses the browser's drag and drop, which a touch does not start, and the panel offers no keyboard way to reorder.
 - **The section order stays in one browser** — it is stored in `localStorage`, so it does not follow the reader to another browser or device.

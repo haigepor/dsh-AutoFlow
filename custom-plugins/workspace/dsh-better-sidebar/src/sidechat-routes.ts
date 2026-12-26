@@ -671,35 +671,27 @@ export function buildSidechatApi(ctx: Context, live?: AssistantLiveBuffer): Side
       } else {
         delete childAgentOptions.reasoningEffort
       }
-      const options: CreateAgentOptions = {
-        sessionId: childId,
-        meta: {
+      const agents = ctx.get('agents')
+      const sessionData = ctx.get('sessionData')
+      if (!agents || !sessionData) {
+        throw new SidebarError('sidechat-error', 'the session data or agents service is unavailable', 503)
+      }
+      let handle: { agent: Agent; dispose(): Promise<void> }
+      try {
+        const signal = AbortSignal.timeout(CREATE_TIMEOUT_MS)
+        const data = await sessionData.create(childId, {
           ...(parentCwd === undefined ? {} : { cwd: parentCwd }),
           parentSession: parentSession.id,
           isSeeded: true,
           origin: 'subagent',
           delegationDepth: (parentSession.header.delegationDepth ?? 0) + 1,
           ...(agentPreset === undefined ? {} : { agentPreset }),
-        },
-        // 继承事件来自已验证的会话日志；仅补齐本地镜像遗漏的序号品牌。
-        seed: seed.map(event => ({ ...event, seq: event.seq as SessionSeq })) as readonly SessionEvent[],
-        // Branded number, compile-time only: DSH Desktop's plugin-facing
-        // `@deepseek-ai/dsh-session` surface carries the type but not the runtime
-        // stamp, so importing the value aborts the whole host half at load time.
-        // `Array#length` is a non-negative safe integer by construction — exactly
-        // what the upstream stamp asserts — so the cast is lossless here.
-        inheritedEventCount: seed.length as SessionLogOffset,
-        agentOptions: childAgentOptions,
-        setup,
-        signal: AbortSignal.timeout(CREATE_TIMEOUT_MS),
-      }
-      const agents = ctx.get('agents') as { create(options: CreateAgentOptions): Promise<{ agent: Agent; dispose(): Promise<void> }> } | undefined
-      if (agents?.create === undefined) {
-        throw new SidebarError('sidechat-error', 'the agents service is unavailable', 503)
-      }
-      let handle: { agent: Agent; dispose(): Promise<void> }
-      try {
-        handle = await agents.create(options)
+        }, {
+          seed: seed.map(event => ({ ...event, seq: event.seq as SessionSeq })) as readonly SessionEvent[],
+          inheritedEventCount: seed.length as SessionLogOffset,
+          signal,
+        })
+        handle = await agents.createFromData(data, { parentAgent: parent, agentOptions: childAgentOptions, setup, signal })
       } catch (error) {
         throw new SidebarError('sidechat-error', `thread creation failed: ${error instanceof Error ? error.message : String(error)}`, 500)
       }

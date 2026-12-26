@@ -236,6 +236,10 @@
   margin-left: auto;
 }
 
+.reject {
+  font-variant-numeric: tabular-nums;
+}
+
 .footer .actionRow .action {
   height: 30px;
   min-width: 76px;

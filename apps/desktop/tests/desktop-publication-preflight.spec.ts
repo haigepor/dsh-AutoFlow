@@ -107,7 +107,6 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     await writeFile(join(configRoot, 'publishing/production.json'), JSON.stringify({
       edgeOneZoneId: 'zone-fixture', bucket: 'prod-1250000000', origin: 'https://download.deepseek.com',
       credentialsFile: join(root, 'absent-credentials.json'),
-      githubApp: { clientId: 'app', privateKeyFile: join(root, 'absent-app.pem') },
     }))
     const commit = 'b'.repeat(40)
     const base = 'deepseek-harness-1.0.0-mac-arm64'
@@ -125,6 +124,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     }))
     const env = {
       DSH_PACKAGING_CONFIG_DIR: configRoot, DSH_PACKAGING_PRESET: 'production',
+      DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
       DESKTOP_PUBLISH_RUNNERS: JSON.stringify({ 'fixture-runner': { label: 'dsh-fixture', target: ['mac-arm64'] } }),
       DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64',
       PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: commit, PACKAGE_VERSION: '1.0.0', PACKAGE_SKIP_NOTARIZATION: 'false',
@@ -161,7 +161,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     await expect(prepareDesktopPublication(env, async () => {}))
       .rejects.toThrow('select publish_stable, publish_develop, publish_nightly, or upload_website')
 
-    // Multi-channel publish creates desktop-v<version> as soon as stable finishes even if nightly is superseded.
+    // Completed channels retain their audit records even when nightly is superseded.
     const objects = new Map<string, { contents: string; size: number; sha512: string }>([
       ['dsh-desk/feeds/mac-arm64/nightly-mac.yml', {
         contents: 'version: 2.0.0\n',
@@ -169,11 +169,10 @@ it('verifies signatures once when publishing a stable-marked build to all three 
         sha512: createHash('sha512').update('version: 2.0.0\n').digest('base64'),
       }],
     ])
-    const tagCalls: string[] = []
     const publishOutput = join(root, 'publish-output')
     let outputDuringUpload = ''
     await expect(executeDesktopChannelPublications(dual, {
-      ...env, DESKTOP_TAG_TOKEN: 'fixture-app-token', GITHUB_OUTPUT: publishOutput,
+      ...env, GITHUB_OUTPUT: publishOutput,
     }, {
       createTransport: () => ({
         async read(key) {
@@ -185,16 +184,16 @@ it('verifies signatures once when publishing a stable-marked build to all three 
           objects.set(artifact.key, { contents: text, ...digest })
         },
       }),
-      createTag: async (repository, version, recordedCommit, token) => {
-        tagCalls.push(`${repository}@${version}#${recordedCommit}:${token}`)
-        return tagCalls.length === 1 ? 'created' : 'present'
-      },
     })).rejects.toThrow(/newer version/u)
     expect(outputDuringUpload).toContain('record=')
     expect((await readFile(publishOutput, 'utf8')).match(/^record=/gmu)).toHaveLength(3)
-    expect(tagCalls).toEqual(Array(2).fill(`owner/repo@1.0.0#${commit}:fixture-app-token`))
     expect(objects.get('dsh-desk/feeds/mac-arm64/stable-mac.yml')?.contents).toContain('version: 1.0.0')
     expect(objects.get('dsh-desk/feeds/mac-arm64/develop-mac.yml')?.contents)
       .toContain('https://download.deepseek.com/dsh-desk/bin/mac-arm64/develop/')
+
+    const completed = dual.plans.filter(({ channel }) => channel !== 'nightly')
+    await executeDesktopChannelPublications({ ...dual, plans: completed }, env, {
+      createTransport: () => { throw new Error('completed channels must not contact COS again') },
+    })
   } finally { await rm(root, { recursive: true, force: true }) }
 })

@@ -15,7 +15,7 @@ import { en } from '../src/client/locales.ts'
 import { RefreshGlyph } from '../src/client/RefreshGlyph.tsx'
 import { createNoticeSource, type PanelSnapshot } from '../src/client/source.ts'
 import type { ForgePanelState } from '../src/types.ts'
-import { entry, failure, ready, snapshot, worktree } from './client-fixtures.client.ts'
+import { entry, ready, snapshot, worktree } from './client-fixtures.client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 afterEach(() => {
@@ -69,7 +69,7 @@ describe('AttentionIndicator', () => {
   it('counts change requests and confirmed environment failures in the visible summary', () => {
     const b = indicator(ready({
       checkout: { state: 'failed', message: 'Git could not inspect this directory' },
-      worktree: worktree({ failure: failure() }),
+      worktree: worktree({ missing: { branchExists: false } }),
       changeRequests: [entry(1, snapshot(1)), entry(2, snapshot(2, { checksRollup: 'failure' }))],
     }), true, true)
     const summary = b.view.container.querySelector('[data-panel-summary="attention"]')
@@ -82,7 +82,7 @@ describe('AttentionIndicator', () => {
 
   it.each([
     ['checkout inspection', ready({ checkout: { state: 'failed', message: 'Git failed' } }), false],
-    ['worktree creation', ready({ worktree: worktree({ failure: failure() }) }), false],
+    ['a missing worktree', ready({ worktree: worktree({ missing: { branchExists: false } }) }), false],
     ['the panel stream before its first state', null, true],
   ])('marks a failure of %s on the ordinary toggle', (_label, state, disconnected) => {
     const b = indicator(state, false, disconnected)

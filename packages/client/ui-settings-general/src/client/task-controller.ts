@@ -1,6 +1,6 @@
 /** One application-level inbox observes live Host results and confirmed reading positions. */
 import type { Context } from '@deepseek-ai/cordis'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { TaskNotice } from '@deepseek-ai/dsh-client-ui-session-status/client'
@@ -39,12 +39,25 @@ interface State {
   native: boolean
 }
 
+interface TaskController {
+  hooks: { inbox: SnapshotStore<State> }
+  show(): void
+  close(): void
+  dismiss(): void
+  select(id: string): void
+  mark(ids: string[]): void
+  preferences(prefs: Preferences): void
+  previewSound(choice: TaskSoundChoice): void
+  test(): void
+}
+
 /**
+ * Follow task notices and keep settings, banners and unread counts in sync.
  * @param ctx - owner client with active session and navigation services.
  * @param t - task dictionary.
  * @returns a shared observable and commands for settings, the sidebar and the overlay.
  */
-export function createTaskController(ctx: Context, t: (key: CopyKey) => string) {
+export function createTaskController(ctx: Context, t: (key: CopyKey) => string): TaskController {
   const bridge = (window as Window & { dshDesktop?: { taskAttention?: TaskAttentionBridge } }).dshDesktop?.taskAttention
   const status = ctx.uiSession.sessionStatus
   const policy = status.taskPolicy

@@ -662,3 +662,17 @@
   font-weight: 500;
   cursor: pointer;
 }
+
+.triggerIcon {
+  display: var(--dsh-composer-model-icon-display, none);
+  flex: none;
+  line-height: 0;
+}
+
+.teamIcon {
+  display: var(--dsh-composer-model-text-display, contents);
+}
+
+.trigger:not(:disabled) :is(.teamIcon, .triggerIcon) {
+  color: var(--dsw-alias-button-info-fill);
+}

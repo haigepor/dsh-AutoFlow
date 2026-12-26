@@ -47,7 +47,7 @@ function replyFixture(raw: string): string {
     return { ...event, data: {
       ...event.data,
       message: { ...event.data.message, content: event.data.message.content.map((block, at) => at === index ? text : block) },
-      stream: event.data.stream.flatMap((record) => {
+      stream: event.data.stream.flatMap<typeof event.data.stream[number]>((record) => {
         if (record.type !== 'chunk' || !('index' in record.chunk) || record.chunk.index !== index) return [record]
         if (record.chunk.type === 'block-end') return [{ ...record, chunk: { ...record.chunk, block: text } }]
         if (record.chunk.type !== 'text-delta') return [record]

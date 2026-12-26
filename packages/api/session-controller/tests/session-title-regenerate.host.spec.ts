@@ -1,5 +1,5 @@
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 /** Title refresh Remote semantics over the real title service and an idle agent. */
 import { Context } from '@deepseek-ai/cordis'
@@ -26,7 +26,7 @@ async function composed() {
     content: [{ type: 'text', text: 'Find Hong Kong photographs' }], source: { kind: 'user' },
   }), { surfaceOp: 'append' })
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  await registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
   ctx.sessionTitle.rename(session, 'User title')
   const remote = await createSessionTestRemote(ctx, {
     defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp',

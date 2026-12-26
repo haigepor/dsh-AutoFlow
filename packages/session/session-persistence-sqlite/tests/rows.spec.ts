@@ -1,3 +1,4 @@
+import { brandString } from '@deepseek-ai/dsh-brand'
 /** Event row encoding, physical row layout, sliced reads across rows, and row corruption refusals. @module */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,7 +18,6 @@ import type { EventRow } from '../src/row.ts'
 import type { SqliteStoreOptions } from '../src/sqlite.ts'
 import { persistenceFixture } from './fixtures/persistence.ts'
 import { headSegment, sqliteLogs, storedRows } from './fixtures/store.ts'
-import { brandString } from '@deepseek-ai/dsh-brand'
 
 // Every real compression of JSON text shrinks it, so the fallback to text is reached by substituting one result.
 vi.mock('node:zlib', async (original) => {
@@ -238,7 +238,7 @@ describe('row layout', () => {
     await parent.append(events(2)); await parent.close()
     const marker: SessionEvent<'session/end-seed'> = { type: 'session/end-seed', seq: SessionSeq(1), time: 0, data: { inherited: true } }
     const child = await logs.create({ ...header, id: brandString<SessionId>('child'), isSeeded: true }, { inheritedEventCount: SessionLogOffset(1),
-      parentSource: { sessionId: id, endSeq: SessionLogOffset(1), events: [event(0), marker, event(2), event(3)] } })
+      parentSource: { sessionId: id, endSeq: SessionLogOffset(1), continuation: [marker, event(2), event(3)] } })
     await child.close()
     await logs.importLegacy({ ...header, id: brandString<SessionId>('imported') }, SessionLogOffset(0), events(5))
     const db = inspect()
@@ -271,7 +271,7 @@ describe('sliced reads', () => {
     await parent.append(events(6)); await parent.close()
     const marker: SessionEvent<'session/end-seed'> = { type: 'session/end-seed', seq: SessionSeq(5), time: 0, data: { inherited: true } }
     const child = await logs.create({ ...header, id: brandString<SessionId>('child'), isSeeded: true }, { inheritedEventCount: SessionLogOffset(5),
-      parentSource: { sessionId: id, endSeq: SessionLogOffset(5), events: [...events(5), marker, event(6)] } })
+      parentSource: { sessionId: id, endSeq: SessionLogOffset(5), continuation: [marker, event(6)] } })
     try {
       expect((await child.read(3, 3)).events).toEqual([event(3), event(4), marker])
       expect((await child.read(4)).events).toEqual([event(4), marker, event(6)])

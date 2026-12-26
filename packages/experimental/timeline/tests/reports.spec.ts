@@ -1,14 +1,17 @@
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
-import { createUserMessage, isAgentLoopRequest, type ReasoningEffortId, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, type GenerateOptions, isAgentLoopRequest, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { updateVolatile } from '@deepseek-ai/cosmokit'
 import { textOutput } from './fixture.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import { Config } from '../src/config.ts'
 import * as Timeline from '../src/index.ts'
 import type { PluginConfig } from '../src/config.ts'
@@ -24,8 +27,8 @@ import * as Tools from '@deepseek-ai/dsh-tools'
 import * as UtilCrypto from '@deepseek-ai/dsh-util-crypto'
 import * as Schemastery from '@deepseek-ai/schemastery'
 import * as Zod from 'zod'
-import { brandString } from '@deepseek-ai/dsh-brand'
 
+const reportModel = { ...ModelSlot, name: 'auxiliary-model-timeline-report' }
 const fixtures: Awaited<ReturnType<typeof setup>>[] = []
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close()
@@ -47,6 +50,21 @@ async function running(config = {}, adapter = new Adapter()) {
   await adapter.ready.promise
   return fixture
 }
+
+async function expectReportReplay(f: Awaited<ReturnType<typeof setup>>, sent: GenerateOptions) {
+  const request = f.records.find(record => record.type === 'plugin:timeline/request')
+  const recorded = requestRecordSchema.parse(request?.data)
+  expect(recorded.prefixLength).toBeGreaterThan(0)
+  const session = f.agent.session
+  const replay = await createUnpublishedSession(await memoryContext(), {
+    id: session.id, seed: session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(recorded.contextSeq + 1)), header: session.header,
+  })
+  const suffix = recorded.request as { messages: unknown[]; purpose: string }
+  expect(suffix.purpose).toBe('timeline-report')
+  const messages = [...replay.deriveMessages().slice(0, recorded.prefixLength), ...suffix.messages]
+  expect({ ...suffix, messages, signal: sent.signal }).toEqual(sent)
+}
+
 describe('background summaries through a real agent loop', () => {
   it('admits a waiting third Session before serving the earlier sessions again', async () => {
     const adapter = new Adapter()
@@ -60,7 +78,7 @@ describe('background summaries through a real agent loop', () => {
       f.start()
       await adapter.ready.promise
       for (const id of ['second', 'third']) {
-        const agent = await f.harness.create(brandString<SessionId>(id), { provider: 'fixture', model: 'timeline' })
+        const agent = await f.harness.create(SessionId(id), { provider: 'fixture', model: 'timeline' })
         handles.push(await f.ctx.sessionPersistence.open(agent.session.id, 'read'))
         agent.followup(createUserMessage({
           source: { kind: 'user' }, content: [{ type: 'text', text: 'Run work.' }],
@@ -75,7 +93,7 @@ describe('background summaries through a real agent loop', () => {
       const order = () => adapter.checks.map(check => ids.indexOf(check.sessionId!) + 1)
       for (let cycle = 0; cycle < 2; cycle++) {
         const current = agents[order().at(-1)! - 1]!
-        current.session.append('tool/call', { turn: 0, step: 0, callId: brandString<ToolCallId>(`additional-${cycle}`), name: 'echo', arguments: '{}' })
+        current.session.append('tool/call', { turn: 0, step: 0, callId: ToolCallId(`additional-${cycle}`), name: 'echo', arguments: '{}' })
         f.ctx.llm.stream(adapter.main.findLast(options => options.sessionId === current.session.id)!)
         const nextCheck = Promise.withResolvers<undefined>()
         adapter.checkStarted = nextCheck
@@ -118,7 +136,7 @@ describe('background summaries through a real agent loop', () => {
       await f.waitRecords('plugin:timeline/report', 2)
       expect(f.reports()[0]?.source).toBe('model')
       const request = adapter.main.at(-1)!
-      f.agent.session.append('tool/call', { turn: 0, step: 0, callId: brandString<ToolCallId>('additional-base'), name: 'echo', arguments: '{}' })
+      f.agent.session.append('tool/call', { turn: 0, step: 0, callId: ToolCallId('additional-base'), name: 'echo', arguments: '{}' })
       adapter.rejectBase = true
       f.ctx.llm.stream(request)
       await vi.advanceTimersByTimeAsync(60000)
@@ -527,7 +545,9 @@ describe('background summaries through a real agent loop', () => {
     expect(adapter.checks).toHaveLength(2)
     expect(JSON.stringify(adapter.checks[1]?.messages)).toContain('Repair the draft')
     expect(JSON.stringify(adapter.checks[1]?.messages)).not.toContain('Fix session recovery.')
-    expect(f.records.filter(event => event.type === 'plugin:timeline/request')).toHaveLength(2)
+    const requests = f.records.filter(event => event.type === 'plugin:timeline/request')
+    expect(requests).toHaveLength(2)
+    expect(requests[1]?.data).toMatchObject({ prefixLength: 0, request: { messages: adapter.checks[1]?.messages } })
     expect(f.records.filter(event => event.type === 'plugin:timeline/failure')).toHaveLength(0)
   })
   it('waits for a backward wall clock without losing activity or writing reversed intervals', async () => {
@@ -614,24 +634,42 @@ describe('background summaries through a real agent loop', () => {
     expect(f.reports()).toEqual([])
     expect(f.adapter.checks).toEqual([])
   })
-  it('uses the least intensive supported auxiliary effort while preserving the main task effort', async () => {
+  it('replays the shared message prefix with an independent report provider, model and effort', async () => {
     const adapter = new Adapter()
     adapter.reasoning = {
       efforts: [
-        { id: brandString<ReasoningEffortId>('brief'), name: 'Brief' },
-        { id: brandString<ReasoningEffortId>('maximum'), name: 'Maximum' },
+        { id: ReasoningEffortId('brief'), name: 'Brief' },
+        { id: ReasoningEffortId('maximum'), name: 'Maximum' },
       ],
-      defaultEffort: brandString<ReasoningEffortId>('maximum'),
+      defaultEffort: ReasoningEffortId('maximum'),
     }
-    const f = await running({ reportReasoningEffort: 'brief', reportMaxTokens: 512 }, adapter)
+    const f = await running({ reportMaxTokens: 512 }, adapter)
+    await f.ctx.plugin(AuxiliaryModel)
+    const reports = new Adapter()
+    reports.reasoning = adapter.reasoning
+    f.ctx.effect(() => f.ctx.llm.registerAdapter(['reports'], reports))
+    const model = { provider: 'reports', model: 'summary' }
+    await liveConfig(f.ctx, reportModel, { model, reasoningEffort: 'brief' })
     await vi.advanceTimersByTimeAsync(60000)
     await f.waitRecords('plugin:timeline/report')
-    expect(adapter.main.at(-1)?.reasoningEffort).toBe('maximum')
-    expect(adapter.checks[0]?.reasoningEffort).toBe('brief')
-    expect(adapter.checks[0]?.maxTokens).toBe(512)
+    expect(adapter.main.at(-1)).toMatchObject({ provider: 'fixture', model: 'timeline', reasoningEffort: 'maximum' })
+    expect(reports.checks[0]).toMatchObject({ ...model, reasoningEffort: 'brief', maxTokens: 512 })
+    await expectReportReplay(f, reports.checks[0]!)
   })
-  it('rejects an explicit unsupported report effort before recording or dispatching a request', async () => {
-    const f = await running({ reportReasoningEffort: 'unavailable' })
+  it('rejects the old report effort field', () => {
+    expect(Config['~standard'].validate({ reportReasoningEffort: 'off' })).toMatchObject({
+      issues: [{ path: ['reportReasoningEffort'],
+        message: 'Move reportReasoningEffort to config.reasoningEffort in the auxiliary-model-timeline-report entry.' }],
+    })
+  })
+  it.each([
+    [{ model: { provider: 'unavailable', model: 'summary' } }, 'unavailable'],
+    [{ model: 'primary', reasoningEffort: 'unsupported' }, 'unsupported'],
+    [{ model: 'auxiliary', reasoningEffort: 'unsupported' }, 'unsupported'],
+  ] as const)('rejects %o before recording or dispatching a request', async (preference, diagnostic) => {
+    const f = await running()
+    await f.ctx.plugin(AuxiliaryModel)
+    await liveConfig(f.ctx, reportModel, preference)
     await vi.advanceTimersByTimeAsync(60000)
     await vi.waitFor(() => {
       expect(f.records.some(record =>
@@ -640,7 +678,7 @@ describe('background summaries through a real agent loop', () => {
     })
     expect(f.adapter.checks).toHaveLength(0)
     await f.waitRecords('plugin:timeline/failure')
-    expect(f.ctx.timeline.stateOf(f.agent.session).view.error).toContain('unavailable')
+    expect(f.ctx.timeline.stateOf(f.agent.session).view.error).toContain(diagnostic)
     expect(f.records.some(record => record.type === 'plugin:timeline/request')).toBe(false)
     expect(f.agent.status).toBe('running')
   })
@@ -652,18 +690,7 @@ describe('background summaries through a real agent loop', () => {
     expect(f.reports()[0]?.toolCount).toBe(1)
     expect(f.adapter.checks).toHaveLength(1)
     expect(f.agent.status).toBe('running')
-    const request = f.records.find(record => record?.type === 'plugin:timeline/request')
-    const recorded = requestRecordSchema.parse(request?.data)
-    expect(recorded.prefixLength).toBeGreaterThan(0)
-    const session = f.agent.session
-    const replay = await createUnpublishedSession(await memoryContext(), {
-      id: session.id, seed: session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(recorded.contextSeq + 1)), header: session.header,
-    })
-    const suffix = recorded.request as { messages: unknown[]; purpose: string }
-    expect(suffix.purpose).toBe('timeline-report')
-    expect([...replay.deriveMessages().slice(0, recorded.prefixLength), ...suffix.messages]).toEqual(
-      f.adapter.checks[0]?.messages,
-    )
+    await expectReportReplay(f, f.adapter.checks[0]!)
   })
   it('keeps tool results as report context without offering the main task tools to the summarizer', async () => {
     const f = await running()
@@ -749,6 +776,8 @@ describe('background summaries through a real agent loop', () => {
     const rollup = f.adapter.checks.at(-1)
     expect(rollup?.system).toContain('written in 简体中文.')
     expect(rollup?.messages).toHaveLength(1)
+    const recorded = f.records.findLast(event => event.type === 'plugin:timeline/request')
+    expect(recorded?.data).toMatchObject({ prefixLength: 0, request: { messages: rollup?.messages } })
     expect(JSON.stringify(rollup?.messages)).toContain('Combine the child results.')
     expect(rollup?.messages[0]?.content.find(block => block.type === 'text')?.text).toContain('"start"')
     expect(JSON.stringify(rollup?.messages)).not.toContain('Fix session recovery.')
@@ -1066,7 +1095,7 @@ describe('background summaries through a real agent loop', () => {
     const parent = {}
     await createScope(f.ctx, parent).ctx.plugin(Timeline, { intervalMs: 60000 })
     const inside = await f.ctx.agents.create({
-      sessionId: brandString<SessionId>('inside-timeline-scope'),
+      sessionId: SessionId('inside-timeline-scope'),
       meta: { cwd: process.cwd() },
       agentOptions: { provider: 'fixture', model: 'timeline' },
     })
@@ -1074,7 +1103,7 @@ describe('background summaries through a real agent loop', () => {
     expect(f.ctx.tools.get('timeline_tree', inside.agent)).toBeDefined()
     expect(f.ctx.tools.get('timeline_tree', f.agent)).toBeUndefined()
     const worker = await f.ctx.agents.create({
-      sessionId: brandString<SessionId>('outside-timeline-worker'),
+      sessionId: SessionId('outside-timeline-worker'),
       meta: { origin: 'subagent' },
     })
     bindScopeParent(worker.agent, {})
@@ -1082,7 +1111,7 @@ describe('background summaries through a real agent loop', () => {
     f.ctx.emit('tools/change')
     expect(f.ctx.tools.get('timeline_tree', worker.agent)).toBeUndefined()
     await worker.dispose()
-    const outside = await f.ctx.agents.create({ sessionId: brandString<SessionId>('outside-timeline-scope') })
+    const outside = await f.ctx.agents.create({ sessionId: SessionId('outside-timeline-scope') })
     await outside.dispose()
     expect(inside.agent.ctx.get('timeline')?.available(inside.agent.session)).toBe(true)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
@@ -1093,6 +1122,18 @@ describe('background summaries through a real agent loop', () => {
     await f.adapter.checkStarted.promise
     expect(f.adapter.checks.map(request => request.sessionId)).toEqual([inside.agent.session.id])
   })
+  it('keeps the report slot registered until the last Timeline instance unloads', async () => {
+    const f = await setup()
+    fixtures.push(f)
+    await f.ctx.plugin(AuxiliaryModel)
+    const scoped = await createScope(f.ctx, {}).ctx.isolate('timeline').plugin(Timeline, { intervalMs: 60000 })
+    const tasks = () => f.ctx.auxiliaryModel.list().map(task => task.id)
+    expect(tasks()).toEqual(['timeline-report'])
+    await f.plugin.dispose()
+    expect(tasks()).toEqual(['timeline-report'])
+    await scoped.dispose()
+    expect(tasks()).toEqual([])
+  })
   it('writes a scoped agent report only once when a root installation also exists', async () => {
     const f = await setup({ intervalMs: 60000 })
     fixtures.push(f)
@@ -1100,7 +1141,7 @@ describe('background summaries through a real agent loop', () => {
     const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').plugin(Timeline, { intervalMs: 60000 })
     try {
       const { agent } = await f.ctx.agents.create({
-        sessionId: brandString<SessionId>('timeline-shared-projection'),
+        sessionId: SessionId('timeline-shared-projection'),
         meta: { cwd: process.cwd() },
         agentOptions: { provider: 'fixture', model: 'timeline' },
       })
@@ -1126,7 +1167,7 @@ describe('background summaries through a real agent loop', () => {
     const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').plugin(SecondTimeline, { intervalMs: 60000 })
     try {
       const { agent } = await f.ctx.agents.create({
-        sessionId: brandString<SessionId>('timeline-second-copy'),
+        sessionId: SessionId('timeline-second-copy'),
         meta: { cwd: process.cwd() },
         agentOptions: { provider: 'fixture', model: 'timeline' },
       })
@@ -1157,7 +1198,7 @@ describe('background summaries through a real agent loop', () => {
     for (const f of [first, second]) {
       expect(f.ctx.tools.get('todo_write', f.agent)).toBeUndefined()
       expect(await executeToolFixture(f.ctx, {
-        agent: f.agent, name: 'todo_write', arguments: {}, callId: brandString<ToolCallId>('isolated-todo'), signal: new AbortController().signal,
+        agent: f.agent, name: 'todo_write', arguments: {}, callId: ToolCallId('isolated-todo'), signal: new AbortController().signal,
       })).toMatchObject({ isError: true, error: { info: { code: 'TIMELINE_TOOL_UNAVAILABLE' } } })
     }
   })
@@ -1171,7 +1212,7 @@ describe('background summaries through a real agent loop', () => {
       execute: () => Promise.resolve('Unexpected write'),
     }))
     const { agent } = await f.ctx.agents.create({
-      sessionId: brandString<SessionId>('timeline-handoff'),
+      sessionId: SessionId('timeline-handoff'),
       meta: { cwd: process.cwd() },
       agentOptions: { provider: 'fixture', model: 'timeline' },
     })
@@ -1181,7 +1222,7 @@ describe('background summaries through a real agent loop', () => {
     // The root installation owns the agent now: it masks and denies todo_write and reports the agent's work.
     expect(f.ctx.tools.get('todo_write', agent)).toBeUndefined()
     expect(await executeToolFixture(f.ctx, {
-      agent, name: 'todo_write', arguments: {}, callId: brandString<ToolCallId>('handoff-todo'), signal: new AbortController().signal,
+      agent, name: 'todo_write', arguments: {}, callId: ToolCallId('handoff-todo'), signal: new AbortController().signal,
     })).toMatchObject({ isError: true, error: { info: { code: 'TIMELINE_TOOL_UNAVAILABLE' } } })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
     agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Review after the preset unloads.' }] }))
@@ -1249,7 +1290,7 @@ describe('background summaries through a real agent loop', () => {
     const f = await running({ maxConcurrent: 1 }, adapter)
     const others = await Promise.all(
       ['second', 'third'].map(async (id) => {
-        const agent = await f.harness.create(brandString<SessionId>(id), { provider: 'fixture', model: 'timeline' })
+        const agent = await f.harness.create(SessionId(id), { provider: 'fixture', model: 'timeline' })
         const handle = await f.ctx.sessionPersistence.open(agent.session.id, 'read')
         agent.followup(
           createUserMessage({

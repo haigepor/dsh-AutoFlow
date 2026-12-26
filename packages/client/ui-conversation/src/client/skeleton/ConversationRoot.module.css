@@ -364,6 +364,7 @@
   height: 72px;
   width: 2px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-scrollbar-bg-l1);
   opacity: 0;
   pointer-events: none;
@@ -385,12 +386,6 @@
   .widthHandle:hover::after {
     opacity: 1;
   }
-}
-
-/* Views that elect a composer overlay (trajectory etc.) own their full-bleed
-   scrollers; the strips would sit over their content and steal clicks. */
-.root:has([data-conversation-composer-overlay]) .widthHandle {
-  display: none;
 }
 
 /* Composer context stack (Figma 9:937): standalone dock cards share one
@@ -593,6 +588,15 @@
     ))
   );
   --dsh-chat-end-inset: var(--dsh-chat-end-inset-resolved);
+
+  /* Works around a Chromium defect: adding a custom property can leave another
+     one's old value behind in Blink's copy of the set, which then compares as
+     changed below every reset. The scrollport adds both of these from script,
+     so in some page loads a change of the composer's height restyled the whole
+     transcript. With the names declared here, the scrollport only overwrites
+     them. Remove once the supported Chromium versions clear that value. */
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
   --dsh-conversation-rail-clearance: 0px;
   --dsh-conversation-rail-gap: 20px;
   --dsh-conversation-rail-width: clamp(264px, 24cqi, 304px);
@@ -646,31 +650,29 @@
   padding-inline-end: calc(var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset));
   transition: padding-inline-end var(--dsh-chat-end-reserve-transition, 200ms var(--ds-ease-in-out));
   overflow-y: auto;
-  /* Reserved unconditionally: the composer seat rides this box's content box in
-     Chat and its padding box under a view's composer overlay, so an `auto`
-     gutter moves the input card sideways by the bar's width whenever the two
-     differ ([decision](../../../../../../.agents/notes/archived/bug-fix/2026-08-04-composer-tab-gutter-reservation.md)). */
+  /* Reserved unconditionally: the composer seat rides this box's content box,
+     so an `auto` gutter moves the input card sideways by the bar's width
+     whenever the bar comes or goes ([decision](../../../../../../.agents/notes/archived/bug-fix/2026-08-04-composer-tab-gutter-reservation.md)). */
   scrollbar-gutter: stable;
 }
 
-/* While the Session panel plays its entrance or exit, the probe in the aside
-   inside this scrollport carries the moving mark, and the scrollport pads
-   its end over the same time and curve as the panel. The mark is read here,
-   on the one element whose padding moves. It publishes no duration or curve
-   on the Conversation body: the reserve request that the same press sets or
-   clears once, as the motion starts, is what changes the padding this rule
-   then animates. */
-.scrollBody:has([data-session-panel-moving]) {
+/* While the Session panel plays its entrance or exit, it marks this
+   scrollport, the one element whose padding moves, and the scrollport pads
+   its end over the same time and curve as the panel. The mark publishes no
+   duration or curve on the Conversation body: the reserve request that the
+   same press sets or clears once, as the motion starts, is what changes the
+   padding this rule then animates. */
+.scrollBody[data-session-panel-moving] {
   transition: padding-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* A View turns off the scrollport's overscroll or its scroll anchoring by
-   marking one of its own elements inside it. */
-.scrollBody:has([data-conversation-overscroll='none']) {
+   marking this element while it needs that. */
+.scrollBody[data-conversation-overscroll='none'] {
   overscroll-behavior-y: none;
 }
 
-.scrollBody:has([data-conversation-scroll-anchor='none']) {
+.scrollBody[data-conversation-scroll-anchor='none'] {
   overflow-anchor: none;
 }
 

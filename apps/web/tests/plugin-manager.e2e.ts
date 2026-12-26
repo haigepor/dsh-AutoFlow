@@ -18,13 +18,14 @@ import {
 } from './scaffold.ts'
 import {
   ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, experimentalBundleDescription, newEnglishPage,
-  normalizePluginPanelCuaSnapshot, openSettings, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot,
+  openSettings, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot,
 } from './support.ts'
 
+const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-manager', import.meta.url))
-const MANAGER_EXPECTED = join(SNAPSHOT_DIR, 'manager.expected.md')
+const MANAGER_EXPECTED = join(SNAPSHOT_DIR, cuaSupported ? 'manager-with-cua.expected.md' : 'manager.expected.md')
 const TERMINAL_EXPECTED = join(SNAPSHOT_DIR, 'terminal.expected.md')
-const LIVE_EXPECTED = join(SNAPSHOT_DIR, 'live-enabled.expected.md')
+const LIVE_EXPECTED = join(SNAPSHOT_DIR, cuaSupported ? 'live-enabled-with-cua.expected.md' : 'live-enabled.expected.md')
 const EXPORTS_EXPECTED = join(SNAPSHOT_DIR, 'exports.expected.md')
 const EXPORTS_EN_EXPECTED = join(SNAPSHOT_DIR, 'exports-en.expected.md')
 const FIXTURE_PLUGINS = fileURLToPath(new URL('./fixtures/plugins', import.meta.url))
@@ -861,7 +862,6 @@ describe('web e2e: plugin manager', () => {
         && bundle.name !== '@deepseek-ai/dsh-experimental-liveshare' && bundle.name !== '@deepseek-ai/dsh-office-frame-forwarding-bundle'
         && bundle.official && (bundle.listedByDefault !== false || bundle.enabled || bundle.installed)).length)
     // Computer Use ships with the installation and is listed only on the macOS Hosts it supports.
-    const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
     expect(bundles.find(bundle => bundle.name === '@deepseek-ai/dsh-cua-bundle'))
       .toMatchObject({ enabled: false, optional: true, availability: 'installation', ...cuaSupported ? {} : { listedByDefault: false } })
     expect(await panel.locator('[data-plugin-group="more"] [data-plugin-package="@deepseek-ai/dsh-cua-bundle"]').count())
@@ -904,7 +904,7 @@ describe('web e2e: plugin manager', () => {
     await panel.getByRole('button', { name: '返回插件' }).click()
     await expect.poll(() => panel.getByRole('button', { name: '卸载 @fixture/bundle' }).count(), { timeout: 5_000 }).toBe(0)
 
-    const snapshot = normalizePluginPanelCuaSnapshot(await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd))
+    const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(MANAGER_EXPECTED, snapshot, MODE)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -1130,6 +1130,79 @@ describe('web e2e: plugin manager', () => {
     await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(false)
     await closeSettings()
   })
+
+  it('offers Enable now after installing disabled Codex and Claude Code catalog entries', async () => {
+    const names = ['@deepseek-ai/dsh-subagent-codex', '@deepseek-ai/dsh-subagent-claude-code']
+    const originalBundles = scaffold.ctx.pluginManager.listBundles.bind(scaffold.ctx.pluginManager)
+    const bundlesSpy = vi.spyOn(scaffold.ctx.pluginManager, 'listBundles').mockImplementation(async () =>
+      (await originalBundles()).map((bundle): typeof bundle => {
+        if (!names.includes(bundle.name)) return bundle
+        const missing: typeof bundle = {
+          ...bundle, enabled: false, installed: false, availability: 'missing',
+          installTarget: { spec: `${bundle.name}@1.0.0`, version: '1.0.0' },
+        }
+        delete missing.version
+        return missing
+      }))
+    const installSpy = vi.spyOn(scaffold.ctx.pluginManager, 'installBundle').mockImplementation(async spec => ({
+      changed: true, application: 'applied', stage: 'install', target: spec,
+      bundle: spec.slice(0, spec.lastIndexOf('@')), version: '1.0.0', enabled: false,
+    }))
+    const enableSpy = vi.spyOn(scaffold.ctx.pluginManager, 'setBundleEnabled').mockImplementation(async (name, enabled) => ({
+      changed: true, application: 'applied', stage: 'enable', target: name, enabled,
+    }))
+    onTestFinished(() => {
+      bundlesSpy.mockRestore()
+      installSpy.mockRestore()
+      enableSpy.mockRestore()
+    })
+    const probe = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: ZH_BROWSER_LOCALE })
+    try {
+      const consoleWatch = watchConsole(probe)
+      const manifest = await homeFile('profiles', 'scaffold', 'package.json')
+      await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await probe.getByRole('button', { name: '插件', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
+      const more = panel.getByRole('button', { name: '更多', exact: true })
+      await more.click()
+      const group = panel.locator('[data-plugin-group="more"]')
+      const trace = ['Controlled Host catalog/install/enable responses; no package process or profile mutation.']
+      for (const name of names) {
+        installSpy.mockClear()
+        enableSpy.mockClear()
+        const row = group.locator(`[data-plugin-package="${name}"]`)
+        const entry = row.getByRole('button', { name: /^查看 / })
+        await entry.click()
+        const title = await panel.locator('[data-plugin-detail] h3').first().innerText()
+        const facts = panel.locator('[data-plugin-source]')
+        expect(await facts.getByText('当前 DSH 对应来源', { exact: true }).count()).toBe(0)
+        expect(await facts.getByText('当前 DSH 对应版本', { exact: true }).count()).toBe(0)
+        trace.push('Catalog metadata: DSH target source and version omitted', await facts.ariaSnapshot())
+        await panel.getByRole('button', { name: `安装 ${title}`, exact: true }).click()
+        const dialog = probe.getByRole('dialog', { name: '已安装', exact: true })
+        await dialog.waitFor({ timeout: 10_000 })
+        expect(installSpy).toHaveBeenCalledTimes(1)
+        expect(installSpy.mock.calls[0]?.[0]).toBe(`${name}@1.0.0`)
+        expect(installSpy.mock.calls[0]?.[1]).toMatchObject({ enabled: false })
+        expect(enableSpy).not.toHaveBeenCalled()
+        const enable = dialog.getByRole('button', { name: '立即启用', exact: true })
+        await expect.poll(() => enable.isEnabled()).toBe(true)
+        trace.push(name, await dialog.ariaSnapshot(), 'Before click: enable requests = 0')
+        await enable.click()
+        await expect.poll(() => enableSpy.mock.calls.length).toBe(1)
+        expect(enableSpy).toHaveBeenCalledWith(name, true)
+        await dialog.waitFor({ state: 'hidden' })
+        await panel.locator('[data-plugin-detail]').getByRole('button', { name: /^返回/ }).first().click()
+        await group.waitFor()
+        trace.push('After click: enable request = selected package, true; dialog closed')
+      }
+      expect(await homeFile('profiles', 'scaffold', 'package.json')).toBe(manifest)
+      expect(consoleWatch.pageErrors).toEqual([])
+      await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'catalog-enable-now.expected.md'), trace.join('\n'), MODE)
+    } finally {
+      await probe.close()
+    }
+  }, 60_000)
 
   it('prefers manifest icons for packages and reads exported icons for subpath plugins', async () => {
     const panel = await openPluginsPanel()
@@ -1605,7 +1678,7 @@ describe('web e2e: plugin manager', () => {
     await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
     await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
     expect(await panel.getByText(/下次启动生效/).count()).toBe(0)
-    const snapshot = normalizePluginPanelCuaSnapshot(await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd))
+    const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(LIVE_EXPECTED, snapshot, MODE)
     // The pack's page lists its rows as the Host runs them, each with a switch that writes the profile patch.
     await panel.getByRole('button', { name: '查看 @fixture/bundle' }).click()
@@ -1700,6 +1773,7 @@ describe('web e2e: plugin manager', () => {
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     expect(tripwire.warnings).toEqual([])
     await assertFixtureInventory(SNAPSHOT_DIR, [
+      'manager-with-cua.expected.md', 'live-enabled-with-cua.expected.md', 'catalog-enable-now.expected.md',
       'manager.expected.md', 'terminal.expected.md', 'live-enabled.expected.md', 'missing-bundle.expected.md', 'exports.expected.md', 'exports-en.expected.md', 'icons.expected.md', 'loading.expected.md', 'refresh.expected.md',
       'ime-enter.expected.md', 'header-responsive.expected.md', 'header-natural-motion.expected.md', 'preview.expected.md',
       'touch-tooltips.expected.md', 'forge-preview.expected.md', 'timeline-tracking.expected.md',

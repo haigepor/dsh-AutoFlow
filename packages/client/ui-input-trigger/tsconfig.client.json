@@ -22,7 +22,10 @@
       "path": "../store"
     },
     {
-      "path": "../../context/file-reference"
+      "path": "../input-trigger"
+    },
+    {
+      "path": "../../context/file-reference/tsconfig.client.json"
     },
     {
       "path": "../../core/session"

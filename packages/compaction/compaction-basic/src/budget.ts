@@ -37,7 +37,7 @@ function budget(config: ResolvedConfig, state: State) {
  * @param config - resolved policy used by the pressure check.
  * @returns registration for the context meter and running clock.
  */
-export function budgetProjection(config: ResolvedConfig) {
+export function budgetProjection(config: ResolvedConfig): Required<ProjectionDefinition<'contextBudget', State>> {
   return {
     key: 'contextBudget',
     stateVersion: 1,
@@ -85,5 +85,5 @@ export function budgetProjection(config: ResolvedConfig) {
         lastCompactionMs: state.lastCompactionMs,
       }),
     },
-  } satisfies ProjectionDefinition<'contextBudget', State>
+  }
 }

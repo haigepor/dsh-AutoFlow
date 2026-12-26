@@ -45,6 +45,8 @@ updater.logger = null
 updater.httpExecutor = new DesktopUpdateHttpExecutor(interactive ? 600_000 : 10_000)
 updater.disableDifferentialDownload = true
 updater.disableWebInstaller = true
+// The loopback fixture serves an NSIS payload and a Windows channel file on every host.
+updater._testOnlyOptions = { platform: 'win32' }
 updater.setFeedURL({ provider: 'generic', url: server.url, channel: 'nightly' })
 updater.quitAndInstall = (...args) => { fixture.installations.push(args) }
 fixture.updater = updater
@@ -219,13 +221,17 @@ async function qualify() {
     console.log('workspace qualification: Host process ready')
     mainWindow = await windowAt('dsh-app://app/')
     await documentReady(mainWindow, `document.querySelector('[class*="frame"]') && window.dshDesktop?.updates`)
-    const welcomeWindow = await windowAt(pathToFileURL(join(application, 'renderer/welcome.html')).href)
-    await documentReady(welcomeWindow, `window.dshWelcome && document.getElementById('api-key')`)
-    await press(welcomeWindow, `document.getElementById('api-key')`)
-    await documentReady(welcomeWindow, `!document.getElementById('key-actions').hidden`)
-    await press(welcomeWindow, `document.getElementById('skip-key')`)
-    await waitFor(() => mainWindow.isVisible(), 'visible workspace window')
-    console.log('workspace qualification: welcome deferred through the visible controls')
+    await waitFor(() => mainWindow.isVisible() || BrowserWindow.getAllWindows().some(window =>
+      window.isVisible() && window.webContents.getURL().endsWith('/welcome.html')), 'workspace or welcome')
+    if (!mainWindow.isVisible()) {
+      const welcomeWindow = await windowAt(pathToFileURL(join(application, 'renderer/welcome.html')).href)
+      await documentReady(welcomeWindow, `window.dshWelcome && document.getElementById('api-key')`)
+      await press(welcomeWindow, `document.getElementById('api-key')`)
+      await documentReady(welcomeWindow, `!document.getElementById('key-actions').hidden`)
+      await press(welcomeWindow, `document.getElementById('skip-key')`)
+      await waitFor(() => mainWindow.isVisible(), 'visible workspace window')
+      console.log('workspace qualification: welcome deferred through the visible controls')
+    }
     await waitFor(async () => !await fixture.host.updateTasks('inspect'), 'workspace startup API requests to settle')
     console.log('workspace qualification: startup API requests settled')
     const locale = resolveDesktopLocale(await mainWindow.webContents.executeJavaScript('document.documentElement.lang'))
@@ -233,6 +239,24 @@ async function qualify() {
     const settingsMessages = settingsLocales[locale.id.split('-')[0]]
     const retryButton = `document.querySelector('button[aria-label=${JSON.stringify(settingsMessages['desktop.update.retry'])}]')`
     await screenshot(mainWindow, 'workspace.png')
+    if (process.argv.includes('--confirmation-race')) {
+      const available = await fixture.coordinator.check(true)
+      assert.equal(available.phase, 'available')
+      const ready = await fixture.coordinator.download(available.version)
+      assert.equal(ready.phase, 'ready')
+      const queryStart = fixture.taskQueries.length
+      const installation = fixture.coordinator.install(ready.version)
+      const confirmation = desktopUpdateReadyConfirmation(messages, ready.version, process.platform)
+      const dialog = await dialogWith(confirmation.message)
+      assert.equal((await control('queue')).queued, 1)
+      await clickText(dialog, messages.installAndRestart)
+      await waitFor(() => fixture.installations.length === 1, 'installer handoff after one approval')
+      assert.equal((await installation).phase, 'installing')
+      const queries = fixture.taskQueries.slice(queryStart).map(({ action, active }) => [action, active])
+      assert.deepEqual(queries, [['inspect', null], ['lock', 'session']])
+      await writeFile(join(root, 'result.json'), JSON.stringify({ queries, handoffs: fixture.installations.length }))
+      return
+    }
     let menu
     if (process.platform === 'win32') {
       const popup = Menu.prototype.popup
@@ -303,7 +327,7 @@ async function qualify() {
     try {
       await press(ready, `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(messages.installAndRestart)})`)
       await observed(mainWindow, 'idle Host inspection before concurrent task admission', async () => {
-        assert.equal(await inspectionGate.inspected.promise, false)
+        assert.equal(await inspectionGate.inspected.promise, null)
         assert.equal((await control('queue')).queued, 1)
       })
     } finally { inspectionGate.release.resolve() }

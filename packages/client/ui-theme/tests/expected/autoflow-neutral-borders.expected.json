@@ -1,14 +1,31 @@
 {
+  "client/remote-connection/src/client/RemoteConnectionSection.module.css": [
+    ".card, .cardSurface border: 1px solid var(--dsw-alias-border-l2)"
+  ],
   "client/ui-chat/src/client/chat/ContextInjectionRow.module.css": [
     ".detail + .detail border-top: 1px solid var(--dsw-alias-border-l3)"
   ],
   "client/ui-chat/src/client/chat/TurnTriggerNodeView.module.css": [
     ".header::before, .header::after border-top: 1px solid var(--dsw-alias-border-l3)",
+    ".continuation::before, .continuation::after border-top: 1px solid var(--dsw-alias-border-l3)",
     ".detail + .detail border-top: 1px solid var(--dsw-alias-border-l3)"
+  ],
+  "client/ui-chat/src/client/chat/stat-dialog.module.css": [
+    ".request border-top: 1px solid var(--dsw-alias-border-l2)"
+  ],
+  "client/ui-conversation/src/client/skeleton/ContextMeter.module.css": [
+    ".budget border-top: 1px solid var(--dsw-alias-border-l2)"
+  ],
+  "client/ui-primitives/src/client/markdown/MarkdownText.module.css": [
+    ".markdown blockquote border-left: 2px solid var(--dsw-alias-border-l4)"
   ],
   "client/ui-settings-models/src/client/ModelsSection.module.css": [
     ".providerFormSection + .providerFormSection border-top: 1px solid var(--dsw-alias-border-l3)",
     ".modelCatalog[data-connection='true'] .addModelButton border: 1px solid var(--dsw-alias-border-l3)"
+  ],
+  "client/ui-settings-skills/src/client/SkillSettings.module.css": [
+    ".discover .skillRow border: 1px solid var(--dsw-alias-border-l2)",
+    ".recommendedRepoBtn border: 1px solid var(--dsw-alias-border-l2)"
   ],
   "client/ui-subagent/src/client/sidebar-chat/SidebarChat.module.css": [
     ".navigation border-bottom: 1px solid var(--dsw-alias-border-l3)"

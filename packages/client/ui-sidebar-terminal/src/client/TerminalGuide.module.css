@@ -24,4 +24,7 @@
 .trigger svg { width: 14px; height: 14px; color: var(--dsw-alias-label-tertiary); }
 .menu { display: flex; flex: none; pointer-events: auto; }
 .shortcut { position: absolute; top: 18px; right: 12px; opacity: 0; pointer-events: none; }
-.entry:hover .shortcut, .entry:focus-within .shortcut { opacity: 1; }
+.entry:focus-within .shortcut { opacity: 1; }
+@media (hover: hover) {
+  .entry:hover .shortcut { opacity: 1; }
+}

@@ -14,9 +14,11 @@ import { PackageArtwork } from './PackageArtwork.tsx'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import type { DshBundleFeatureKind } from '@deepseek-ai/dsh-package-manifest'
 import {
-  AnimatedCollapse, Button, Checkbox, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
+  AnimatedCollapse, Button, Checkbox, FailureNotice, useClipboardCopy, IconCheckCircleFillRegular,
+  IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
   IconChevronRightOutlineRegular, IconCloseOutlineMedium, IconCloseOutlineRegular, IconCodeOutlineRegular,
-  IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular,
+  IconInfoOutlineRegular, IconPackageAddOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
+  IconSearchOutlineRegular, IconTrashOutlineRegular,
   IconPanelLeftOutlineRegular, IconSkillOutlineRegular, IconSparkleRegular, IconDownloadOutlineRegular,
   IconWarningOutlineRegular, IconEditOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
@@ -47,7 +49,12 @@ import { BuildApproval } from './BuildApproval.tsx'
 import { ResultNotice } from './ResultNotice.tsx'
 import { BundleDetailSection } from './BundleDetailSection.tsx'
 import { ClientSyncNotice } from './ClientSyncNotice.tsx'
-import { FailureNotice } from './FailureNotice.tsx'
+import type { CSSProperties } from 'react'
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
+import type { ContributedSection, PluginSectionsFace } from './section-ledger.ts'
+import { MyPluginsWorkspace, type MyPluginGroup } from './MyPluginsWorkspace.tsx'
+import { PackageErrorNotice } from './PackageErrorNotice.tsx'
+import my from './MyPluginsWorkspace.module.css'
 import {
   countActivePluginFilters, EMPTY_PLUGIN_FILTER, PluginFilterPopover,
   type PluginGroupFilter, type PluginListFilter,
@@ -66,11 +73,12 @@ export type PluginManagerPageProps =
   & PropsLocale<'pluginManager'>
   & PropsRenderSlots<
     | 'plugins.item' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
-    | 'plugins.add.actions' | 'plugins.tab'
+    | 'plugins.add.actions' | 'plugins.tab' | 'plugins.section.detail'
+    | 'plugins.item.control' | 'plugins.item.preview' | 'plugins.bundle.settings'
     | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.updates' | 'plugins.detail.section'
   >
   & PropsRenderFactories
-  & InjectFace<PluginManagerFace & PluginHeaderLayoutFace>
+  & InjectFace<PluginManagerFace & PluginHeaderLayoutFace & PluginSectionsFace>
   & InjectFace<ClientSyncFace>
   & PropsStore<ReturnType<typeof createNavigationStore>>
 
@@ -791,6 +799,8 @@ function ItemDetail({ item, t, onBack, renderSlot, form }: {
       </div>
       <div className={css.detailSections}>
         <section className={css.detailSection} data-plugin-config>
+          {renderSlot('plugins.item.control', { view: 'detail' }, { entryKey: item.id })}
+          {renderSlot('plugins.item.preview', {}, { entryKey: item.id })}
           {renderSlot('plugins.item', { view: 'page', form }, { only: item.id })}
         </section>
         {renderSlot('plugins.detail.section', { subject })}
@@ -1186,6 +1196,8 @@ function PackageDetail({
   const previews = BUNDLE_PREVIEWS.get(pkg.name)
   const preview = previews === undefined ? undefined : resolveText(previews)
   const newer = versionUpdate(versions)
+  const needsInstall = !pkg.installed && pkg.availability === 'missing'
+  const externalAgent = pkg.name === '@deepseek-ai/dsh-subagent-codex' || pkg.name === '@deepseek-ai/dsh-subagent-claude-code'
   const status = packageStatus(pkg)
   const subject: PluginsSubject = { kind: 'bundle', pkg: packageRef(pkg) }
   const openDetails = useCallback(() => { setDetailsOpen(true) }, [])
@@ -1258,6 +1270,14 @@ function PackageDetail({
                 </Button>
               )
               : null}
+            {needsInstall && pkg.installTarget !== undefined && companion === undefined && (
+              <Button variant="primary" size="sm" icon={<IconPackageAddOutlineRegular size={16} />}
+                aria-label={t('installActionLabel', { name: title })}
+                disabled={busy || pkg.readOnlyReason !== undefined || pkg.error?.code === 'unsupported-platform'}
+                onClick={onOfficialUpdate}>
+                {t('unifiedInstallPlugin')}
+              </Button>
+            )}
             {companion === undefined ? <EnableSwitch pkg={pkg} title={title} t={t} busy={busy || pkg.update?.restartRequired === true}
               target={targets[pkg.name]} onSetEnabled={onSetEnabled} /> : null}
           </div>
@@ -1280,7 +1300,9 @@ function PackageDetail({
       <MetadataError error={pkg.meta?.error} t={t} />
       {pkg.availability === 'missing' && pkg.installed
         ? <p className={css.reason} role="status">{t('statusMissingFiles')}</p> : null}
-      {pkg.error === undefined ? null : <p className={css.reason} role="status">{t('reasonLabel')}: {managementText(pkg.error, t)}</p>}
+      {pkg.error === undefined ? null : pkg.error.code === 'operation-error'
+        ? <PackageErrorNotice key={pkg.name} error={pkg.error} t={t} />
+        : <p className={css.reason} role="status">{t('reasonLabel')}: {managementText(pkg.error, t)}</p>}
       {pkg.readOnlyReason === undefined ? null : <p className={css.reason} role="status">{managementText({ code: pkg.readOnlyReason }, t)}</p>}
       {preview === undefined ? null : <PackagePreview src={preview} title={title} t={t} />}
       <div className={css.detailSections}>
@@ -1322,6 +1344,7 @@ function PackageDetail({
             </ul>
           </section>
         )}
+        {renderSlot('plugins.bundle.settings', { subject })}
         {configured
           ? (
             <section className={css.detailSection} data-plugin-config>
@@ -1355,7 +1378,7 @@ function PackageDetail({
           ...(pkg.availability === 'missing' && pkg.source === undefined && !pkg.removable ? [] : [{ label: t('sourceSpec'),
             value: pkg.source !== undefined ? <code>{pkg.source}</code>
               : pkg.availability === 'missing' ? t(pkg.installed ? 'statusMissingFiles' : 'sourceNotInstalled') : t('sourceBuiltIn') }]),
-          ...(pkg.installTarget === undefined ? [] : [
+          ...(pkg.installTarget === undefined || (needsInstall && externalAgent) ? [] : [
             { label: t('sourceTargetSpec'), value: <code>{pkg.installTarget.spec}</code> },
             { label: t('sourceTargetVersion'), value: pkg.installTarget.version },
           ]),
@@ -2248,6 +2271,100 @@ function BasicItemCard({ item, t, renderSlot, onOpenItem }: {
   return <ItemCard item={item} t={t} renderSlot={renderSlot} onOpen={handleOpen} />
 }
 
+function ActionFailureDialog({ title, target, detail, t, onClose }: {
+  readonly title: string
+  readonly target?: string | undefined
+  readonly detail: string
+  readonly t: Translate
+  readonly onClose: () => void
+}): ReactNode {
+  const { copied, onCopy } = useClipboardCopy(detail)
+  return (
+    <Modal open title={title} closeLabel={t('close')} onClose={onClose} footer={(
+      <>
+        <Button variant="outline" onClick={onCopy}>{t(copied ? 'terminalCopied' : 'terminalCopy')}</Button>
+        <Button variant="primary" onClick={onClose}>{t('close')}</Button>
+      </>
+    )}>
+      {target && <div className={css.failureTarget}>{target}</div>}
+      <div className={css.actionDiagnostic}>{detail}</div>
+    </Modal>
+  )
+}
+
+function SectionWorkspace({ page, section, packages }: {
+  readonly page: PluginManagerPageProps
+  readonly section: ContributedSection
+  readonly packages: readonly PackageView[]
+}): ReactNode {
+  const { t, renderSlot, actions, installFrom } = page
+  const view = page.useStore(state => state.view)
+  const selected = view.kind === 'section' && view.sectionId === section.id ? view.entryId : undefined
+  const compact = page.useMediaQuery('(max-width: 767px)')
+  const expanded = page.useStore(state => state.expandedGroups)
+  const expandedGroups = useMemo(() => new Set(expanded), [expanded])
+  const sidebarWidth = page.useStore(state => state.sidebarWidth)
+  const navScrollTop = page.useStore(state => state.navScrollTop)
+  const openPackage = useCallback((name: string) => {
+    actions.setDetailTab(name, 'settings')
+    actions.setTab(INSTALLED_TAB)
+    actions.setView({ kind: 'package', name, returnTab: section.id })
+  }, [actions, section.id])
+  const selectEntry = useCallback((entryId: string) => {
+    actions.setView({ kind: 'section', sectionId: section.id, entryId })
+  }, [actions, section.id])
+  const clearSelection = useCallback(() => { actions.setView({ kind: 'list' }) }, [actions])
+  const { action, entries, initiallyVisibleCount } = section.snapshot
+  const name = entries.find(entry => entry.id === selected)?.packageName
+  const installed = name !== undefined && packages.some(pkg => pkg.name === name)
+  useEffect(() => {
+    if (installed) openPackage(name)
+  }, [installed, name, openPackage])
+  let headerAction: MyPluginGroup['headerAction']
+  if (action !== undefined) {
+    headerAction = action.items === undefined
+      ? { label: action.label, active: selected === action.entryId, onClick: () => { selectEntry(action.entryId) } }
+      : { label: action.label, items: action.items }
+  }
+  const group: MyPluginGroup = {
+    id: section.id,
+    label: section.snapshot.label,
+    keepWhenEmpty: action !== undefined,
+    ...(initiallyVisibleCount === undefined ? {} : { initiallyVisibleCount, pinEnabled: true }),
+    ...(headerAction === undefined ? {} : { headerAction }),
+    entries: entries.map(entry => ({
+      id: entry.id,
+      label: entry.label,
+      ...(entry.packageName === undefined ? {} : { packageName: entry.packageName }),
+      ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
+      iconSrc: entry.iconSrc,
+      customToggle: entry.toggle,
+    })),
+  }
+  return (
+    <div className={`${my.workspace} ${css.sectionWorkspace}`} data-compact={compact || undefined}
+      style={!compact && sidebarWidth !== null ? { '--mine-sidebar-width': `${String(sidebarWidth)}px` } as CSSProperties : undefined}>
+      <MyPluginsWorkspace compact={compact} hidden={compact && selected !== undefined} loading={false}
+        groups={[group]} selected={selected} onSelect={selectEntry} expandedGroups={expandedGroups}
+        onToggleGroup={actions.toggleGroup} initialScrollTop={navScrollTop} onScrollTopChange={actions.setNavScrollTop}
+        sidebarWidth={sidebarWidth} onResizeSidebar={actions.setSidebarWidth} t={t} />
+      {selected !== undefined && !installed && (
+        <div className={my.detailPane} data-plugin-section-detail={section.id}>
+          {compact && (
+            <button type="button" className={my.back} onClick={clearSelection}>
+              <IconChevronLeftOutlineMedium size={18} aria-hidden="true" />
+              <span>{t('mineBackToList')}</span>
+            </button>
+          )}
+          {renderSlot('plugins.section.detail', {
+            entryId: selected, install: installFrom, openPackage, selectEntry, clearSelection,
+          }, { entryKey: section.id })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Render the plugin manager: the official plugins and installed bundles, their pages, the install dialog, and the confirmation. */
 export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const {
@@ -2267,7 +2384,11 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const ledger = props.useConfigLedger(snapshot => snapshot)
   // What is open; a package that leaves the list (uninstalled) drops back to the cards.
   const view = props.useStore(state => state.view), { setView, setTab } = props.actions
-  const tabs = props.usePluginTabs(snapshot => snapshot)
+  const contributedTabs = props.usePluginTabs(snapshot => snapshot)
+  const sections = props.useSections(snapshot => snapshot)
+  const tabs = useMemo<readonly PluginTab[]>(() => [
+    ...contributedTabs, ...sections.map(section => ({ id: section.id, label: section.snapshot.label })),
+  ], [contributedTabs, sections])
   const bundleDetails = props.useBundleDetails(snapshot => snapshot)
   const language = props.useLocale(snapshot => snapshot.active)
   const selectedTab = props.useStore(state => state.tab)
@@ -2288,6 +2409,11 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     const timer = setTimeout(clearHighlight, HIGHLIGHT_MS)
     return () => { clearTimeout(timer) }
   }, [highlight, clearHighlight])
+  const closeFailure = useCallback(() => { setFailureDialog(null) }, [])
+  const [failureDialog, setFailureDialog] = useState<{ title: string; target: string | undefined; detail: string } | null>(null)
+  const failure = state.notice?.kind === 'failed' ? state.notice : undefined
+  const error = failure?.error
+  const detail = error?.code === 'operation-error' ? error.diagnostic?.trim() || undefined : undefined
   const noticeLine = state.notice === null || state.notice.kind === 'refresh-failed' ? null : noticeText(state.notice, t)
 
   const desktop = 'dshDesktop' in globalThis
@@ -2315,7 +2441,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const extensions = ordered.filter(pkg => pinned.has(pkg.name))
   const more = ordered
   const loaded = state.status === 'ready' || state.status === 'error'
-  const refreshing = state.refreshStatus === 'refreshing'
+  const refreshing = state.refreshStatus !== 'idle'
+  const retrying = state.refreshStatus === 'retrying'
   const openName = view.kind === 'package' || view.kind === 'row' ? updaterOwners.get(view.name)?.name ?? view.name : undefined
   const openPkg = listed.find(pkg => pkg.name === openName)
   const companion = openPkg?.updateManager !== undefined && updaterOwners.get(openPkg.updateManager)?.name === openPkg.name
@@ -2336,6 +2463,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     && (view.from === 'more' || (openPkg !== undefined && MORE_BUNDLES.includes(view.name) && !pinned.has(view.name)))
   const showsMoreList = onInstalled && showsCards && (view.kind === 'more' || detailFromMore)
   // The selected contributed tab. Its own page shows only on the tab that opened it, under a crumb that names the tab.
+  const activeSection = sections.find(section => section.id === tab)
   const contributedTab = onInstalled ? undefined : tabs.find(item => item.id === tab)
   const tabPage = view.kind === 'tabPage' && view.tab === tab ? view.page : undefined
   const showsMainList = onInstalled && showsCards && !showsMoreList
@@ -2646,14 +2774,16 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 onBack={backFromTab}
               />
               {tabPage === undefined ? <h1 className={css.pageTitle}>{contributedTab.label}</h1> : null}
-              {renderSlot('plugins.tab', {
-                install: props.installFrom,
-                update: props.openGitUpdate,
-                openPackage: (name) => { setTab(INSTALLED_TAB); setView({ kind: 'package', name, returnTab: tab }) },
-                page: tabPage,
-                openPage: (page) => { setView({ kind: 'tabPage', tab, page }) },
-                closePage: () => { setView({ kind: 'list' }) },
-              }, { only: tab })}
+              {activeSection !== undefined
+                ? <SectionWorkspace page={props} section={activeSection} packages={listed} />
+                : renderSlot('plugins.tab', {
+                  install: props.installFrom,
+                  update: props.openGitUpdate,
+                  openPackage: (name) => { setTab(INSTALLED_TAB); setView({ kind: 'package', name, returnTab: tab }) },
+                  page: tabPage,
+                  openPage: (page) => { setView({ kind: 'tabPage', tab, page }) },
+                  closePage: () => { setView({ kind: 'list' }) },
+                }, { only: tab })}
             </div>
           )
           : null}
@@ -2675,13 +2805,23 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               key={state.notice.seq}
               text={noticeLine}
               icon={<IconWarningOutlineRegular />}
+              {...detail === undefined ? {} : {
+                actions: [{
+                  prefix: t('failureDetailsPrefix'),
+                  label: t('packageErrorShow'),
+                  onClick: () => {
+                    setFailureDialog({ title: noticeLine, target: failure?.packageName, detail })
+                    props.dismissNotice()
+                  },
+                }],
+              }}
               holdMs={toastHoldMs(noticeLine)}
               onDone={props.dismissNotice}
             />
           )}
-        {!showsCards && state.status === 'error' && !refreshing
+        {!showsCards && (retrying || (state.status === 'error' && !refreshing))
           ? (
-            <FailureNotice message={t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')} retryLabel={t('retry')} onRetry={props.refresh} />
+            <FailureNotice message={t('error')} retryBusy={retrying} retryLabel={t('retry')} onRetry={props.refresh} />
           )
           : null}
         {onInstalled && loaded && openPkg !== undefined && openRow !== undefined
@@ -2777,9 +2917,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 )}
                 {/* A failed package read trails the groups it left incomplete: right under the groups on a
                     first-load failure, and after the kept cards when a refresh fails over stale data. */}
-                {state.status === 'error' && !refreshing
+                {(retrying || (state.status === 'error' && !refreshing))
                   ? (
-                    <FailureNotice message={t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')} retryLabel={t('retry')} onRetry={props.refresh} />
+                    <FailureNotice message={t('error')} retryBusy={retrying} retryLabel={t('retry')} onRetry={props.refresh} />
                   )
                   : null}
               </div>
@@ -2806,6 +2946,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           onApproveBuilds={props.approveUpdateBuildsAndRetry}
         />
       )}
+      {failureDialog && <ActionFailureDialog {...failureDialog} t={t} onClose={closeFailure} />}
       <InstallDialog
         install={state.install}
         installedPackage={state.packages.find(pkg => pkg.name === state.install.installed)}

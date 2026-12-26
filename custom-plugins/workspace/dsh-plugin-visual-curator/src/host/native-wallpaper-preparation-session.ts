@@ -369,13 +369,13 @@ export async function createWallpaperPreparationSessions(ctx: Context): Promise<
   ctx.fiber.assertActive()
   for (const agent of native.agents.list()) bindTools(agent)
 
-  const defaultWorkspace = (available: ReturnType<typeof native.workspaces.list>) => available.find(workspace => basename(workspace.path).toLowerCase() === 'dsh')
-    ?? available.find(workspace => resolve(workspace.path) === resolve(process.cwd()))
-    ?? available.find(workspace => basename(workspace.path).toLowerCase() === 'deepseek-harness') ?? available[0]
+  const defaultWorkspace = (available: ReturnType<typeof native.workspaces.list>) => available.find(workspace => basename(native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId)).toLowerCase() === 'dsh')
+    ?? available.find(workspace => resolve(native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId)) === resolve(process.cwd()))
+    ?? available.find(workspace => basename(native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId)).toLowerCase() === 'deepseek-harness') ?? available[0]
 
   async function ownerWorkspace(binding: WallpaperPreparationBinding) {
     const workspace = native.workspaces.get(brandString<WorkspaceId>(binding.workspaceId))
-    if (!workspace || resolve(await realpath(workspace.path)) !== resolve(binding.workspacePath)) {
+    if (!workspace || resolve(await realpath(native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId))) !== resolve(binding.workspacePath)) {
       throw new CuratorError('owner-denied', 'wallpaper-preparation-session', 'The batch workspace was removed or changed.')
     }
     return workspace
@@ -397,7 +397,7 @@ export async function createWallpaperPreparationSessions(ctx: Context): Promise<
       const available = native.workspaces.list(), workspace = defaultWorkspace(available), preferred = configuredRoute(vision)
       const models = (await listVisionModels(llm, signal)).models.map(entry => ({ provider: entry.provider, model: entry.id, label: `${entry.providerName} / ${entry.name}` }))
       return {
-        workspaces: available.map(({ id, title, path }) => ({ id, title, path })), models,
+        workspaces: available.map(workspace => ({ id: workspace.id, title: workspace.title, path: native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId) })), models,
         ...(workspace ? { defaultWorkspaceId: workspace.id } : {}),
         ...(preferred && models.some(model => model.model === preferred.model && model.provider === preferred.provider) ? { defaultModel: preferred } : {}),
       }
@@ -407,7 +407,7 @@ export async function createWallpaperPreparationSessions(ctx: Context): Promise<
       if (!selected) throw new CuratorError('configuration-required', 'wallpaper-preparation-session', 'Select a registered vision model.')
       const workspace = selection.workspaceId === undefined ? defaultWorkspace(native.workspaces.list()) : native.workspaces.get(brandString<WorkspaceId>(selection.workspaceId))
       if (!workspace) throw new CuratorError('reference-unavailable', 'wallpaper-preparation-session', 'Select an existing workspace.')
-      const workspacePath = await realpath(workspace.path)
+      const workspacePath = await realpath(native.workspaces.environments.mainDirectory(workspace.defaultEnvironmentId))
       await access(workspacePath, constants.W_OK)
       await requireVisionModel(llm, selected.provider, selected.model, signal)
       const effort = preferred?.provider === selected.provider && preferred.model === selected.model ? vision.reasoningEffort : undefined

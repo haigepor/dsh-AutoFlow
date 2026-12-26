@@ -160,30 +160,6 @@ async function together<T extends readonly Promise<unknown>[]>(
 }
 
 /**
- * Report whether a local branch exists, using the Session's permissions as in {@link inspectCheckout}.
- * @param ctx - context that provides `subprocess`, `sandbox`, and `sandboxPolicy`.
- * @param config - executable and process limits.
- * @param session - Session whose sandbox policy and execution world apply.
- * @param repositoryRoot - absolute root of a checkout of the repository.
- * @param branch - local branch name.
- * @param signal - cancellation of the command.
- * @returns whether `refs/heads/<branch>` exists.
- * @throws when Git cannot run, fails, times out, or prints more than `maxOutputBytes`.
- */
-export async function hasBranch(
-  ctx: Context,
-  config: GitConfig,
-  session: Session,
-  repositoryRoot: string,
-  branch: string,
-  signal: AbortSignal,
-): Promise<boolean> {
-  const git = gitIn(ctx, config, session, repositoryRoot, signal, { root: repositoryRoot })
-  const ref = await git('show-ref', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], [0, 1])
-  return ref.exitCode === 0
-}
-
-/**
  * Bind the Git runner to one Session and directory: every command
  * runs under the Session's sandbox policy with the
  * scrubbed environment and `config`'s limits. Queries disable hooks; writes retain the repository's hooks.
@@ -192,7 +168,7 @@ export async function hasBranch(
  * @param session - Session whose sandbox policy and execution world apply.
  * @param directory - working directory of every command.
  * @param signal - cancellation of every command.
- * @param options - optional checkout root for reads outside a removed worktree, and read/write hook policy.
+ * @param options - read/write hook policy and literal path handling.
  * @returns the runner.
  */
 export function gitIn(
@@ -201,10 +177,9 @@ export function gitIn(
   session: Session,
   directory: string,
   signal: AbortSignal,
-  options: { root?: string; purpose?: 'read' | 'write'; literalPathspecs?: boolean } = {},
+  options: { purpose?: 'read' | 'write'; literalPathspecs?: boolean } = {},
 ): Git {
-  const resolved = ctx.sandboxPolicy.resolve({ session })
-  const policy = options.root === undefined ? resolved : { ...resolved, workspaceRoot: options.root }
+  const policy = ctx.sandboxPolicy.resolve({ session })
   return (name, args, allowedExitCodes = [0], configOverrides = {}) =>
     runGit(
       ctx, config, policy, directory, name, args, signal, allowedExitCodes, configOverrides,

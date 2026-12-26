@@ -318,6 +318,8 @@ describe('SidebarRoot shell', () => {
     [{ DSH_CLIENT_VERSION: '1.2.3' }, '1.2.3'],
     [{ DSH_CLIENT_COMMIT_HASH: 'abcdef0', DSH_CLIENT_VERSION: '1.2.3' }, '1.2.3-abcdef0'],
   ])('omits unavailable build-version suffixes from %j', (environment, expected) => {
+    vi.stubEnv('DSH_CLIENT_COMMIT_HASH', undefined)
+    vi.stubEnv('DSH_CLIENT_GIT_DIRTY', undefined)
     for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value)
     render(<SidebarRoot
       drawer={false} animating={false}
@@ -440,7 +442,7 @@ describe('SidebarRoot shell', () => {
     const b = mountShell()
     b.rerender({ collapsed: true })
     // Wide content survives the crossfade window, then settles into the rail.
-    expect(b.regionOwner().wide).toBe(true)
+    expect(b.regionOwner()).toMatchObject({ wide: true, collapsed: true })
     vi.advanceTimersByTime(200)
     b.rerender({})
     expect(b.regionOwner().wide).toBe(false)
@@ -515,6 +517,10 @@ it('keeps the macOS sidebar toggle in its top strip', () => {
   expect(screen.getByTestId('custom-brand-mark')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(shell.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
+  expect(document.querySelector('[data-window-drag]')?.className).toContain('topStrip')
+  cleanup()
+  mountShell({ collapsed: true, width: 0 })
+  expect(document.querySelector('[class*="topStrip"]')?.hasAttribute('data-window-drag')).toBe(false)
 })
 
 it('wires the shell.leading controls to the shared sidebar actions', () => {
@@ -653,7 +659,7 @@ it('retains drawer content through close and restores focus without entering an 
     expect(dialog.hasAttribute('aria-modal')).toBe(false)
     expect(document.activeElement).toBe(opener)
     expect(screen.getByTestId('region')).toBe(region)
-    expect(h.regionOwner().wide).toBe(true)
+    expect(h.regionOwner()).toMatchObject({ wide: true, collapsed: true })
   } finally {
     opener.remove()
   }

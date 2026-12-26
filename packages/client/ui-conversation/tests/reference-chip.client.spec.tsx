@@ -3,28 +3,52 @@
  * ReferenceChip visual face: icon selection per appearance, the trigger
  * marker fallback, label truncation container, and invalid styling.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
-import { ReferenceChip } from '../src/client/input/editor/ReferenceChip.tsx'
+import css from '../src/client/input/editor/ReferenceChip.module.css'
+import { ReferenceChip, type ReferenceChipProps } from '../src/client/input/editor/ReferenceChip.tsx'
 
 afterEach(cleanup)
 
+const fallback: ReferenceChipProps['renderSlot'] = (_key, _owner, options) => options?.fallback
+
 describe('ReferenceChip', () => {
   it('highlights a selected plugin with the plugin glyph', () => {
-    const { container } = render(<ReferenceChip label="Notes" appearance="plugin" invalid={false} />)
+    const { container } = render(<ReferenceChip renderSlot={fallback} source="plugin" reference="notes" label="Notes" appearance="plugin" invalid={false} />)
     expect(container.textContent).toBe('Notes')
     expect(container.querySelector('svg')).not.toBeNull()
   })
   it('uses the shared plugin glyph even when source artwork is cached', () => {
     const artwork = 'data:image/svg+xml;base64,PHN2Zy8+'
-    const { container } = render(<ReferenceChip label="Notes" appearance="plugin" artwork={artwork} invalid={false} />)
+    const { container } = render(<ReferenceChip renderSlot={fallback} source="plugin" reference="notes" label="Notes" appearance="plugin" artwork={artwork} invalid={false} />)
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('svg')).not.toBeNull()
     expect(container.textContent).toBe('Notes')
   })
+  it('renders the source icon with the reference ID and draft icon placement', () => {
+    const renderSlot = vi.fn(() => <span data-testid="tab-icon" />)
+    const { container, getByTestId } = render(
+      <ReferenceChip renderSlot={renderSlot} source="tabs" reference="tab-42" label="Notes" appearance="browser-tab" invalid={false} />,
+    )
+    expect(renderSlot).toHaveBeenCalledWith(
+      'conversation.input.reference.icon',
+      { reference: 'tab-42', size: 14, className: css.icon },
+      expect.objectContaining({ entryKey: 'tabs' }),
+    )
+    expect(getByTestId('tab-icon')).toBeTruthy()
+    expect(container.querySelector('svg')).toBeNull()
+  })
+
+  it('supplies the default icon when the source has no matching entry', () => {
+    const { container } = render(
+      <ReferenceChip renderSlot={fallback} source="tabs" reference="tab-42" label="Notes" appearance="browser-tab" invalid={false} />,
+    )
+    expect(container.querySelector('svg')).not.toBeNull()
+  })
+
   it('renders the domain icon and the label', () => {
     const { container, getByTitle } = render(
-      <ReferenceChip label="Research notes" appearance="session" invalid={false} />,
+      <ReferenceChip renderSlot={fallback} source="session" reference="Research notes" label="Research notes" appearance="session" invalid={false} />,
     )
     expect(getByTitle('Research notes')).toBeTruthy()
     expect(container.querySelector('svg')).not.toBeNull()
@@ -32,13 +56,20 @@ describe('ReferenceChip', () => {
   })
 
   it('falls back to the trigger marker without an appearance', () => {
-    const { container } = render(<ReferenceChip label="commit-helper" invalid={false} />)
+    const { container } = render(
+      <ReferenceChip renderSlot={fallback} source="skill" reference="commit-helper" label="commit-helper" invalid={false} />,
+    )
     expect(container.querySelector('svg')).toBeNull()
     expect(container.textContent).toBe('@commit-helper')
   })
 
-  it('applies the invalid styling bit', () => {
-    const { container } = render(<ReferenceChip label="gone" appearance="folder" invalid />)
+  it('marks invalid references and shows the default icon without querying the source', () => {
+    const renderSlot = vi.fn(() => null)
+    const { container } = render(
+      <ReferenceChip renderSlot={renderSlot} source="file" reference="gone" label="gone" appearance="folder" invalid />,
+    )
+    expect(renderSlot).not.toHaveBeenCalled()
+    expect(container.querySelector('svg')).not.toBeNull()
     const chip = container.firstElementChild
     expect(chip).not.toBeNull()
     expect([...(chip?.classList ?? [])].some(name => name.includes('invalid'))).toBe(true)
