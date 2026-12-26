@@ -56,9 +56,16 @@ function history(base, head, expected) {
 try {
   const local = commit(values.local), mirror = commit(values.mirror)
   const old = commit(values.old), target = commit(values.target)
-  if (mirror !== target && mirror !== old) throw new Error('Mirror matches neither the baseline nor the target; verify its source before proceeding')
   const mergeBase = git('merge-base', '--all', local, target)
   if (mergeBase !== old) throw new Error('Expected --old to be the unique merge base of --local and --target')
+  let mirrorState = mirror === target ? 'target' : 'baseline'
+  let mirrorBehindBaseline = 0
+  if (mirror !== target && mirror !== old) {
+    const [ahead, behind] = git('rev-list', '--left-right', '--count', `${mirror}...${old}`).split(/\s+/).map(Number)
+    if (ahead !== 0 || behind <= 0) throw new Error('Mirror is not the target, baseline, or an ancestor of the baseline; verify its source')
+    mirrorState = 'behind-baseline'
+    mirrorBehindBaseline = behind
+  }
   const [localCommitCount, officialCommitCount] = git('rev-list', '--left-right', '--count',
     `${local}...${target}`).split(/\s+/).map(Number)
   const officialChanges = changed(old, target), localChanges = changed(old, local)
@@ -77,7 +84,7 @@ try {
     repository: git('rev-parse', '--show-toplevel'),
     refs: { local: values.local, mirror: values.mirror, old: values.old, target: values.target },
     commits: { local, mirror, old, target, mergeBase },
-    mirrorAtTarget: mirror === target,
+    mirrorAtTarget: mirror === target, mirrorState, mirrorBehindBaseline,
     excludedPaths: paths.slice(2),
     remoteVerified: false,
     workingTree: git('-c', 'core.quotePath=false', 'status', '--short', '--no-renames', '--untracked-files=all', ...paths),

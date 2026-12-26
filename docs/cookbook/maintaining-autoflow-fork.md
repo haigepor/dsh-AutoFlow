@@ -20,25 +20,25 @@ Use this guide to compare AutoFlow customizations with an upstream update before
 
 ## 1. Record the comparison revisions
 
-The official repository is [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness), whose default branch is `master` at this guide's baseline. AutoFlow publishes `main`; `origin/deepseek-harness` is its upstream mirror. Verify both remote URLs and branch names again when updating; the mirror may lag the official repository.
+Use [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) for official tags. Record the selected development branch (for example `main-new`), its upstream tracking branch, and the `deepseek-harness` mirror separately. Neither `main` nor the mirror necessarily identifies the active product.
 
-Keep the local mirror's tracking branch at `origin/deepseek-harness`; read official changes from `upstream` and advance the mirror only to the explicitly verified target. Push the same official target tag when publishing an integration so a fresh fork clone can resolve the documented comparison ref.
+Verify the requested release tag against the official remote and resolve it to a commit. Do not add later commits from the default branch. Updating a mirror, publishing tags and merging back into the development branch each need separate authorization.
 
-For each update, the comparison baseline is the AutoFlow tip before the customization series and the previously verified upstream mirror tip. Record their exact identifiers in the update's commit or pull-request description, where historical references belong; this guide links maintained branches rather than embedding repository commit identifiers.
+Use the unique merge base of the frozen development tip and the target. Check it against the official parent of the last integration. If the mirror is older, record its distance from that base separately. Stop to resolve multiple bases or a forked mirror.
 
-1. Start from a clean checkout and record the current AutoFlow tip, the old upstream tip, the proposed official tip, and their merge base. Preserve local profile files separately; Git cannot recover them.
-2. Fetch the verified remotes. Review the official changes between the old and new upstream tips separately from the AutoFlow changes between the merge base and the current `main` tip.
-3. Create an update branch from the recorded AutoFlow tip. Apply the official update there and resolve conflicts without overwriting the working `main` branch.
-4. Preserve a checkpoint before conflict resolution. If verification fails, return to that checkpoint rather than rewriting the published history.
+1. Record staged, unstaged and untracked work separately. Preserve local refs and verify a Git bundle outside the repository. Back up the data root, desktop user data and developer profiles under restricted access. A Git backup alone cannot restore them.
+2. Compare both ranges from the same base. Exclude the entire `dsh-plugin-jailbreak` and `dsh-plugin-redteam-chain` directories from path queries, history inspection, installation and execution. Inspect only public host registrations and state. Avoid rename detection.
+3. Freeze a baseline and a separate integration branch. Keep the development checkout in place. Resolve conflicts by behavior and review automatic merges that affect the same registrations, consumers or layouts.
+4. Preserve recovery refs before resolving conflicts. If the development branch advances, account for those changes before any authorized writeback.
 
-Read-only commands used to inspect this checkout:
+Read-only example for rc.1 to alpha.2. Substitute the verified commit IDs if the tags are absent locally. Save the JSON outside the repository.
 
 ```sh
-git remote -v
-git rev-parse HEAD origin/main origin/deepseek-harness
-git merge-base HEAD origin/deepseek-harness
-git diff --name-status origin/deepseek-harness...HEAD
-git log --oneline origin/deepseek-harness..HEAD
+git branch -vv
+git worktree list
+git rev-parse HEAD main-new deepseek-harness
+git merge-base --all main-new dsh-v0.4.0-alpha.2
+node .agents/skills/autoflow-upstream-sync/scripts/compare.mjs --local main-new --mirror deepseek-harness --old dsh-v0.3.0-rc.1 --target dsh-v0.4.0-alpha.2 --history
 ```
 
 <a id="2-review-the-customization-map"></a>
@@ -49,15 +49,15 @@ For each affected owner, compare its implementation, locale dictionaries, tests,
 
 | Owner and documentation | Behavior to retain | Review points |
 |---|---|---|
-| [Settings shell](../../packages/client/ui-settings-general/README.md), [settings services](../../packages/client/ui-settings/README.md) | Full-page settings, grouped navigation, collapsed icon rail, localized search and return navigation; configuration-file access uses the bottom settings-action slot, without restoring a dialog header. | `SettingsPage`, `SettingsNavIcon`, `search.ts`, registration consumers, focus restoration, unloaded sections, disposal. |
+| [Settings shell](../../packages/client/ui-settings-general/README.md), [settings services](../../packages/client/ui-settings/README.md) | The centered Settings dialog keeps grouped navigation, cross-section search and a configuration file action in the footer. A short window must still allow access to the last section. Closing restores focus to the launcher. | `SettingsPage`, `SettingsNavIcon`, `search.ts`, registration consumers, focus restoration, unloaded sections, disposal. |
 | [Theme](../../packages/client/ui-theme/README.md) | Shared page geometry; mode, palette, font, corner and motion choices; legacy font selections remain readable. | `ThemeSettingsPage`, `PalettePreview`, theme-owned variables, locale keys, persisted preference compatibility. |
 | [Sidebar](../../packages/client/ui-sidebar/README.md), [layout](../../packages/client/ui-layout/README.md), [official brand](../../packages/client/ui-brand-official/README.md) | Compact aligned icons, a single brand identity contribution, consistent collapse timing and Windows title-bar behavior. | Brand slots, layout tracks, rail labels, right sidebar transitions and workspace indentation. |
 | [Models](../../packages/client/ui-settings-models/README.md) | Matching initial skeleton, retained refresh drafts, compact model controls, stable tag/delete overlay, provider rail and fixed settings-page actions. | `ModelsSection`, `ProviderEditor`, `ModelsSkeleton`, disclosure focus, small screens and both themes. |
 | [Models reset](../../packages/client/ui-settings-models/README.md) | DeepSeek clears eligible user overrides while preserving its entry; shared, read-only and environment credentials remain protected. | `provider-reset.ts`, revision conflicts, completed-stage retries and ownership rechecks before credential removal. |
 | [Agent presets](../../packages/client/ui-agent-preset/README.md) | Four matching loading cards, refresh retention, retry, responsive whale illustrations, confirmed default switching and compact help dialogs. | `AgentPresetSection`, `section-store`, `PresetIllustration`, dialog focus, reduced motion and the four referenced WebP assets. |
-| [Plugin inventory](../../packages/client/ui-settings-plugin-inventory/README.md), [plugin settings](../../packages/client/ui-settings-plugins/README.md) | Both scopes start folded; compact centered headers, animated details, consistent icons, localized descriptions and hidden redundant entry tags. | `InventoryDisclosure`, exact module-description matching, unknown-plugin fallback, single-tab suppression and preserved detail identities. |
+| [Plugin inventory](../../packages/client/ui-settings-plugin-inventory/README.md), [plugin settings](../../packages/client/ui-settings-plugins/README.md) | The selected preset opens by default; the global list starts collapsed. Searching opens both. Keep compact cards, localized descriptions and disclosure state. | `InventoryDisclosure`, exact module-description matching, unknown-plugin fallback, single-tab suppression and preserved detail identities. |
 | [AFP](../../custom-plugins/workspace/dsh-plugin-afp/README.md), [release governance](../../custom-plugins/release-governance/README.md) | AFP is builtin after `pnpm install`; plugin versions remain independent of the carrier; formal releases contain verified assets. | Root workspace, CLI/Web/Desktop dependencies, AFP release configuration and `.github/workflows/release-afp.yml`; retain third-party source records. |
-| [Bundle loading](../../packages/boot/app-boot/README.md), [updater](../../packages/boot/plugin-manager/README.md), [plugin page](../../packages/client/ui-plugin-manager/README.md) | Default checks, explicit automatic-install permission and restart application preserve activation and feature configuration. | `bundle-update-source`, consistent profile/runtime/resource selection, featureConfig migration, GitHub validation/transaction restoration, RPC types and Client dictionaries/state/controls. |
+| [Bundle loading](../../packages/boot/app-boot/README.md), [updater](../../packages/boot/plugin-manager/README.md), [plugin page](../../packages/client/ui-plugin-manager/README.md) | Distinguish the runtime copy from the copy shown for repair. Check `engines.dsh` and `skippedBundles`. Preserve feature configuration and the opt-in automatic install setting. | `bundle-update-source`, consistent profile/runtime/resource selection, featureConfig migration, GitHub validation/transaction restoration, RPC types and Client dictionaries/state/controls. |
 | [Conversation](../../packages/client/ui-conversation/README.md) | Suggestions fill a draft without sending it; bounded input history is scoped and respects IME, caret and menu arbitration. | Hero slots, input history parsing, draft restoration, unavailable workspace state and keyboard routing. |
 | [Questions](../../packages/client/ui-user-questions/README.md), [primitives](../../packages/client/ui-primitives/README.md) | Compact question areas and reusable pointer/focus highlights without changing other callers' defaults. | Collapse focus, retained answers, `GlideHighlight.bridgeGaps`, listener and animation-frame cleanup. |
 
@@ -71,7 +71,7 @@ The alpha.3 integration uses `main-new` as its working branch. Review the settin
 
 Product-use validation includes custom workspace bundles and their updater directories. Preserve the handwritten source aliases outside the generated tsconfig region; JavaScript with adjacent declarations is traced through its actual JavaScript source. Check the custom bundles together with the shipped profile instead of treating their installed output as source evidence.
 
-The artifact build compiles AFP and Better Sidebar after the Client bundle and waits for both before Web. Keep the build graph tests and commands aligned with this fork-specific dependency order; separately successful package builds do not verify the aggregate graph.
+Web waits for AFP, Better Sidebar, Visual Curator, Codex subscription, boot animation, next-message suggestions and prompt optimization. Check the build graph in `scripts/build.ts` and the assembled client, not just individual package builds.
 
 Keep [AutoFlow main CI](../../.github/workflows/autoflow-ci.yml) on hosted runners. Retain its complete fork build, local style assertions, and Linux keyless replay; do not replace protected visuals with official defaults to satisfy a checker. Review exact local selector/declaration inventories when upstream moves a component. Windows config validation follows only Git-declared link stubs and rejects escaping or cyclic targets. Check the pushed commit's workflow result before reporting remote verification.
 
@@ -96,27 +96,26 @@ Review source changes before generated output. API signatures and registration l
 5. Retain only referenced illustration assets. Build outputs, source maps, screenshots, image-generation drafts and cloned research repositories do not belong in a source commit.
 6. Reconcile English and Chinese copy together and regenerate pairing records. Update browser expectations only after reviewing the rendered page, not simply because a test fails.
 
-Installed third-party bundles live in each device's DSH Home. The Web profile used for this review has removed `dshmarket` and `@michengai/dsh-codex-ui` while retaining AFP; pulling or merging Git changes does not install or remove those bundles on another device. Back up the profile manifest, overlay and lockfile before changing that device's installed bundles; never commit credentials or authentication bootstrap URLs.
+Compare CLI dependencies, the Web App patch list and desktop packaging declarations before counting cards. An updater can share its owner's card; optional bundles may be hidden and a mode can be available only through the composer. Compare the read-only inventory by scope, entry ID and enabled state. A checkout cannot establish the contents of a user's installed profile.
 
 <a id="4-validate-the-merged-application"></a>
 
 ## 4. Validate the merged application
 
-Run the narrowest tests covering the merged changes, then broaden only for shared interfaces or unexplained failures. The maintainer performing the update owns the post-merge checks; the commands below do not assert that a future merge has passed.
+Run only relevant checks in an isolated copy with the excluded packages and preset payload physically absent. Apply the same exclusions to the baseline. Keep those validation-only edits out of the integration branch. If a check requires excluded inputs, identify the missing evidence instead of changing its assertions. Build the client before the browser tests.
 
 ```sh
+pnpm run build
 pnpm exec vitest run packages/client/ui-agent-preset packages/client/ui-settings-models packages/client/ui-settings-plugin-inventory packages/client/ui-settings-general packages/client/ui-settings packages/client/ui-conversation
 pnpm exec vitest run --config vitest.web.config.ts apps/web/tests/agent-preset-authoring.e2e.ts apps/web/tests/agent-preset-selection.e2e.ts apps/web/tests/models-page-layout.e2e.ts apps/web/tests/plugin-inventory-polish.e2e.ts apps/web/tests/settings-navigation.e2e.ts apps/web/tests/settings-chrome.e2e.ts
-pnpm run build
-pnpm run test:docs
 pnpm run doc-sync
 pnpm run lint
-git diff --check
+git diff --no-renames --check
 ```
 
 Merges affecting AFP updates also run the owning app-boot, plugin-manager, package-manifest and ui-plugin-manager tests plus `apps/web/tests/plugin-updates.e2e.ts`. Regenerate Cordis/config catalogs and preserve Host/Client compiler faces and dependencies. Follow [update acceptance](../../custom-plugins/release-governance/README.md#update-acceptance) for real remote bytes and resources after restart; mocked controls do not establish remote installation. Foundation bundles retain installation precedence. Preserve the CLI Web supervisor, launcher restart capability, Desktop main-frame IPC and native confirmation, and global restart dialog together. Run their owning restart tests; a fresh Host identity and retained Web origin establish restart recovery, while service or page refresh alone does not.
 
-The browser scaffold supplies keyless profiles and the in-page directory picker. For a manual Web launch, use `dsh web` with `apps/web/tests/pin-browse-picker.overlay.yml`; preserve any separate baseline server and its port. Rebuild before interpreting visual results, and compare `.dsh-build/client-build-environment.json` with the source revision.
+Start Web with `pnpm dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml` and Desktop with `pnpm run start:desktop`. Give each build separate ports and data directories. Check `.dsh-build/client-build-environment.json`. Compare each page with the same workspace, locale, viewport, theme and account state. After launching Desktop on Windows, verify that the native helper still passes its integrity check.
 
 Verify initial loading, failure/retry and populated refresh; preset selection with delayed writes; provider clearing with shared or read-only credentials; disclosure focus after closing; narrow layouts; light/dark themes and reduced motion. Check that installed plugins match the local profile and that obsolete market UI does not appear after uninstalling its bundle.
 
@@ -128,7 +127,7 @@ Separate pre-existing failures from regressions by comparing the exact failing s
 
 Keep the comparison map current when customization ownership moves, upstream replaces a feature, or a requirement is retired. Remove a row only after the replacement preserves its required behavior and passes the owning tests.
 
-Each update records the old upstream tip, new upstream tip, AutoFlow tip before merging, final commit range, resolved conflicts, deleted customizations, executed checks and remaining failures in its commit or pull-request description. Keep machine-specific screenshots and logs outside Git, and link only portable documentation from committed files.
+Record both parents, actual checks, unresolved failures and recovery refs in the integration record and manifest. Distinguish an isolated candidate from a merge into the development branch, a pushed commit and an installed release. Keep local screenshots and logs out of Git.
 
 <a id="further-exploration"></a>
 

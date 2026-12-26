@@ -2,7 +2,15 @@
 
 [English](autoflow-upstream-integration.md) | 中文
 
-AutoFlow 已将 `dsh-v0.3.0-rc.1` 合入 `main-new`。[文件清单](autoflow-local-change-manifest.json)记录合并提交、恢复引用和历史快照；[维护对照地图](cookbook/maintaining-autoflow-fork.zh.md)定位需要保护的定制实现。
+`dsh-v0.4.0-alpha.2` 候选版位于 `codex/integrate-dsh-v0.4.0-alpha.2`。`main-new` 仍使用 rc.1。[文件清单](autoflow-local-change-manifest.json)记录合并提交和恢复引用；[维护对照地图](cookbook/maintaining-autoflow-fork.zh.md)定位需要保护的定制实现。
+
+## `dsh-v0.4.0-alpha.2` 独立分支集成（2026-12-27）
+
+合并提交的两个父提交分别是集成前的 `main-new` 快照和 [alpha.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.2)。从 rc.1 起，本地新增 433 个提交，官方新增 1,249 个。排除两个受限插件目录并关闭重命名检测后，双方共同修改了 1,026 条路径，其中 Git 报告 424 条冲突路径。
+
+保留 AutoFlow 的导航、对话布局、右侧栏、任务编辑器和通知设置，接入辅助模型选择、电脑操作和工作区环境。会话预设切换与权限保持独立，本地会话字段迁入格式 4。升级先使用数据副本；回退旧版时同步恢复配套的数据备份。
+
+随包插件的版本声明已对齐候选宿主。Web 和桌面端的隔离对照不加载受限插件。宿主专项仅加载预设注册信息，子插件列表为空。两端均只有一个红队模式入口，从标准模式切入再切回时访问权限不变。此项不验证插件内部执行或安装包交付。
 
 ## `dsh-v0.3.0-rc.1` 已合入 main-new（2026-12-14）
 

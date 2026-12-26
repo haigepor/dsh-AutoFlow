@@ -2,7 +2,15 @@
 
 English | [中文](autoflow-upstream-integration.zh.md)
 
-AutoFlow integrated `dsh-v0.3.0-rc.1` into `main-new`. The [manifest](autoflow-local-change-manifest.json) records the merge, recovery refs and earlier snapshots. See the [maintenance map](cookbook/maintaining-autoflow-fork.md) for the custom implementations to protect.
+The `dsh-v0.4.0-alpha.2` candidate is on `codex/integrate-dsh-v0.4.0-alpha.2`. `main-new` remains on rc.1. The [manifest](autoflow-local-change-manifest.json) records the merge and recovery refs. See the [maintenance map](cookbook/maintaining-autoflow-fork.md) for the custom implementations to protect.
+
+## `dsh-v0.4.0-alpha.2` on the integration branch (2026-12-27)
+
+The first parent of the integration merge is the frozen `main-new` snapshot. Its second parent is [alpha.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.2). From rc.1, the two sides added 433 and 1,249 commits respectively. Excluding the two restricted plugin trees and disabling rename detection, 1,026 paths changed on both sides. Git reported 424 conflicts by path.
+
+AutoFlow keeps its navigation, conversation layout, right sidebar, task editor and notification settings. The candidate adds auxiliary model choices, computer use and workspace environments. It retains preset switching independently of permissions and carries the local Session fields into format 4. Test upgrades on copies. Restore the matching data backup with the older build for rollback.
+
+The bundled plugins declare the candidate runtime version. The isolated Web and Desktop comparisons exclude restricted plugins. A separate Host check loads only the preset registration with no child plugins. It confirms one Red team mode entry, selection and return to Standard without an access change. It does not attest to plugin execution or installer delivery.
 
 ## `dsh-v0.3.0-rc.1` on main-new (2026-12-14)
 
