@@ -241,6 +241,14 @@ def _dsh_bin() -> str | None:
     return str(binary)
 
 
+def _windows_launch_args(binary: str | None, patches: tuple[Path, ...]) -> tuple[str, ...] | None:
+    # CreateProcess cannot execute the built CLI's JavaScript shebang. The installed
+    # runtime owns its own launcher on every platform.
+    if binary is None or os.name != "nt":
+        return None
+    return ("node", binary, "--profile", "sdk", *(arg for path in patches for arg in ("--patch", str(path))))
+
+
 @dataclass
 class _Runtime:
     harness: DeepSeekHarness
@@ -276,6 +284,7 @@ def _runtime(
     patch = tmp_path / "commands.patch.yml"
     # Raw JSONL permits an independent read at the compaction durability boundary.
     patch.write_text(
+        "- id: llm-deepseek\n  config:\n    enabled: true\n"
         "- id: session-persistence-jsonl\n  config:\n    root: " + json.dumps(str(logs))
         + "\n    compression: none\n",
         encoding="utf-8",
@@ -288,11 +297,12 @@ def _runtime(
     with _ModelServer(completions) as model_server, ThreadPoolExecutor(max_workers=2) as workers:
         harness = DeepSeekHarness(
             cwd=str(workspace), runtime_cwd=str(workspace), dsh_home=str(home),
+            _launch_args=_windows_launch_args(dsh_bin, patches),
             dsh_bin=dsh_bin, profile="sdk", patches=tuple(str(item) for item in patches), model=model,
             base_url=model_server.url, api_key="keyless-commands-runtime",
             initialize_timeout_seconds=60, request_timeout_seconds=20, shutdown_timeout_seconds=20,
             on_user_question=on_user_question,
-            env={"DSH_PERMISSION_MODE": initial_permission,
+            env={"DSH_HOME": str(home), "DSH_PERMISSION_MODE": initial_permission,
                  "DSH_TELEMETRY_DISABLED": "1", "DSH_TOOLS_MODE": "native"},
         )
         try:

@@ -28,6 +28,7 @@ def test_plan_example_reports_truncation_and_accepts_explicit_dismissal(
     logs = tmp_path / "sessions"
     patch = tmp_path / "persistence.yml"
     patch.write_text(
+        "- id: llm-deepseek\n  config:\n    enabled: true\n"
         "- id: session-persistence-jsonl\n  config:\n    root: " + json.dumps(str(logs))
         + "\n    compression: none\n", encoding="utf-8",
     )
@@ -44,13 +45,16 @@ def test_plan_example_reports_truncation_and_accepts_explicit_dismissal(
     terminal_input.write_text("d\n", encoding="utf-8")
     monkeypatch.setenv("DSH_TELEMETRY_DISABLED", "1")
     monkeypatch.setenv("DSH_TOOLS_MODE", "native")
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(sys, "argv", [str(_EXAMPLE), "--dsh-home", str(tmp_path / "home"),
                                      "--workspace", str(workspace), "Plan a small change."])
     with terminal_input.open(encoding="utf-8") as terminal, _ModelServer([completion]) as model:
         monkeypatch.setattr(sys, "stdin", terminal)
         def configured_harness(**options: object) -> DeepSeekHarness:
+            binary = _dsh_bin()
             return DeepSeekHarness(
-                **options, dsh_bin=_dsh_bin(), patches=(str(patch),),
+                **options, dsh_bin=binary, patches=(str(patch),),
+                _launch_args=runtime_helpers._windows_launch_args(binary, (patch,)),
                 base_url=model.url, api_key="keyless-plan-example",
                 initialize_timeout_seconds=30, request_timeout_seconds=20, shutdown_timeout_seconds=20,
             )
