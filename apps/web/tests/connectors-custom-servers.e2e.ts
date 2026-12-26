@@ -76,19 +76,23 @@ it('opens the new server form from the Connectors section `+` button, adds a rem
     if (!await serverPage.isVisible()) await connectorsSection.getByRole('button', { name: 'fixture', exact: true }).click()
     const geometry = await serverPage.evaluate((element) => {
       const form = element.getBoundingClientRect()
-      const pane = element.closest('[class*="detailPane"]')!.getBoundingClientRect()
-      const content = element.closest('[data-plugin-section-detail]')!.parentElement!.getBoundingClientRect()
+      const pane = element.closest('[data-plugin-section-detail]')!
+      const bounds = pane.getBoundingClientRect()
+      const back = pane.querySelector(':scope > button')?.getBoundingClientRect()
       const fields = element.querySelector('label')!.getBoundingClientRect()
       return {
-        width: form.width, paneWidth: pane.width, center: (form.left + form.right - pane.left - pane.right) / 2,
-        top: form.top - content.top, formWidth: fields.width, formInset: fields.left - form.left,
+        width: form.width, paneWidth: bounds.width, center: (form.left + form.right - bounds.left - bounds.right) / 2,
+        top: form.top - (back?.bottom ?? bounds.top), backHeight: back?.height, formWidth: fields.width, formInset: fields.left - form.left,
       }
     })
-    expect(geometry.width).toBe(Math.min(960, geometry.paneWidth - (width === 390 ? 40 : 80)))
+    expect(geometry.width).toBe(geometry.paneWidth)
+    expect(geometry.width).toBeLessThanOrEqual(960)
     expect(geometry.formWidth).toBe(geometry.width)
     expect(geometry.formInset).toBe(0)
     expect(Math.abs(geometry.center)).toBeLessThanOrEqual(0.5)
-    expect(geometry.top).toBe(width === 390 ? 20 : 44)
+    expect(geometry.top).toBeCloseTo(0, 0)
+    if (width === 390) expect(geometry.backHeight).toBeGreaterThanOrEqual(32)
+    else expect(geometry.backHeight).toBeUndefined()
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
     expect(await editor!.evaluate(element => element.isConnected)).toBe(true)
   }

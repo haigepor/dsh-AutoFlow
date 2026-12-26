@@ -1,7 +1,6 @@
 Controlled Host catalog/install/enable responses; no package process or profile mutation.
 Catalog metadata: DSH target source and version omitted
-- term: 代码来源
-- definition: 未安装
+- heading "信息" [level=4]
 - term: 包名
 - definition:
   - code: "@deepseek-ai/dsh-subagent-codex"
@@ -17,8 +16,7 @@ Catalog metadata: DSH target source and version omitted
 Before click: enable requests = 0
 After click: enable request = selected package, true; dialog closed
 Catalog metadata: DSH target source and version omitted
-- term: 代码来源
-- definition: 未安装
+- heading "信息" [level=4]
 - term: 包名
 - definition:
   - code: "@deepseek-ai/dsh-subagent-claude-code"

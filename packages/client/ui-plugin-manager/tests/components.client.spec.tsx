@@ -2225,6 +2225,16 @@ describe('PluginManagerPage', () => {
       expect(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') })).toBeTruthy()
     })
 
+    it('uses the registered row artwork on an official card and its detail', () => {
+      const icon = 'data:image/svg+xml;base64,PHN2Zy8+'
+      const bundle = pkg({ rows: [row({ rowId: 'custom-tool', meta: { icon } })] })
+      renderTab({ packages: [bundle] }, { items: [{ id: 'custom-tool', label: 'Custom' }] })
+      const image = (selector: string) => document.querySelector(selector)?.getAttribute('src')
+      expect(image('[data-plugin-item="custom-tool"] img')).toBe(icon)
+      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Custom') }))
+      expect(image('[data-plugin-item-detail="custom-tool"] img')).toBe(icon)
+    })
+
     it('gives an official plugin without artwork of its own the default artwork', () => {
       renderTab({ packages: [] }, { items: [{ id: 'custom-tool', label: 'Custom' }] })
       const card = document.querySelector('[data-plugin-item="custom-tool"]') as HTMLElement

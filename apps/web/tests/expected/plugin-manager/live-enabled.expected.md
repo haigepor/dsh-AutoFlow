@@ -1,11 +1,13 @@
 - heading "插件" [level=1]
-- text: 安装、启用和配置插件
 - button "插件说明"
 - button "刷新"
+- searchbox "搜索插件…"
+- button "筛选插件"
 - group "添加插件":
   - button "添加插件"
   - button "选择添加插件方式"
 - heading "内置插件配置" [level=3]
+- text: "4"
 - list:
   - listitem:
     - button "查看 子智能体": 子智能体
@@ -20,13 +22,9 @@
     - button "查看 终端": 终端
     - text: 限制每条命令最多能跑多久、最多输出多少内容。
 - heading "实验性插件" [level=3]
+- text: "5"
 - button "更多"
 - list:
-  - listitem:
-    - button "查看 自动电脑操作": 自动电脑操作
-    - text: 实验性 允许智能体直接操作电脑上的应用程序。
-    - status
-    - switch "启用 自动电脑操作"
   - listitem:
     - button "查看 语音输入": 语音输入
     - text: 实验性 登录 DeepSeek 账号或配置 API Key 后使用云端识别转写录音，也可以下载本地 SenseVoice 模型。
@@ -38,27 +36,63 @@
     - status
     - switch "启用 语音朗读"
   - listitem:
-    - button "查看 自定义插件索引": 自定义插件索引
-    - text: 实验性 在插件页添加“发现”标签页，从你添加的插件索引中浏览和安装插件。
+    - button "查看 GitHub CLI": GitHub CLI
+    - text: 实验性 安装并登录 GitHub CLI，为变更请求面板提供 GitHub 访问。
     - status
-    - switch "启用 自定义插件索引"
+    - switch "启用 GitHub CLI"
   - listitem:
-    - button "查看 变更请求与工作树": 变更请求与工作树
-    - text: 实验性 在会话侧栏集中跟踪关联的代码变更请求，支持 GitHub PR 以及 GitLab MR：查看检查状态、评审意见与代码差异，并把修改建议交给智能体继续处理。也可查看本地改动，用独立工作树隔离任务。GitHub 功能需要本机安装 gh 并登录。GitLab 合并请求需要本机安装 glab 并登录。
+    - button "查看 自动授权审查": 自动授权审查
+    - text: 实验性 提供“自动审查”访问模式：每次工具调用前，由模型对照你的要求检查，获准的调用立即运行，被拒绝的调用等你审批。
     - status
-    - switch "启用 变更请求与工作树"
+    - switch "启用 自动授权审查"
   - listitem:
     - button "查看 连接器": 连接器
-    - text: 实验性 在“插件”页新增“连接器”标签，可查看、安装和打开官方连接器。
+    - text: 实验性 在“插件”页的“连接器”分组中安装和打开官方连接器，也可添加自定义 MCP 服务器。
     - status
     - switch "启用 连接器"
 - heading "已安装插件" [level=3]
+- text: "9"
 - list:
+  - listitem:
+    - button "查看 Better Sidebar": Better Sidebar
+    - text: 更好用的右侧边栏——文件树、编辑器、文件变动、任务和侧边对话都收在这一栏里，每个会话互不干扰。
+    - status
+    - switch "启用 Better Sidebar"
+  - listitem:
+    - button "查看 启动动画": 启动动画
+    - text: 应用启动时播放赛博朋克片头，并行加载插件、会话和工作区列表。
+    - status
+    - switch "启用 启动动画"
   - listitem:
     - button "查看 @fixture/bundle": "@fixture/bundle"
     - text: Registry description for the fixture bundle.
     - status
     - switch "启用 @fixture/bundle" [checked]
+  - listitem:
+    - button "查看 AFP 图片策展": AFP 图片策展
+    - text: 通过 Agent 工具进行图片检索、可续跑的视觉筛选和经确认的 AFP 私有收藏夹写入。
+    - status
+    - switch "启用 AFP 图片策展"
+  - listitem:
+    - button "查看 Codex 订阅": Codex 订阅
+    - text: 使用 ChatGPT 登录、生成图片，并连接本地 OpenAI 或 MCP 客户端。
+    - status
+    - switch "启用 Codex 订阅"
+  - listitem:
+    - button "查看 下一句提示": 下一句提示
+    - text: 根据会话推荐下一句，按 Tab 键填入草稿。
+    - status
+    - switch "启用 下一句提示"
+  - listitem:
+    - button "查看 优化提示词": 优化提示词
+    - text: 在输入框模型选择器左侧添加一键优化提示词按钮，把正在写的草稿交给模型改写得更清晰、可执行，并支持一键撤销。
+    - status
+    - switch "启用 优化提示词"
+  - listitem:
+    - button "查看 视觉策展": 视觉策展
+    - text: 基于参考图建立视觉风格，按固定版本找图与裁图，保留人工反馈和结果记录。
+    - status
+    - switch "启用 视觉策展"
   - listitem:
     - button "查看 dsh-web-scaffold-defaults": dsh-web-scaffold-defaults
     - status

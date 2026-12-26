@@ -466,6 +466,7 @@
 }
 
 .card {
+  --plugin-card-radius: 12px;
   min-width: 0;
   /* The hover surface reaches 10px past the content on both sides while the
      row's content stays aligned with the page header. */
@@ -475,7 +476,7 @@
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--plugin-card-radius);
   background: transparent;
   box-shadow: none;
   transition: background-color 150ms var(--ds-ease-in-out), opacity 180ms var(--ds-ease-in-out);
@@ -589,7 +590,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--plugin-card-radius);
 }
 
 .cardOpen:focus-visible {

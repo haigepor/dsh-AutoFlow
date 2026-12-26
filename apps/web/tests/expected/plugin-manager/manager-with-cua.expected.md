@@ -1,62 +1,102 @@
 - heading "插件" [level=1]
+- button "插件说明"
 - button "刷新"
+- searchbox "搜索插件…"
+- button "筛选插件"
 - group "添加插件":
   - button "添加插件"
   - button "选择添加插件方式"
-- navigation "插件导航":
-  - searchbox "搜索插件名称"
-  - heading "已安装" [level=2]
-  - button "@fixture/bundle"
-  - button "dsh-web-scaffold-defaults"
-  - heading "内置" [level=2]
-  - button "子智能体"
-  - button "网页搜索与获取"
-  - button "Agent 循环"
-  - button "终端"
-  - button "自动电脑操作"
-  - heading "实验性" [level=2]
-  - button "语音输入"
-  - button "语音朗读"
-  - button "自定义插件索引"
-  - button "自动授权审查"
-  - button "变更请求与工作树"
-  - button "连接器"
-  - button "展开其余 9 项"
-- separator "调整插件侧边栏宽度"
-- heading "@fixture/bundle" [level=3]
-- text: v0.0.1
-- paragraph: Registry description for the fixture bundle.
-- status
-- switch "启用 @fixture/bundle": 启用插件
+- heading "内置插件配置" [level=3]
+- text: "5"
+- list:
+  - listitem:
+    - button "查看 子智能体": 子智能体
+    - text: 设置子智能体的递归层级、数量和模型。
+  - listitem:
+    - button "查看 网页搜索与获取": 网页搜索与获取
+    - text: 选择网页搜索与网页获取使用的提供方。
+  - listitem:
+    - button "查看 Agent 循环": Agent 循环
+    - text: 控制 Agent 派发工具调用的方式。
+  - listitem:
+    - button "查看 终端": 终端
+    - text: 限制每条命令最多能跑多久、最多输出多少内容。
+  - listitem:
+    - button "查看 自动电脑操作": 自动电脑操作
+    - text: 允许智能体直接操作电脑上的应用程序。
+- heading "实验性插件" [level=3]
+- text: "5"
 - button "更多"
-- tablist "@fixture/bundle":
-  - tab "设置" [selected]
-  - tab "概述"
-- tabpanel "设置":
-  - heading "包含的组件" [level=4]
-  - text: 共 3 个
-  - list:
-    - listitem:
-      - text: "@fixture/bundle Registry description for the fixture bundle."
-      - code: fixture-row
-      - text: 已关闭
-    - listitem:
-      - text: 文件搜索 搜索工作区中的文件。
-      - code: fixture-search
-      - code: "@fixture/bundle/search"
-      - text: 已关闭
-    - listitem:
-      - text: 代码审查 审查工作区中的改动。
-      - code: fixture-review
-      - code: "@fixture/bundle/review"
-      - text: 已关闭
-- complementary:
-  - heading "版本信息" [level=4]
-  - term: 当前版本
-  - definition: 0.0.1
-  - term: 代码来源
-  - definition:
-    - code: file:{{fixtures}}/fixture-bundle
-  - term: 包名
-  - definition:
-    - code: "@fixture/bundle"
+- list:
+  - listitem:
+    - button "查看 语音输入": 语音输入
+    - text: 实验性 登录 DeepSeek 账号或配置 API Key 后使用云端识别转写录音，也可以下载本地 SenseVoice 模型。
+    - status
+    - switch "启用 语音输入"
+  - listitem:
+    - button "查看 语音朗读": 语音朗读
+    - text: 实验性 登录 DeepSeek 账号或配置 API Key 后，朗读助手回复。使用 DeepSeek 云端语音合成，按字符计费。
+    - status
+    - switch "启用 语音朗读"
+  - listitem:
+    - button "查看 GitHub CLI": GitHub CLI
+    - text: 实验性 安装并登录 GitHub CLI，为变更请求面板提供 GitHub 访问。
+    - status
+    - switch "启用 GitHub CLI"
+  - listitem:
+    - button "查看 自动授权审查": 自动授权审查
+    - text: 实验性 提供“自动审查”访问模式：每次工具调用前，由模型对照你的要求检查，获准的调用立即运行，被拒绝的调用等你审批。
+    - status
+    - switch "启用 自动授权审查"
+  - listitem:
+    - button "查看 连接器": 连接器
+    - text: 实验性 在“插件”页的“连接器”分组中安装和打开官方连接器，也可添加自定义 MCP 服务器。
+    - status
+    - switch "启用 连接器"
+- heading "已安装插件" [level=3]
+- text: "9"
+- list:
+  - listitem:
+    - button "查看 Better Sidebar": Better Sidebar
+    - text: 更好用的右侧边栏——文件树、编辑器、文件变动、任务和侧边对话都收在这一栏里，每个会话互不干扰。
+    - status
+    - switch "启用 Better Sidebar"
+  - listitem:
+    - button "查看 启动动画": 启动动画
+    - text: 应用启动时播放赛博朋克片头，并行加载插件、会话和工作区列表。
+    - status
+    - switch "启用 启动动画"
+  - listitem:
+    - button "查看 @fixture/bundle": "@fixture/bundle"
+    - text: Registry description for the fixture bundle.
+    - status
+    - switch "启用 @fixture/bundle"
+  - listitem:
+    - button "查看 AFP 图片策展": AFP 图片策展
+    - text: 通过 Agent 工具进行图片检索、可续跑的视觉筛选和经确认的 AFP 私有收藏夹写入。
+    - status
+    - switch "启用 AFP 图片策展"
+  - listitem:
+    - button "查看 Codex 订阅": Codex 订阅
+    - text: 使用 ChatGPT 登录、生成图片，并连接本地 OpenAI 或 MCP 客户端。
+    - status
+    - switch "启用 Codex 订阅"
+  - listitem:
+    - button "查看 下一句提示": 下一句提示
+    - text: 根据会话推荐下一句，按 Tab 键填入草稿。
+    - status
+    - switch "启用 下一句提示"
+  - listitem:
+    - button "查看 优化提示词": 优化提示词
+    - text: 在输入框模型选择器左侧添加一键优化提示词按钮，把正在写的草稿交给模型改写得更清晰、可执行，并支持一键撤销。
+    - status
+    - switch "启用 优化提示词"
+  - listitem:
+    - button "查看 视觉策展": 视觉策展
+    - text: 基于参考图建立视觉风格，按固定版本找图与裁图，保留人工反馈和结果记录。
+    - status
+    - switch "启用 视觉策展"
+  - listitem:
+    - button "查看 dsh-web-scaffold-defaults": dsh-web-scaffold-defaults
+    - status
+    - switch "启用 dsh-web-scaffold-defaults" [checked]

@@ -117,6 +117,7 @@ it('keeps connector labels usable during a cold icon request and omits skeletons
         }, FEISHU)
         try {
           await plugins.click()
+          await openConnectorsZh(page)
           await button.waitFor({ state: 'visible' })
           const warmImage = await feishu.locator('img').evaluate((image: HTMLImageElement) => ({ complete: image.complete, width: image.naturalWidth }))
           const observed = await observation.evaluate(async ({ state }) => {
@@ -243,17 +244,20 @@ it('lists official connectors from Add plugins, switches an installed one, previ
     if (!await wecomDetail.isVisible()) await connectorsSection.getByRole('button', { name: '企业微信', exact: true }).click()
     const geometry = await wecomDetail.evaluate((element) => {
       const detail = element.getBoundingClientRect()
-      const pane = element.closest('[class*="detailPane"]')!.getBoundingClientRect()
+      const pane = element.closest('[data-plugin-section-detail]')!.getBoundingClientRect()
       return { width: detail.width, paneWidth: pane.width, center: (detail.left + detail.right - pane.left - pane.right) / 2 }
     })
-    expect(geometry.width).toBe(Math.min(960, geometry.paneWidth - (width === 390 ? 40 : 80)))
+    expect(geometry.width).toBe(geometry.paneWidth)
+    expect(geometry.width).toBeLessThanOrEqual(960)
     expect(Math.abs(geometry.center)).toBeLessThanOrEqual(0.5)
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
   }
   await page.setViewportSize({ width: 1920, height: 900 })
-  await panel.evaluate((element) => { element.style.setProperty('--plugin-page-content-max', '840px') })
-  expect(await wecomDetail.evaluate(element => element.getBoundingClientRect().width)).toBe(840)
-  await panel.evaluate((element) => { element.style.removeProperty('--plugin-page-content-max') })
+  // The outer plugin column owns the width; the connector fills the column after its navigation rail.
+  const sectionWidth = await wecomDetail.evaluate(element => element.getBoundingClientRect().width)
+  await panel.evaluate((element) => { element.style.setProperty('--plugin-page-width', '840px') })
+  await expect.poll(() => wecomDetail.evaluate(element => element.getBoundingClientRect().width)).toBe(sectionWidth - 120)
+  await panel.evaluate((element) => { element.style.removeProperty('--plugin-page-width') })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   await wecomDetail.getByRole('button', { name: '安装 企业微信', exact: true }).click()

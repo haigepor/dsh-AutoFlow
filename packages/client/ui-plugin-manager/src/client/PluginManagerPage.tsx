@@ -306,7 +306,8 @@ const ITEM_ARTWORK = new Map<string, (props: IconProps) => ReactNode>([
 ])
 
 /** An official plugin's card and page artwork; plugins without their own get the default. */
-function itemArtwork(id: string): ReactNode {
+function itemArtwork(id: string, icon: string | undefined): ReactNode {
+  if (icon !== undefined && !ITEM_ARTWORK.has(id)) return <PackageArtwork src={icon} />
   const Artwork = ITEM_ARTWORK.get(id) ?? PluginArtworkDefault
   return <Artwork size={CARD_ARTWORK_SIZE} />
 }
@@ -559,7 +560,8 @@ function CardHead({ title, t, onOpen, icon, tags, description, end }: {
 }
 
 /** First-read placeholders share the core configuration group's card and text-line layout. */
-function ListSkeleton({ label }: { readonly label: string }): ReactNode {
+function ListSkeleton({ label, items }: { readonly label: string; readonly items: readonly OfficialItem[] }): ReactNode {
+  const keys = items.length === 0 ? [0, 1, 2, 3] : items.map(item => item.id)
   return (
     <section className={css.group} role="status" aria-label={label} data-plugin-loading>
       <div className={css.groupHead} aria-hidden="true">
@@ -568,8 +570,8 @@ function ListSkeleton({ label }: { readonly label: string }): ReactNode {
         </span>
       </div>
       <ul className={css.cards} aria-hidden="true">
-        {[0, 1, 2, 3].map(index => (
-          <li key={index} className={css.card}>
+        {keys.map(key => (
+          <li key={key} className={css.card}>
             <div className={css.cardHead}>
               <span className={`${css.cardIcon} ${css.skeletonFill} ${css.skeletonIcon}`} />
               <div className={css.cardMain}>
@@ -734,15 +736,16 @@ function PackageCard({ pkg, t, resolveText, busy, target, highlighted, newer, on
  * One official plugin as a card that opens its page: its icon, its title from
  * the registration, and the one-liner the entry renders in its summary view.
  */
-function ItemCard({ item, t, onOpen, renderSlot }: {
+function ItemCard({ item, icon, t, onOpen, renderSlot }: {
   readonly item: OfficialItem
+  readonly icon: string | undefined
   readonly t: Translate
   readonly onOpen: () => void
   readonly renderSlot: RenderConfig
 }): ReactNode {
   return (
     <li className={`${css.card} ${css.cardLink}`} data-plugin-item={item.id}>
-      <CardHead title={item.label} t={t} onOpen={onOpen} icon={itemArtwork(item.id)} description={renderSlot('plugins.item', { view: 'summary' }, { only: item.id })} />
+      <CardHead title={item.label} t={t} onOpen={onOpen} icon={itemArtwork(item.id, icon)} description={renderSlot('plugins.item', { view: 'summary' }, { only: item.id })} />
     </li>
   )
 }
@@ -771,8 +774,9 @@ function packageRef(pkg: PackageView): PluginPackageRef {
  * contributed actions, its title with the contributed badges over its
  * one-liner, the form the entry renders, and the contributed sections.
  */
-function ItemDetail({ item, t, onBack, renderSlot, form }: {
+function ItemDetail({ item, icon, t, onBack, renderSlot, form }: {
   readonly item: OfficialItem
+  readonly icon: string | undefined
   readonly t: Translate
   readonly onBack: () => void
   readonly renderSlot: RenderConfig
@@ -787,7 +791,7 @@ function ItemDetail({ item, t, onBack, renderSlot, form }: {
         onBack={onBack}
       />
       <div className={css.detailMain}>
-        <span className={css.cardIcon} aria-hidden="true">{itemArtwork(item.id)}</span>
+        <span className={css.cardIcon} aria-hidden="true">{itemArtwork(item.id, icon)}</span>
         <div className={css.detailTitleLine}>
           <div className={css.titleRow}>
             <h3 className={css.detailTitle}>{item.label}</h3>
@@ -2185,7 +2189,7 @@ function InstallDialog({
           </div>
           {phase !== 'done'
             ? null
-            : install.installed !== null && install.subject?.selection === undefined
+            : install.installed !== null && install.subject?.selection !== true
               ? <Button variant="primary" className={css.footAction} disabled={install.enabling}
                 aria-busy={install.enabling} onClick={handleEnableNow}>{t('installEnableNow')}</Button>
               : <Button variant="primary" className={css.footAction} onClick={onClose}>{t('installClose')}</Button>}
@@ -2261,14 +2265,15 @@ function PackageCardItem({
 }
 
 /** Memo-friendly wrapper binding item selection for one `ItemCard`. */
-function BasicItemCard({ item, t, renderSlot, onOpenItem }: {
+function BasicItemCard({ item, icon, t, renderSlot, onOpenItem }: {
   readonly item: OfficialItem
+  readonly icon: string | undefined
   readonly t: Translate
   readonly renderSlot: RenderConfig
   readonly onOpenItem: (id: string) => void
 }): ReactNode {
   const handleOpen = useCallback(() => { onOpenItem(item.id) }, [onOpenItem, item.id])
-  return <ItemCard item={item} t={t} renderSlot={renderSlot} onOpen={handleOpen} />
+  return <ItemCard item={item} icon={icon} t={t} renderSlot={renderSlot} onOpen={handleOpen} />
 }
 
 function ActionFailureDialog({ title, target, detail, t, onClose }: {
@@ -2570,8 +2575,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const visibleMine = groupVisible('bundles') ? searchMine : []
 
   const openBasicItem = useCallback((id: string) => { setView({ kind: 'item', id }) }, [setView])
+  const rowIcons = useMemo(() => new Map(state.packages.flatMap(pkg =>
+    pkg.rows.flatMap(row => row.meta?.icon ? [[row.rowId, row.meta.icon] as const] : []))), [state.packages])
   const basicCards = visibleBasic.map(item => (
-    <BasicItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpenItem={openBasicItem} />
+    <BasicItemCard key={`item:${item.id}`} item={item} icon={rowIcons.get(item.id)} t={t} renderSlot={renderSlot} onOpenItem={openBasicItem} />
   ))
 
   const changeSearch = useCallback((event: ChangeEvent<HTMLInputElement>) => { setSearchQuery(event.currentTarget.value) }, [])
@@ -2790,7 +2797,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         {installedCards && !showsMoreList ? renderControlStrip() : null}
         {installedCards && !loaded ? (
           <div className={css.installedPanel}>
-            {state.status === 'loading' ? <ListSkeleton label={t('loading')} /> : null}
+            {state.status === 'loading' ? <ListSkeleton label={t('loading')} items={ledger.items} /> : null}
             {state.status === 'unavailable' ? (
               <p className={`${css.status} ${css.statusWithDot}`} role="status">
                 <StateDot state="idle" />{t('unavailable')}
@@ -2888,7 +2895,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           )
           : null}
         {onInstalled && loaded && openItem !== undefined
-          ? <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={backToList} />
+          ? <ItemDetail icon={rowIcons.get(openItem.id)} form={formFor(openItem.id)} item={openItem}
+            t={t} renderSlot={renderSlot} onBack={backToList} />
           : null}
         {loaded && installedCards
           ? ledger.items.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
