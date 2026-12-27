@@ -1,0 +1,8 @@
+{
+  "id": "archive-delete-confirmed",
+  "category": "fixes",
+  "text": {
+    "en": "Deleting an archived conversation keeps the list entry if storage cannot remove the record.",
+    "zh-CN": "永久删除已归档会话时，如果存储未能删除记录，列表仍保留该会话。"
+  }
+}

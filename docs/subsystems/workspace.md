@@ -951,6 +951,14 @@ unpinSession(sessionId: SessionId): Promise<void>
 deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
 
 /**
+ * Reconcile one archived Session erased by the archive page, without deleting descendants.
+ * Only the operation that removes its archive membership announces the deletion.
+ * @param id - Session whose storage has been erased.
+ * @returns Whether the Session is absent from storage and the registry.
+ */
+async reconcileErasedSession(id: SessionId): Promise<boolean>
+
+/**
  * Find the workspace new Sessions in a directory belong to, without creating
  * or mutating anything. A missing path rejects during `realpath`.
  * @param path - Existing directory path in a fully qualified spelling.

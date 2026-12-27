@@ -40,7 +40,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     service = ctx.plugin({
       name: 'session-persistence-sqlite-service',
       apply(serviceCtx: Context) {
-        const legacy = new JsonlSessionPersistence(serviceCtx.isolate('sessionPersistence'), config)
+        const legacy = new JsonlSessionPersistence(serviceCtx.isolate('sessionPersistence').isolate('sessionErasure'), config)
         new SqliteSessionPersistence(serviceCtx, resources.ctx, config, legacy)
       },
     })

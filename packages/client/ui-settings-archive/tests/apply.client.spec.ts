@@ -7,7 +7,7 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { expect, it, onTestFinished } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
 
-it('registers a discoverable settings section and removes its section and feedback on unload', async () => {
+it.each([true, false])('keeps archive and restore available with deletion support: %s', async (supported) => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SlotRegistry).await()
@@ -19,7 +19,7 @@ it('registers a discoverable settings section and removes its section and feedba
   ctx.provide('uiWorkspace', {} as never)
   ctx.provide('layout', {} as never)
   ctx.provide('remote', {} as never)
-  ctx.provide('remote.sessionDeletion', {} as never)
+  if (supported) ctx.provide('remote:sessionDeletion', {} as never)
   ctx.provide('configForms', { get: () => createSnapshotStore({ value: { favoriteSessionIds: [] }, status: 'ready', writable: true }) } as never)
   ctx.provide('remoteAccess', { whenAccess: (_action: string, register: () => () => void) => register() } as never)
   ctx.slots.register({ name: 'root', children: {

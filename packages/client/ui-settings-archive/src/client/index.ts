@@ -15,7 +15,7 @@ import { en, zh, ja, es, fr, de, ru, pt } from './locales.ts'
 import type { ArchivePreferences } from '../types.ts'
 
 /** Existing data owners and navigation provide all archive behavior. */
-export const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess', 'layout', 'configForms', 'remote', 'remote:sessionDeletion']
+export const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess', 'layout', 'configForms', 'remote']
 
 /** @param ctx - browser plugin context. @returns after lifetime-owned registrations are installed. */
 export function apply(ctx: Context): void {
@@ -27,7 +27,9 @@ export function apply(ctx: Context): void {
       if (operation === 'archive') await ctx.uiWorkspace.archiveSession(id)
       else if (operation === 'restore') await ctx.uiWorkspace.unarchiveSession(id)
       else {
-        const result = await ctx.remote.sessionDeletion.deleteSession({ sessionId: id })
+        const deletion = ctx.get('remote:sessionDeletion')
+        if (deletion === undefined) throw new ArchiveDeleteError('deleteFailure')
+        const result = await deletion.deleteSession({ sessionId: id })
         if (!result.ok) throw new ArchiveDeleteError(result.error.code === 'sessionDeletion/cleanup-failed' ? 'cleanupFailure'
           : result.error.code === 'sessionDeletion/active' ? 'activeFailure' : 'deleteFailure')
         const snapshot = favorites.getSnapshot()

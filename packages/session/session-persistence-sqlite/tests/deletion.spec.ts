@@ -19,6 +19,7 @@ async function fixture() {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(plugin, { root, compression: 'none' })
+    expect(ctx.get('sessionErasure')).toBeUndefined()
     return ctx.sessionPersistence
   }
   async function stored(persistence: SessionPersistence, id: string): Promise<void> {

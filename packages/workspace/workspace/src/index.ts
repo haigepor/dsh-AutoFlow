@@ -866,6 +866,21 @@ export class WorkspaceRegistry extends Service {
     }
   }
 
+  /**
+   * Reconcile one archived Session erased by the archive page, without deleting descendants.
+   * Only the operation that removes its archive membership announces the deletion.
+   * @param id - Session whose storage has been erased.
+   * @returns Whether the Session is absent from storage and the registry.
+   */
+  async reconcileErasedSession(id: SessionId): Promise<boolean> {
+    return this.enqueueOperation(async () => {
+      const archived = this.requireState().archivedSessionIds.includes(id)
+      const { gone } = await this.forgetDeletedSessions([id])
+      if (archived) this.announceDeletion(gone)
+      return gone.length !== 0
+    })
+  }
+
   /** Dispatch `workspace/session-deleted` for the members confirmed gone. */
   private announceDeletion(gone: readonly SessionId[]): void {
     if (gone.length === 0) return

@@ -136,6 +136,8 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 `deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有最后的注册表更新进入注册表写队列，因此其他归档、置顶调用不会等待释放。获取写锁之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对创建者仍然存在的子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝。它为整个集合派发一次 `workspace/session-stop`（parallel，最多等待 `deleteReleaseTimeoutMs`）：监听器停止成员的工作，释放自己持有的 live Agent，并记下清理所需的所有者数据；超时抛出 `WorkspaceSessionReleaseTimeoutError`。注册表随后为每个成员取得删除预留；成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，两种失败都会释放已经取得的预留，并且不写注册表状态就结束删除。删除之后，已不存在的成员在一次队列更新中从头部索引、所在 Workspace 的记账以及归档和置顶集合中移除；仍然存在的成员保留注册表状态。注册表随后以已删除的成员派发一次 `workspace/session-deleted`，且不等待它；监听器删除这些成员的所有者数据。没有删除任何成员的删除（包括被拒绝或超时的）不派发 `workspace/session-deleted`。两个事件的监听器失败都只记日志，不会使删除失败。删除不派发 `workspace/session-archived`，也不询问活动提供方。删除运行期间注册表不写任何状态，因此读取归档集合的准入闸门不会挡住这些成员；某个成员释放后又开始的工作可能使删除失败。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。取得预留之后的失败以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。被进程退出打断的删除不会恢复，也不派发 `workspace/session-deleted`，因此它的所有者清理不会执行。
 
+其他服务已删除一条记录后，`reconcileErasedSession(id)` 清理该会话的工作区关联、固定、归档和注册表头信息缓存，不沿子会话关系继续删除。清理失败可用同一 ID 重试。
+
 ### 源码地图
 
 | 文件 | 职责 |

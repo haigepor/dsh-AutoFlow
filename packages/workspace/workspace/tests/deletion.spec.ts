@@ -219,6 +219,29 @@ describe('deletion set', () => {
 })
 
 describe('WorkspaceRegistry.deleteSession', () => {
+  it('reconciles an erased archive entry once without removing its descendants', async () => {
+    const dir = await makeDir('archive')
+    const persistence = new FakePersistence(await family(dir))
+    const result = await harness({ persistence })
+    const workspace = await result.registry.create(dir)
+    await workspace.attachSession(id('root'))
+    await result.registry.archiveSession(id('root'))
+    result.events.length = 0
+    expect(await result.registry.reconcileErasedSession(id('root'))).toBe(false)
+    expect(result.registry.archivedSessionIds).toContain(id('root'))
+    persistence.stored.delete(id('root'))
+    const memberships: boolean[] = []
+    result.ctx.on('workspace/session-deleted', () => {
+      memberships.push(workspace.sessionIds.includes(id('root')) || result.registry.archivedSessionIds.includes(id('root')))
+    })
+    expect(await result.registry.reconcileErasedSession(id('root'))).toBe(true)
+    expect(await result.registry.reconcileErasedSession(id('root'))).toBe(true)
+    expect(memberships).toEqual([false])
+    expect(result.events).toEqual(['deleted:root'])
+    expect(persistence.stored.has(id('side'))).toBe(true)
+    await expect(result.registry.deleteSession(id('root'))).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
+  })
+
   it('removes the root and its subagent and side descendants from persistence and the registry', async () => {
     const dir = await makeDir('family')
     const persistence = new FakePersistence(await family(dir))

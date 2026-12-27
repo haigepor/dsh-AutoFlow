@@ -15,21 +15,20 @@ function setup() {
   const retire = vi.fn(async () => {})
   const recover = vi.fn(async () => {})
   const remove = vi.fn(async () => {})
-  const detach = vi.fn(async () => {})
-  const unpin = vi.fn(async () => [])
-  const unarchive = vi.fn(async () => [])
+  const forget = vi.fn(async () => true)
   const reconcile = vi.fn(async () => [])
-  const registry = { archivedSessionIds: [id], unpinSession: unpin, unarchiveSession: unarchive,
-    list: () => [{ sessionIds: [id], detachSession: detach }] }
+  const registry = { archivedSessionIds: [id], reconcileErasedSession: forget }
+  const capabilities = vi.fn(() => ({ delete: true }))
+  const stat = vi.fn(async (): Promise<{ header: typeof header } | undefined> => ({ header }))
   ctx.provide('sessionErasure', { erase })
-  ctx.provide('sessionPersistence', { stat: async () => ({ header }) } as never)
+  ctx.provide('sessionPersistence', { stat, capabilities } as never)
   ctx.provide('sessions', { get: () => undefined } as never)
   ctx.provide('sessionProjectionCache', { remove } as never)
   ctx.provide('sessionQuery', { listSessions: reconcile } as never)
   ctx.provide('workspaceRegistry', registry as never)
   const owner: Pick<ApiSessionAgentController, 'withDeletion'> = { withDeletion: async (_id, run) => run(retire) }
   const service = new SessionDeletion(ctx, { owner, recover })
-  return { ctx, id, header, service, registry, erase, retire, recover, remove, detach, unpin, unarchive, reconcile }
+  return { ctx, id, header, service, registry, erase, retire, recover, remove, forget, capabilities, stat, reconcile }
 }
 
 it('retires before erasing, then clears the checkpoint, membership, pins and search index', async () => {
@@ -37,9 +36,7 @@ it('retires before erasing, then clears the checkpoint, membership, pins and sea
   test.erase.mockImplementation(async () => { expect(test.retire).toHaveBeenCalledTimes(1); return true })
   await expect(test.service.deleteSession({ sessionId: test.id })).resolves.toEqual({ deleted: true })
   expect(test.remove).toHaveBeenCalledWith(test.id, test.header)
-  expect(test.detach).toHaveBeenCalledWith(test.id)
-  expect(test.unpin).toHaveBeenCalledWith(test.id)
-  expect(test.unarchive).toHaveBeenCalledWith(test.id)
+  expect(test.forget).toHaveBeenCalledWith(test.id)
   expect(test.reconcile).toHaveBeenCalledTimes(1)
 })
 
@@ -57,6 +54,25 @@ it('publishes committed removal before slower list cleanup can reclassify the ro
     release?.()
     await deletion
   }
+})
+
+it('refuses unsupported storage before retirement and recovers if the record survives erasure', async () => {
+  const test = setup()
+  test.capabilities.mockReturnValueOnce({ delete: false })
+  await expect(test.service.deleteSession({ sessionId: test.id })).rejects.toMatchObject({ code: 'sessionDeletion/failed' })
+  expect(test.retire).not.toHaveBeenCalled()
+  test.erase.mockResolvedValueOnce(false)
+  await expect(test.service.deleteSession({ sessionId: test.id })).rejects.toMatchObject({ code: 'sessionDeletion/failed' })
+  expect(test.recover).toHaveBeenCalledWith(test.id)
+  expect(test.forget).not.toHaveBeenCalled()
+  test.stat.mockResolvedValueOnce(undefined)
+  test.erase.mockResolvedValueOnce(false)
+  await expect(test.service.deleteSession({ sessionId: test.id })).rejects.toMatchObject({ code: 'sessionDeletion/failed' })
+  expect(test.forget).not.toHaveBeenCalled()
+  test.stat.mockResolvedValue(undefined)
+  test.erase.mockResolvedValueOnce(false)
+  await expect(test.service.deleteSession({ sessionId: test.id })).resolves.toEqual({ deleted: true })
+  expect(test.forget).toHaveBeenCalledOnce()
 })
 
 it('refuses an unarchived record or active work before retirement or physical deletion', async () => {
