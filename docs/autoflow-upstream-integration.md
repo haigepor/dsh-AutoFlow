@@ -12,6 +12,8 @@ AutoFlow keeps its navigation, conversation layout, right sidebar, task editor a
 
 The bundled plugins declare the candidate runtime version. The isolated Web and Desktop comparisons exclude restricted plugins. A separate Host check loads only the preset registration with no child plugins. It confirms one Red team mode entry, selection and return to Standard without an access change. It does not attest to plugin execution or installer delivery.
 
+Upgrade checks use copies of the profile manifests and selected preferences. When an incompatible override has a compatible bundled replacement, the plugin page identifies both versions. Otherwise it reports the package as inactive and preserves its selection. Computer use requires opt-in. Single-record deletion checks storage support and confirms removal before clearing list entries. Ordinary forks and rewinds keep distinct lineage.
+
 ## `dsh-v0.3.0-rc.1` on main-new (2026-12-14)
 
 Merge `8afbcb4394` joins the local AFP and sync workflow changes at `a8c0044cc3` with [upstream rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) (`bb6cdc3826`), 1,502 commits after `841f76d3c5`. It retains the single-card layout and five-row job list from `e35dafe9bf`. The conversation reserves the layout width rather than the scaled width during animation.

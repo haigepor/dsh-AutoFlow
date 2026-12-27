@@ -22,6 +22,8 @@
     "branch": "codex/integrate-dsh-v0.4.0-alpha.2",
     "initialLocalRef": "refs/backup/alpha2-20261226/main-new",
     "conflictedPaths": 424,
+    "preSecondRoundRef": "refs/backup/alpha2-20261227/pre-round2",
+    "upgradeChecks": ["profile-selection", "effective-plugin-version", "cua-opt-in", "archive-deletion", "rewind-lineage", "preset-access"],
     "writeback": "pending"
   },
   "previousIntegration": {

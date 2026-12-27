@@ -36,6 +36,7 @@ node .agents/skills/autoflow-upstream-sync/scripts/compare.mjs --local main-new 
 - 固定开发分支和旧镜像的恢复引用，核验仓库外的 Git 备份。另存未提交、暂存和未跟踪内容；用户数据按实际位置备份数据根、桌面用户目录和开发档案，限制访问权限，不展开内容。检查复制结果；仍有写入时不得回写。禁止全量暂存、清理或硬重置。只在授权范围内更新未检出的镜像，要求提交等于目标且树一致。远端非快进须有改写授权，先备份已观察的旧提交，使用精确 `--force-with-lease=<branch>:<old-oid>`，远端移动即停止。
 - 从冻结的本地头建隔离的 `codex/` 集成分支，按保护表分层审查 `git -c merge.renames=false -c diff.renames=false merge --no-commit --no-ff <target>`。合并前确认上游不触及受限目录；工作树用稀疏检出排除受限目录；工作区扫描、安装、构建、测试和启动仅在物理隔离副本中进行。涉及受限资源的步骤交由获授权的维护者处理。禁止用整文件 ours/theirs 代替逐块适配。保留本地默认值；新选项按需接入，不擅自改变权限、数据外发或启用状态。
 - 安装前按[插件清单与双端验收](references/protected-surfaces.md#plugin-inventory)核对版本约束、各层入口和隔离清单。`engines.dsh` 不满足时宿主会跳过插件。只改获授权的清单，不用全局豁免或关闭版本校验。
+- 新档案验证默认行为后，用[原档案副本](references/protected-surfaces.md#upgrade-profile)复验升级。按 Web 与桌面各自的安装位置记录选中、实际采用、跳过和管理页展示的版本。复验一次重启；无法获得兼容包时，保留原选择并记录恢复条件。
 - 先迁移源码和所有消费者，再生成 slots、Remote、Host API、配置、持久化目录与锁文件。按[类型审查](../../../docs/cookbook/reviewing-persistence-type-changes.md)维护单一有序历史，已定版确认及 Session 代际不覆盖。只更新允许改动的末端记录；中英文文档仅重记已核实的配对。
 - 按 [dsh-pre-push-checks](../dsh-pre-push-checks/SKILL.md) 选聚焦检查。覆盖实际 Host/Client 构建、相关静态门禁、所属测试、无密钥回放、受影响 SDK 和桌面路径。先确认隔离环境不会加载受限插件；不具备条件时明确列出未验证项，不把宿主静态比对当作运行通过。手动 Web 验证使用仓库要求的 picker overlay，并核对目标标签是否迁移了入口。
 - 对照冻结本地头在同条件复现失败，区分已有问题、集成回归和环境阻塞。已知回归未解决不得落到开发分支。不得放宽样式门禁、删断言或直接刷新快照。

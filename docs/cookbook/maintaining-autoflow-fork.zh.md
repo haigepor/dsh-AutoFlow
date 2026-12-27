@@ -104,6 +104,8 @@ rc.3 同步时，MCP profile 编辑使用独立的 `/settings` 插件入口；�
 
 在不含受限包和预设载荷的隔离副本中执行有关检查，对照版本使用相同排除规则。不要将验收专用改动带回集成分支。依赖受限输入的检查要标明证据缺口，不能修改断言使其通过。浏览器验证前先构建客户端。
 
+用新档案检查默认值，再用原档案的独立副本验证升级。保留组合包选择、迁移标记和有关偏好，排除凭据与受限载荷。按两端各自的安装路径，对照已选包、实际装配层、跳过的版本和界面显示。重启后检查电脑操作等显式设置。记录副本实际覆盖的数据和功能。
+
 ```sh
 pnpm run build
 pnpm exec vitest run packages/client/ui-agent-preset packages/client/ui-settings-models packages/client/ui-settings-plugin-inventory packages/client/ui-settings-general packages/client/ui-settings packages/client/ui-conversation

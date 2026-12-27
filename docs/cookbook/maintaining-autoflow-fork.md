@@ -104,6 +104,8 @@ Compare CLI dependencies, the Web App patch list and desktop packaging declarati
 
 Run only relevant checks in an isolated copy with the excluded packages and preset payload physically absent. Apply the same exclusions to the baseline. Keep those validation-only edits out of the integration branch. If a check requires excluded inputs, identify the missing evidence instead of changing its assertions. Build the client before the browser tests.
 
+Test defaults in fresh profiles and upgrades in separate copies of the original profiles. Keep the bundle choices, migration markers and relevant preferences. Exclude credentials and restricted payloads. For each application, compare the selected bundles, resolved layers, skipped versions and displayed versions using its own installation path. Restart and verify explicit settings, including computer use. Record which data and functionality the copy could exercise.
+
 ```sh
 pnpm run build
 pnpm exec vitest run packages/client/ui-agent-preset packages/client/ui-settings-models packages/client/ui-settings-plugin-inventory packages/client/ui-settings-general packages/client/ui-settings packages/client/ui-conversation
