@@ -1,0 +1,8 @@
+{
+  "id": "desktop-policy-platform-selection",
+  "category": "fixes",
+  "text": {
+    "en": "Update checks only use the minimum version for your operating system and processor.",
+    "zh-CN": "检查更新时只采用与当前操作系统和处理器架构匹配的最低版本要求。"
+  }
+}

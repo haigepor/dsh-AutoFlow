@@ -5,6 +5,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dump, load } from 'js-yaml'
 import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
+import { desktopTargetPlatform } from './desktop-build-paths.mjs'
 import { parseDesktopStaticUpdatePolicy, type DesktopStaticUpdatePolicy, type DesktopPolicyTarget } from '../src/static-update-policy.ts'
 import { desktopBuildRecordFilename, desktopUpdateMetadataFilename, resolveDesktopAutoUpdateConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
@@ -64,8 +65,8 @@ export async function prepareDesktopGithubPublication(target: DesktopPolicyTarge
   /** Local source reader, replaceable by isolated publication tests. */
   readReleaseNotes?: (commit: string, version: string) => Promise<unknown>
 }): Promise<DesktopGithubPublication> {
-  const platform = target === 'win-x64' ? 'win32' : 'darwin'
-  const arch = target === 'mac-arm64' ? 'arm64' : 'x64'
+  if (target === 'linux-x64' || target === 'win-arm64') throw new Error('desktop GitHub publication: unsupported publication target')
+  const { platform, arch } = desktopTargetPlatform(target)
   const update = resolveDesktopAutoUpdateConfig(options.environment, platform, arch)
   if (update.provider !== 'github' || update.repository === undefined || update.pagesUrl === undefined) {
     throw new Error('desktop GitHub publication: configure the GitHub provider')

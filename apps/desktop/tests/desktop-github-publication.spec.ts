@@ -105,6 +105,13 @@ it('refuses missing, placeholder and version-mismatched notes before remote publ
   }
 })
 
+it('does not turn a policy-only target into a GitHub release', async () => {
+  const { options } = await fixture()
+  for (const target of ['win-arm64', 'linux-x64'] as const) {
+    await expect(prepareDesktopGithubPublication(target, options)).rejects.toThrow('unsupported publication target')
+  }
+})
+
 it('rejects altered payloads, signing mismatches and foreign asset filenames before publication', async () => {
   const { root, name, metadata, record, options } = await fixture()
   await writeFile(join(root, name), 'tampered')

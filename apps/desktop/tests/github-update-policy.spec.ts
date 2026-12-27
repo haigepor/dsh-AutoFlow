@@ -16,10 +16,10 @@ const manifest = { schemaVersion: 1, channel: 'nightly', targets: { 'win-x64': {
 const policies: DesktopMandatoryUpdatePolicy[] = []
 afterEach(async () => { await Promise.all(policies.splice(0).map(policy => policy.dispose())) })
 
-function fixture(version: string) {
+function fixture(version: string, platform: 'win32' | 'darwin' | 'linux' = 'win32', arch: 'x64' | 'arm64' = 'x64') {
   const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(manifest))
   const policy = new DesktopMandatoryUpdatePolicy(resolveDesktopPolicyConfig(resolveDesktopPolicyEnvironment(environment))!,
-    { platform: 'win32', arch: 'x64', bundledDshVersion: '0.2.0', channel: 'nightly' }, () => {}, request,
+    { platform, arch, bundledDshVersion: '0.2.0', channel: 'nightly' }, () => {}, request,
     () => ({ version, locale: 'zh-CN', timezoneOffsetSeconds: 28800 }))
   policies.push(policy)
   return { policy, request }
@@ -33,6 +33,18 @@ it.each([['1.1.9', true], ['1.2.0', false], ['1.2.8', false], ['1.4.0', false], 
     expect(request.mock.calls[0]![1]).toMatchObject({ credentials: 'omit', redirect: 'error', cache: 'no-store' })
     expect(request.mock.calls[0]![1]?.headers).toBeUndefined()
   })
+
+it.each([
+  ['win32', 'arm64', 'win-arm64'], ['linux', 'x64', 'linux-x64'], ['darwin', 'arm64', 'mac-arm64'],
+] as const)('requires an exact platform policy for %s %s', async (platform, arch, target) => {
+  const { policy, request } = fixture('1.1.0', platform, arch)
+  const windows = manifest.targets['win-x64']
+  const other = { 'win-x64': windows, 'mac-x64': windows }
+  request.mockResolvedValueOnce(Response.json({ ...manifest, targets: other }))
+  expect(await policy.check('launch')).toMatchObject({ blocking: false, error: 'unavailable' })
+  request.mockResolvedValueOnce(Response.json({ ...manifest, targets: { ...other, [target]: windows } }))
+  expect((await policy.check('manual', true)).blocking).toBe(true)
+})
 
 it('uses calendar ordering for legacy timestamp minimum-version checks', async () => {
   const { policy, request } = fixture('0.2.3-alpha.3.20261206091500')

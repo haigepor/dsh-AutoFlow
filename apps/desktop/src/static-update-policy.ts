@@ -1,9 +1,10 @@
 /** Public Desktop policy files shared by the client and GitHub publication validator. */
+import type { DesktopAutoUpdateTarget } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { valid } from 'semver'
 import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 
 /** Supported platform and architecture keys in a public Desktop policy. */
-export type DesktopPolicyTarget = 'win-x64' | 'mac-x64' | 'mac-arm64'
+export type DesktopPolicyTarget = DesktopAutoUpdateTarget
 
 /** Version thresholds and a manual download page for one platform. */
 export interface DesktopStaticPolicyTarget {
@@ -45,7 +46,7 @@ export function parseDesktopStaticUpdatePolicy(input: unknown): DesktopStaticUpd
   if (entries.length === 0) throw new Error('desktop static policy: targets must not be empty')
   const targets: DesktopStaticUpdatePolicy['targets'] = {}
   for (const [name, inputTarget] of entries) {
-    if (name !== 'win-x64' && name !== 'mac-x64' && name !== 'mac-arm64') throw new Error('desktop static policy: unsupported target')
+    if (name !== 'win-x64' && name !== 'win-arm64' && name !== 'linux-x64' && name !== 'mac-x64' && name !== 'mac-arm64') throw new Error('desktop static policy: unsupported target')
     const target = object(inputTarget)
     const latestVersion = version(target.latestVersion)
     const minimumSupportedVersion = version(target.minimumSupportedVersion)

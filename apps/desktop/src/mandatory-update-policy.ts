@@ -1,6 +1,7 @@
 /** Mandatory-update policy, independent of local business traffic and updater artifacts. */
 
 import { valid } from 'semver'
+import { resolveDesktopAutoUpdateTarget } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { compareDesktopVersions } from '@deepseek-ai/dsh-desktop-publisher/desktop-version.mjs'
 import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account'
 import { platformClientHeaders } from '@deepseek-ai/dsh-deepseek-account/client-metadata'
@@ -232,7 +233,7 @@ export class DesktopMandatoryUpdatePolicy {
           if (!response.ok) throw new Error('desktop policy: static policy request failed')
           const policy = parseDesktopStaticUpdatePolicy(body)
           if (policy.channel !== channel) throw new Error('desktop policy: response belongs to another channel')
-          const target = policy.targets[this.identity.platform === 'win32' ? 'win-x64' : this.identity.arch === 'arm64' ? 'mac-arm64' : 'mac-x64']
+          const target = policy.targets[resolveDesktopAutoUpdateTarget(this.identity.platform, this.identity.arch)]
           if (target === undefined) throw new Error('desktop policy: installed target is absent')
           const page = desktopPolicyPage(target.downloadPage, this.config.allowedPageOrigins)
           if (page === undefined) throw new Error('desktop policy: static download page is not approved')
