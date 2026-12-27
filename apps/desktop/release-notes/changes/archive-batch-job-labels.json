@@ -1,0 +1,8 @@
+{
+  "id": "archive-batch-job-labels",
+  "category": "fixes",
+  "text": {
+    "en": "Batch archiving updates the list for each conversation that was archived. Background tasks show their descriptions when available.",
+    "zh-CN": "批量归档后只更新已成功归档的会话。后台任务有描述时优先显示描述。"
+  }
+}

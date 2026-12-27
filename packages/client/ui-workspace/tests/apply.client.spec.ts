@@ -964,6 +964,8 @@ describe('ui-workspace apply', () => {
     expect(browser.searchResultLimit).toBe(20)
     // Renaming belongs to the Edit workspace dialog; the browser only adopts directories.
     expect(browser).not.toHaveProperty('renameWorkspace')
+    const archived = vi.fn()
+    b.ctx.on('workspace/sessions-archived', archived)
     const archiveSession = vi.spyOn(b.ctx.uiWorkspace, 'archiveSession').mockResolvedValue(undefined)
     const view = viewInstance(b.slots)
     view.actions.setArchivedFilter('show')
@@ -978,6 +980,9 @@ describe('ui-workspace apply', () => {
     view.actions.setArchivedFilter('show')
     archiveSession.mockRejectedValueOnce(new Error('archive unavailable'))
     await expect(browser.archiveSessions([sid('five')])).resolves.toEqual({ archived: 0, failed: 1 })
+    expect(archived).toHaveBeenCalledTimes(2)
+    expect(archived).toHaveBeenNthCalledWith(1, [sid('one'), sid('two')])
+    expect(archived).toHaveBeenNthCalledWith(2, [sid('three')])
     expect(view.getSnapshot().archivedFilter).toBe('show')
     await expect(browser.createWorkspace({ path: '/tmp/browser-project' })).resolves.toMatchObject({
       workspaceId: 'ws-new', path: '/tmp/browser-project',

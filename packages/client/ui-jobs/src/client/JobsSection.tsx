@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
@@ -199,7 +199,7 @@ function JobItem({ job, title, view, expanded, now, onToggle, kill, renderFactor
   expanded: boolean
   /** Clock sample live rows derive their running duration from. */
   now: number
-  onToggle: () => void
+  onToggle: (key: string) => void
   /** Present on running rows: the human-kill button state and press handler. */
   kill?: { state: KillState; onPress: () => void }
   t: TranslateNS<typeof NS>
@@ -212,6 +212,7 @@ function JobItem({ job, title, view, expanded, now, onToggle, kill, renderFactor
   const elapsed = live ? now - job.startedAt : (job.finishedAt ?? job.startedAt) - job.startedAt
   const duration = formatDuration(elapsed, t)
   const summaryId = useId()
+  const toggle = () => { onToggle(String(job.id)) }
   // The stop control names its action in its own tooltip, so the row's hover card stays closed while the pointer is on it.
   const [onStop, setOnStop] = useState(false)
   const exit = job.exitCode !== undefined && job.exitCode !== 0 ? t('terminal.exitCode', { code: job.exitCode }) : undefined
@@ -254,7 +255,7 @@ function JobItem({ job, title, view, expanded, now, onToggle, kill, renderFactor
                   aria-expanded={expanded}
                   aria-label={t(expanded ? 'row.collapseAria' : 'row.expandAria', { label: job.label })}
                   aria-describedby={summaryId}
-                  onClick={onToggle}
+                  onClick={toggle}
                 >
                   {body}
                 </button>
@@ -343,6 +344,9 @@ export function JobsSection({
   const observedViews = useJobs(state => state.observed)
   const list = useRef<HTMLUListElement>(null)
   const [expandedKey, setExpandedKey] = useState<string | undefined>(undefined)
+  const toggleJob = useCallback((key: string) => {
+    setExpandedKey(current => current === key ? undefined : key)
+  }, [])
   const [now, setNow] = useState(() => Date.now())
   const unfolded = useStore(state => state.unfolded)
   // One kill affordance advances at a time: arming a row disarms any other.
@@ -436,13 +440,11 @@ export function JobsSection({
     <JobItem
       key={String(job.id)}
       job={job}
-      title={labels.get(job.id) ?? job.label}
+      title={job.description ?? labels.get(job.id) ?? job.label}
       view={isObservable(job) ? observedViews[String(job.id)] : undefined}
       expanded={expandedKey === String(job.id)}
       now={now}
-      onToggle={() => {
-        setExpandedKey(current => current === String(job.id) ? undefined : String(job.id))
-      }}
+      onToggle={toggleJob}
       renderFactorySlot={renderFactorySlot}
       {...job.status === 'running' && mayKill
         ? {

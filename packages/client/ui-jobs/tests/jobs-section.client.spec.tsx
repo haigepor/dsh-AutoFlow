@@ -196,6 +196,11 @@ describe('JobsSection rows', () => {
     expect(screen.queryByRole('button', { name: zh['row.expandAria'].replace('{label}', 'explore the repo') })).toBeNull()
   })
 
+  it('shows the stored description even outside the command history window', () => {
+    render(<JobsSection {...props([job({ label: 'build --all', description: 'Build the application' })])} />)
+    expect(screen.getByText('Build the application')).toBeDefined()
+  })
+
   it('offers a panel on a live row before any output arrived', () => {
     render(<JobsSection {...props([job({ label: 'warming up' })])} />)
     expect(screen.getByRole('button', { name: zh['row.expandAria'].replace('{label}', 'warming up') })).toBeDefined()

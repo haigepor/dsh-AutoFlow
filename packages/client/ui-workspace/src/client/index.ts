@@ -425,9 +425,12 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     unarchiveSession: async (sessionId) => { await uiWorkspace.unarchiveSession(sessionId) },
     archiveSessions: async (sessionIds) => {
       const outcomes = await Promise.allSettled(sessionIds.map(sessionId => uiWorkspace.archiveSession(sessionId)))
-      const archived = outcomes.filter(outcome => outcome.status === 'fulfilled').length
-      if (archived > 0) viewInstance.actions.setArchivedFilter('default')
-      return { archived, failed: outcomes.length - archived }
+      const archived = sessionIds.filter((_, index) => outcomes[index]?.status === 'fulfilled')
+      if (archived.length > 0) {
+        viewInstance.actions.setArchivedFilter('default')
+        ctx.emit('workspace/sessions-archived', archived)
+      }
+      return { archived: archived.length, failed: outcomes.length - archived.length }
     },
     createWorkspace: input => workspaces.create(input),
     requestSearch: shortcutControls.search,
