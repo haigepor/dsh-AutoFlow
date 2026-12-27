@@ -656,16 +656,6 @@
   scrollbar-gutter: stable;
 }
 
-/* While the Session panel plays its entrance or exit, it marks this
-   scrollport, the one element whose padding moves, and the scrollport pads
-   its end over the same time and curve as the panel. The mark publishes no
-   duration or curve on the Conversation body: the reserve request that the
-   same press sets or clears once, as the motion starts, is what changes the
-   padding this rule then animates. */
-.scrollBody[data-session-panel-moving] {
-  transition: padding-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
 /* A View turns off the scrollport's overscroll or its scroll anchoring by
    marking this element while it needs that. */
 .scrollBody[data-conversation-overscroll='none'] {

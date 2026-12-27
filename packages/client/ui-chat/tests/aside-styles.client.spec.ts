@@ -34,11 +34,9 @@ describe('Chat aside layer', () => {
     expect(declarationsOf('.asideSlot')).toContain('container-type: inline-size')
   })
 
-  it('follows the Session panel entrance and exit itself, so the layer\'s end edge stays put while the inset changes', () => {
-    // At rest the layer declares no transition; only the moving mark on the probe inside it turns one on.
+  it('keeps the aside inset independent of the external rail animation', () => {
     expect(declarationsOf('.asideSlot').some(declaration => declaration.startsWith('transition:'))).toBe(false)
-    expect(declarationsOf('.asideSlot:has([data-session-panel-moving])'))
-      .toEqual(['transition: margin-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1)'])
+    expect(css).not.toContain('data-session-panel-moving')
   })
 
   it('publishes the end gutter as the end inset plus half of what the transcript column leaves of the rest, never negative', () => {

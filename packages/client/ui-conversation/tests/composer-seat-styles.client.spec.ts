@@ -55,10 +55,12 @@ describe('docked composer seat styles', () => {
     }
   })
 
-  it('follows the Session panel entrance and exit on the scrollport alone, while it carries the mark', () => {
-    expect(rule(conversationCss, '.scrollBody')).not.toMatch(/transition:/)
-    expect(rule(conversationCss, '.scrollBody[data-session-panel-moving]'))
-      .toMatch(/transition:\s*padding-inline-end 160ms cubic-bezier\(0\.4, 0, 0\.2, 1\);/)
+  it('follows the external rail timing unless the resize is instant or motion is reduced', () => {
+    expect(rule(conversationCss, '.scrollBody')).toContain('transition: padding-inline-end var(--dsh-chat-end-reserve-transition')
+    expect(rule(conversationCss, ".body[data-rail-transition='sync'] > .scrollBody")).toContain('var(--dsh-sidebar-transition-duration, 500ms)')
+    expect(rule(conversationCss, ".body[data-rail-transition='instant'] > .scrollBody")).toContain('transition: none')
+    expect(conversationCss).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.scrollBody,[^{]*\{\s*transition: none;/)
+    expect(conversationCss).not.toContain('data-session-panel-moving')
   })
 })
 

@@ -460,17 +460,8 @@
    element whose containing block is the layer, as it does in the
    back-to-bottom control's padding below. The Conversation body's end
    reserve narrows the frame by --dsh-chat-end-inset; the layer reaches back
-   across it to the scrollport's end edge, and the gutter counts it. While
-   the Session panel's entrance or exit plays, the probe inside this layer
-   carries the moving mark and the margin follows it, as the scrollport's
-   padding does, so the layer's end edge stays put while the inset
-   animates. The layer is also the inline-size query container of that probe:
-   its width is the frame's content width plus the end inset its negative
-   margin reaches across. At rest that is the scrollport's clientWidth before
-   DOM rounds it to a whole pixel (its padding box less the vertical
-   scrollbar); while the frame and the margin animate they change by equal and
-   opposite amounts, so it stays that width throughout. The probe reads it as
-   100cqw. */
+   across it to the scrollport's end edge, and the gutter counts it. The layer's inline-size
+   container exposes the frame width plus the end inset as 100cqw. */
 .asideSlot {
   position: absolute;
   top: 0;
@@ -485,10 +476,6 @@
     var(--dsh-chat-end-inset, 0px)
     + max(0px, (100% - var(--dsh-chat-end-inset, 0px) - var(--dsh-chat-content-width, 100%)) / 2)
   );
-}
-
-.asideSlot:has([data-session-panel-moving]) {
-  transition: margin-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .asideSlot:is(:global([data-conversation-scroll]) *) {
