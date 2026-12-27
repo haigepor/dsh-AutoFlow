@@ -301,10 +301,10 @@ describe('the shipped Web composition', () => {
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })
 
-  it('mounts progress updates only in Standard, PTC, and Creator', () => {
+  it('leaves progress reporting to the shared commentary service', () => {
     const presets = ctx.agentPresets.inspectCompositions()
       .filter(({ modules }) => modules.some(row => row.moduleName === '@deepseek-ai/dsh-progress-updates'))
-    expect(presets.map(preset => preset.id).sort()).toEqual(['cordis', 'ptc', 'standard'])
+    expect(presets).toHaveLength(0)
   })
 
   it.each(['standard', 'cordis', 'ptc'] as const)('keeps interruption disabled in %s with Team mode off or on', async (preset) => {
@@ -378,7 +378,7 @@ describe('the shipped Web composition', () => {
         'write',
       ])
       const { sections } = await ctx.systemPrompt.assemble({ scope: handle.agent })
-      expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(true)
+      expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(false)
       expect(ctx.commands.find(handle.agent, 'goal')).toBeDefined()
       for (const query of [undefined, { platform: 'host', provider: 'Config', method: 'listConfigs', input: { name: '@deepseek-ai/dsh-agent-loop' } }] as const) {
         const inspected = await executeToolFixture(ctx, {
@@ -724,7 +724,7 @@ describe('the shipped Web composition', () => {
         const persona = async (agent: Agent) => (await ctx.systemPrompt.assemble({ scope: agent })).sections
           .filter(section => section.name.startsWith('deployment:persona-'))
         const { sections } = await ctx.systemPrompt.assemble({ scope: handle.agent })
-        expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(true)
+        expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(false)
         const cordisPersona = await persona(handle.agent)
         expect(cordisPersona.map(section => section.name)).toEqual(['deployment:persona-prefix', 'deployment:persona-suffix'])
         const standardPersona = await persona(standard.agent)

@@ -15,6 +15,7 @@
 - insert:
     - id: progress-updates
       name: '@deepseek-ai/dsh-progress-updates'
+      disabled: true
     - id: sdk-app-startup
       name: '@deepseek-ai/dsh-sdk-app'
       config:
