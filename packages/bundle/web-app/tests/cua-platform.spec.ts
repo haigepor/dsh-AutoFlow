@@ -46,6 +46,7 @@ it('boots the Web Computer Use rows after an explicit skip and enables the next 
   const patch = parseEntryYaml(await readFile(new URL('../cua.patch.yml', import.meta.url), 'utf8')) as { insert: EntryOptions[] }[]
   const select = (entry: EntryOptions): EntryOptions => ({
     ...entry, name: `cordis:${entry.id}`, disabled: Boolean(interpolate({ process: { platform: 'darwin' } }, entry.disabled)),
+    ...entry.id === 'ui-cua' ? { config: { enabled: true } } : {},
     ...entry.group ? { config: (entry.config as EntryOptions[]).map(select) } : {},
   })
   for (const variant of ['skipped', 'dev'] as const) {
@@ -66,6 +67,7 @@ it('boots the Web Computer Use rows after an explicit skip and enables the next 
 
 it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s and selects its native provider', async (platform) => {
   const patch = parseEntryYaml(await readFile(new URL('../cua.patch.yml', import.meta.url), 'utf8')) as { insert: EntryOptions[] }[]
+  expect(patch[0]!.insert.find(entry => entry.id === 'ui-cua')?.config).toEqual({ enabled: false })
   const rows = patch[0]!.insert.find(entry => entry.id === 'cua-runtime')!.config as EntryOptions[]
   for (const id of ['cua-macos', 'cua-windows']) {
     const row = rows.find(entry => entry.id === id)

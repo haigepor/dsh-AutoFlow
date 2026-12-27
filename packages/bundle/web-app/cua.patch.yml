@@ -1,6 +1,8 @@
 - insert:
     - id: ui-cua
       name: '@deepseek-ai/dsh-cua'
+      config:
+        enabled: false
       disabled: !!js "process.platform !== 'darwin' && process.platform !== 'win32'"
     - id: cua-runtime
       name: '@deepseek-ai/dsh-cua/runtime-group'

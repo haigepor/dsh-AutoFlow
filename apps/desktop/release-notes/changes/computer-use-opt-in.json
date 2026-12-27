@@ -1,0 +1,8 @@
+{
+  "id": "computer-use-opt-in",
+  "category": "fixes",
+  "text": {
+    "en": "Computer use starts disabled for new profiles. Existing choices survive an upgrade.",
+    "zh-CN": "新档案默认关闭自动电脑操作，升级保留已有的开关选择。"
+  }
+}

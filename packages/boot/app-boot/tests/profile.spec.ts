@@ -610,6 +610,19 @@ describe('loadProfile', () => {
     expect(readFileSync(path, 'utf8')).toBe(saved)
   })
 
+  it.each([true, false])('keeps an explicit Computer Use preference (%s) across migration and restart', (enabled) => {
+    const name = '@deepseek-ai/dsh-web-app'
+    const anchor = stageInstallation({ [name]: { patch: '- insert: [{id: ui-cua, name: "@deepseek-ai/dsh-cua", config: {enabled: false}}]\n' } })
+    const dir = join(tmp(), 'desktop')
+    initProfile(dir, [name, '@deepseek-ai/dsh-cua-bundle'])
+    writeFileSync(join(dir, PROFILE_PATCH_FILENAME), `- id: ui-cua\n  config: {enabled: ${enabled}}\n`)
+    for (let startup = 0; startup < 2; startup++) {
+      const profile = loadProfileDirectory('t', dir, anchor)
+      const rows = composeEntries([...profile.layers.map(layer => layer.patches), profile.patches])
+      expect(rows).toMatchObject([{ id: 'ui-cua', config: { enabled } }])
+    }
+  })
+
   it('removes an unselected CUA dependency without creating a profile patch', () => {
     const dir = join(tmp(), 'custom')
     initProfile(dir, [])
