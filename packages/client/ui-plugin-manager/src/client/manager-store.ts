@@ -122,6 +122,7 @@ export interface PackageView {
   /** Host-derived exact version offered for installation or an explicit update. */
   readonly installTarget?: NonNullable<BundleInfo['installTarget']>
   readonly version?: string
+  readonly incompatibleProfileVersion?: string
   readonly description?: string
   /** Local package display text and metadata diagnostics supplied by the Host. */
   readonly meta?: PluginLocalizedMeta
@@ -678,6 +679,7 @@ export function packageView(bundle: BundleInfo, plugins: readonly PluginInfo[]):
     ...bundle.features === undefined ? {} : { features: bundle.features },
     ...bundle.examples === undefined ? {} : { examples: bundle.examples },
     ...bundle.version === undefined ? {} : { version: bundle.version },
+    ...bundle.incompatibleProfileVersion === undefined ? {} : { incompatibleProfileVersion: bundle.incompatibleProfileVersion },
     ...bundle.source === undefined ? {} : { source: bundle.source },
     ...bundle.description === undefined ? {} : { description: bundle.description },
     ...bundle.meta === undefined ? {} : { meta: bundle.meta },

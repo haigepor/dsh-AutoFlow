@@ -1215,7 +1215,9 @@ export class PluginManager extends TypertRemoteService {
       let releaseUpdate: BundleInfo['releaseUpdate']
       let listing: Pick<BundleInfo, 'listedByDefault'> = {}
       try {
-        const info = bundleManifest(name, this.profile.dir, this.profile.installAnchor)
+        const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
+        const manifest = readProfileManifest('dsh', dir)
+        const info = manifest.dsh?.bundle?.patch === undefined ? undefined : manifest
         availability = shipped ? 'installation' : 'profile'
         if (info === undefined) {
           if (enabled || offered !== undefined) {
@@ -1231,7 +1233,11 @@ export class PluginManager extends TypertRemoteService {
           ? undefined : 'dsh.bundle.listedByDefault must be a boolean'
         if (typeof listedByDefault === 'boolean') listing = { listedByDefault }
         releaseUpdate = this.updateInfo(name)
-        const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir, undefined, 'management')
+        // Updates still target the profile copy, even if today's Host selected the shipped one.
+        const installedDir = shipped && installed
+          ? resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir, undefined, 'management')
+          : dir
+        const incompatibleProfileVersion = installedDir === dir ? undefined : readProfileManifest('dsh', installedDir).version
         const manifestPath = join(dir, 'package.json')
         const updateManager = resolveBundleUpdateManager(name, this.profile.installAnchor, this.profile.dir)
         if (displayMetadata) {
@@ -1266,6 +1272,7 @@ export class PluginManager extends TypertRemoteService {
         if (platformError?.code === 'unsupported-platform') listing = { listedByDefault: false }
         const error = platformError ?? targetError
         return { name, official, availability, ...listing, ...target, ...(version === undefined ? {} : { version }),
+          ...incompatibleProfileVersion === undefined ? {} : { incompatibleProfileVersion },
           ...updateManager === undefined ? {} : { updateManager },
           ...releaseUpdate === undefined ? {} : { releaseUpdate },
           ...(info.description === undefined || info.description === '' ? {} : { description: info.description }),
@@ -1690,7 +1697,7 @@ export class PluginManager extends TypertRemoteService {
   @Remote
   setBundleFeatures(name: string, enabledFeatureIds: string[], activate: boolean): Promise<ChangeResult> {
     return this.change(result => this.configure(async () => {
-      const info = bundleManifest(name, this.profile.dir, this.profile.installAnchor)
+      const info = bundleManifest(name, this.profile.dir, this.profile.installAnchor, 'activation')
       if (info === undefined) throw new ManagementFailure('not-bundle')
       if (this.restartBundles.has(name)) throw new Error('Restart before changing updated bundle features')
       const rows = this.bundleRows(name)
@@ -2117,7 +2124,7 @@ export class PluginManager extends TypertRemoteService {
     const manifest = readProfileManifest('dsh', this.profile.dir)
     const previous = bundleSelection(manifest)
     if (enabled || !previous.includes(name)) {
-      const metadata = bundleManifest(name, this.profile.dir, this.profile.installAnchor)
+      const metadata = bundleManifest(name, this.profile.dir, this.profile.installAnchor, 'activation')
       if (metadata === undefined) throw new ManagementFailure('not-bundle')
       if (enabled) {
         assertBundlePlatform(metadata.dsh?.bundle?.platforms, process.platform)
@@ -2137,7 +2144,7 @@ export class PluginManager extends TypertRemoteService {
   }
 
   private bundleRows(name: string): EntryOptions[] {
-    const info = bundleManifest(name, this.profile.dir, this.profile.installAnchor)
+    const info = bundleManifest(name, this.profile.dir, this.profile.installAnchor, 'activation')
     if (info?.dsh?.bundle === undefined) return []
     const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
     return flatten(composeEntries([bundlePatchPaths(dir, info.dsh.bundle).flatMap(file => loadOverlayPatches('dsh', file))]))

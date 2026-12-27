@@ -146,6 +146,20 @@ it('shows indeterminate recovery while restarting and removes it after a retryab
   expect(within(modal).getByRole('button', { name: en.updatesRestartRetry })).not.toHaveProperty('disabled', true)
 })
 
+it('compares a repair update with the skipped profile version, not the running bundled copy', () => {
+  const name = 'dsh-better-sidebar'
+  renderTab({ packages: [pkg({
+    version: '1.1.0', incompatibleProfileVersion: '1.1.0-local.2',
+    update: { name, repository: 'example/plugins', automatic: false, status: 'available', version: '1.1.0', restartRequired: false },
+  })] })
+  fireEvent.click(screen.getByRole('button', { name: `View ${name}` }))
+  const update = screen.getByText(en.updatesTitle).closest('summary')!
+  expect(update.textContent).toContain('Profile v1.1.0-local.2')
+  expect(update.textContent).not.toContain('Installed v1.1.0')
+  expect(screen.getByText(en.bundledVersion)).toBeTruthy()
+  expect(screen.getByText(en.incompatibleProfileVersion)).toBeTruthy()
+})
+
 it('shows download activity in the list and detail until restart is required', async () => {
   const name = 'dsh-better-sidebar'
   const update = { name, repository: 'example/plugins', automatic: false, status: 'installing' as const, version: '1.1.0', restartRequired: false,
@@ -3684,6 +3698,11 @@ describe('registry versions and updates', () => {
   const open = (navigation: ReturnType<typeof renderTab>['navigation']) => {
     act(() => { navigation.actions.setView({ kind: 'package', name: 'dsh-better-sidebar' }) })
   }
+
+  it('checks installed registry copies before opening details, without scanning linked copies', () => {
+    const { actions } = renderTab({ packages: [updatable(), pkg({ name: 'dsh-linked' })] })
+    expect(actions.ensureVersions).toHaveBeenCalledExactlyOnceWith('dsh-better-sidebar')
+  })
 
   it('checks once on opening, offers the newest installable version, and lists newer versions when unfolded', () => {
     const versions = [

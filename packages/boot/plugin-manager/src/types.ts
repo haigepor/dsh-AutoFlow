@@ -99,7 +99,10 @@ export interface BundleInfo {
   availability: 'installation' | 'profile' | 'missing'
   /** Exact released Host version or same-checkout development link offered for an on-demand catalog entry. */
   installTarget?: { spec: string; version: string }
+  /** Version selected for activation, including a compatible copy shipped with this installation. */
   version?: string
+  /** Incompatible profile override left on disk for repair when the shipped copy is selected. */
+  incompatibleProfileVersion?: string
   /** Local display text with available translations or literal fallbacks, or a metadata diagnostic. */
   meta?: PluginLocalizedMeta
   /** Untranslated `description` of this bundle's package manifest. */

@@ -974,13 +974,15 @@ function UpdatesSection({ pkg, t, language, busy, checking, onCheck, onUpdate, o
   const status = update.restartRequired ? t('updatesRestart') : installing ? bundleDownloadLabel(update, t) : checking ? t('updatesChecking')
     : requestFailed ? t('updatesRequestFailed') : update.status === 'available' ? t('releaseUpdateAvailable', { version: update.version ?? '' })
       : t(update.status === 'current' ? 'updatesCurrent' : metadataFailed ? 'updatesCheckUnavailable' : awaitingApproval ? 'installApprovalTitle' : update.status === 'error' ? 'updatesError' : 'updatesUnchecked')
+  const installedVersion = pkg.incompatibleProfileVersion ?? pkg.version
+  const versionLabel = pkg.incompatibleProfileVersion === undefined ? 'updatesVersion' : 'updatesProfileVersion'
   const diagnostic = requestFailed ? pkg.updateRequestError : update.status === 'error' ? update.diagnostic : undefined
   return <details className={`${css.detailSection} ${css.updatesDisclosure}`} open={open}
     onToggle={(event) => { setOpen(event.currentTarget.open) }} data-plugin-updates>
     <summary className={css.updatesHead}>
       <IconChevronRightOutlineRegular size={14} className={css.partsChevron} aria-hidden="true" />
       <span className={css.sectionTitle}>{t('updatesTitle')}</span>
-      {pkg.version === undefined ? null : <span className={css.updateVersion}>{t('updatesVersion', { version: pkg.version })}</span>}
+      {installedVersion === undefined ? null : <span className={css.updateVersion}>{t(versionLabel, { version: installedVersion })}</span>}
       {open ? null : <span className={css.updateSummary} role="status" aria-live="polite" data-error={failed && !awaitingApproval} data-warning={awaitingApproval}>
         {active ? <PluginUpdateActivity compact label={status} percent={bundleDownloadPercent(update)} /> : status}
       </span>}
@@ -1378,7 +1380,12 @@ function PackageDetail({
         />
         <DetailInformation source title={t(companion === undefined ? 'detailInformation' : 'managedInformation')} folded={companion !== undefined} entries={[
           { label: t('detailPackage'), value: <code data-plugin-name>{pkg.name}</code> },
-          ...(pkg.version === undefined ? [] : [{ label: t('detailVersion'), value: pkg.version }]),
+          ...(pkg.version === undefined ? [] : [{
+            label: pkg.incompatibleProfileVersion === undefined ? t('detailVersion') : t('bundledVersion'), value: pkg.version,
+          }]),
+          ...(pkg.incompatibleProfileVersion === undefined ? [] : [{
+            label: t('incompatibleProfileVersion'), value: pkg.incompatibleProfileVersion,
+          }]),
           ...(pkg.availability === 'missing' && pkg.source === undefined && !pkg.removable ? [] : [{ label: t('sourceSpec'),
             value: pkg.source !== undefined ? <code>{pkg.source}</code>
               : pkg.availability === 'missing' ? t(pkg.installed ? 'statusMissingFiles' : 'sourceNotInstalled') : t('sourceBuiltIn') }]),
@@ -2450,6 +2457,14 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const retrying = state.refreshStatus === 'retrying'
   const openName = view.kind === 'package' || view.kind === 'row' ? updaterOwners.get(view.name)?.name ?? view.name : undefined
   const openPkg = listed.find(pkg => pkg.name === openName)
+  useEffect(() => {
+    if (state.status !== 'ready' || state.install.open) return
+    for (const pkg of mine) {
+      if (pkg.name !== openName && pkg.installed && pkg.updateKind === 'registry' && state.versions[pkg.name] === undefined) {
+        props.ensureVersions(pkg.name)
+      }
+    }
+  }, [state.status, state.install.open, state.versions, mine, openName, props.ensureVersions])
   const companion = openPkg?.updateManager !== undefined && updaterOwners.get(openPkg.updateManager)?.name === openPkg.name
     ? available.find(pkg => pkg.name === openPkg.updateManager) : undefined
   const openItem = view.kind === 'item' ? ledger.items.find(item => item.id === view.id) : undefined

@@ -76,10 +76,13 @@ export function anchorPathSpec(argument: string, cwd: string): string {
  * @param name Installed dependency or installation-owned package name.
  * @param dir Profile directory.
  * @param anchor Installation manifest.
+ * @param purpose Select the runtime copy for settings and activation, or the installed copy for repairs and updates.
  * @returns Resolved metadata, or undefined for packages without bundle metadata.
  */
-export function bundleManifest(name: string, dir: string, anchor: string): ProfileManifest | undefined {
-  const packageDir = resolveBundleDir('dsh', name, anchor, dir, undefined, 'management')
+export function bundleManifest(
+  name: string, dir: string, anchor: string, purpose: 'management' | 'activation' = 'management',
+): ProfileManifest | undefined {
+  const packageDir = resolveBundleDir('dsh', name, anchor, dir, undefined, purpose)
   const manifest = readProfileManifest('dsh', packageDir)
   return manifest.dsh?.bundle?.patch === undefined ? undefined : manifest
 }

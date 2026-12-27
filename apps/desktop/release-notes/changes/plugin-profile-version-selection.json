@@ -1,0 +1,8 @@
+{
+  "id": "plugin-profile-version-selection",
+  "category": "fixes",
+  "text": {
+    "en": "When a plugin installed in your profile is incompatible, its details show which bundled version is in use and which version was skipped.",
+    "zh-CN": "档案中的插件不兼容时，详情页分别显示实际采用的随包版本和跳过的旧版本。"
+  }
+}

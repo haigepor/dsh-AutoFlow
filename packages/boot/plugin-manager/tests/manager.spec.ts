@@ -228,9 +228,12 @@ it('recovers an incompatible profile override through its installation-owned rel
     cpSync(join(profileDir, 'node_modules', 'core'), join(installation, 'node_modules', 'core'), { recursive: true })
     const shipped = join(installation, 'node_modules', 'extra')
     mkdirSync(shipped, { recursive: true })
-    writeFileSync(join(shipped, 'package.json'), JSON.stringify({ name: 'extra', version: '1.1.0',
+    writeFileSync(join(shipped, 'package.json'), JSON.stringify({ name: 'extra', version: '1.1.0', icon: './icon.svg',
       dsh: { bundle: { patch: './cordis.patch.yml', update: updateSource } } }))
     writeFileSync(join(shipped, 'cordis.patch.yml'), '[]\n')
+    mkdirSync(join(shipped, 'locale'))
+    writeFileSync(join(shipped, 'locale', 'en.json'), JSON.stringify({ meta: { title: 'Bundled plugin' } }))
+    writeFileSync(join(shipped, 'icon.svg'), icon)
     const installed = join(profileDir, 'node_modules', 'extra')
     const manifest = readProfileManifest('test', installed)
     writeFileSync(join(installed, 'package.json'), JSON.stringify({ ...manifest, icon: './icon.svg',
@@ -241,8 +244,9 @@ it('recovers an incompatible profile override through its installation-owned rel
     writeFileSync(join(profileDir, 'library.json'), '{"savedItems":["keep-me"]}\n')
   })
   const row = (await manager.listBundles()).find(bundle => bundle.name === 'extra')
-  expect(row).toMatchObject({ version: '1.0.0', enabled: true, error: { code: 'incompatible-version' },
-    meta: { title: { en: 'Recovery plugin' }, icon: `data:image/svg+xml;base64,${Buffer.from(icon).toString('base64')}` },
+  expect(row?.error).toBeUndefined()
+  expect(row).toMatchObject({ version: '1.1.0', enabled: true, incompatibleProfileVersion: '1.0.0',
+    meta: { title: { en: 'Bundled plugin' }, icon: `data:image/svg+xml;base64,${Buffer.from(icon).toString('base64')}` },
     releaseUpdate: { name: 'extra', repository: updateSource.repository, status: 'unchecked', automatic: false }, rows: [] })
   expect(Reflect.get(ctx, 'managedProbe')).toBeUndefined()
   expect(await manager.checkBundleUpdates()).toMatchObject([{ name: 'extra', status: 'available', version: '1.1.0' }])

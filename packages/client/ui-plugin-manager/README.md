@@ -91,6 +91,8 @@ The **Refresh** button shows its tooltip after 500 ms of hovering or keyboard fo
 
 Package errors show a compact category notice above the package actions for DSH version incompatibility, unsupported operating systems, missing bundle declarations, or package read/parse failures. Missing bundle declarations and unsupported operating systems show a single notice without a details control. Platform restrictions include the supported operating systems from the package manifest. Enabling an Official package with missing files removes its saved dependency before reinstalling from the offered target and enabling it; a failed removal stops installation. Protected packages omit the separate persistent management-protection notice. Incompatibility diagnostics omit uninstall/reinstall advice when removal is unavailable. Other diagnostics remain in initially collapsed details with bounded scrolling and no introductory label; selecting another plugin starts its details collapsed.
 
+When the Host uses a compatible bundled version instead of an incompatible profile copy, the information panel identifies both versions. The feature switches apply to the version the Host selected.
+
 ### Installing a bundle
 
 The **Add plugin** control has a main button and a separate arrow for choosing how to add a plugin.
