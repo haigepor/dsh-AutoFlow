@@ -29,7 +29,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
-  createServiceBackedSession, createSessionTestRemote, installSessionReadTestServices, testSessionPersistence,
+  createServiceBackedSession, createSessionTestController, createSessionTestRemote, installSessionReadTestServices, testSessionPersistence,
 } from './test-remote.ts'
 
 const sid = (id: string): SessionId => id as SessionId
@@ -595,7 +595,7 @@ describe('sessions.fork', () => {
     try {
       const source = await liveAgent(ctx, `session-${origin}-source`, 1, 'none', { parentSession: sid('session-parent'), origin })
 
-      const response = await (await remote(ctx)).fork(request({ sessionId: source.id }))
+      const response = await (await remote(ctx)).fork(request({ sessionId: source.id, origin: 'side' }))
 
       if (!response.ok) throw response.error
       const header = ctx.sessions.get(response.value.sessionId)!.header
@@ -604,6 +604,27 @@ describe('sessions.fork', () => {
     } finally {
       await ctx.fiber.dispose()
     }
+  })
+
+  it('records the source only for a rewind and archives it after publishing the child', async () => {
+    const ctx = await composed()
+    onTestFinished(() => ctx.fiber.dispose())
+    const source = await liveAgent(ctx, 'session-rewind', 1)
+    const target = message('second')
+    source.append('turn/start', { turn: 2 })
+    source.append('user/message', target, { surfaceOp: 'append' })
+    source.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const archiveSession = vi.fn(async () => {})
+    Object.assign(ctx.workspaceRegistry, { archiveSession })
+
+    const controller = await createSessionTestController(ctx, {
+      defaultModelSelection: () => ({ provider: 'default-provider', model: 'default-model' }),
+      cwd: '/tmp',
+    })
+    const result = await controller.rewind({ sessionId: source.id, retractedUserMessageId: target.id })
+    expect(ctx.sessions.get(result.newSessionId)?.header).toMatchObject({ origin: 'rewind', parentSession: source.id })
+    expect(result.sourceArchived).toBe(true)
+    expect(archiveSession).toHaveBeenCalledWith(source.id, { stopActivity: true })
   })
 
   it('validates the request before the migration preflight reads storage', async () => {

@@ -290,9 +290,8 @@ export class SessionCommandController {
    * `atSeq` is the inclusive cut; an omitted value selects the latest
    * completed-turn prefix. The cut is a stored event: the interrupted-turn
    * closers a cold read appends in memory are neither selected nor inherited.
-   * An open cut receives synthetic fork closers. A
-   * A `side` or `rewind` child records the source Session as its `parentSession`.
-   * @param request - source Session, optional exact event boundary, and optional child origin.
+   * An open cut receives synthetic fork closers. The child records no source.
+   * @param request - source Session and optional exact event boundary.
    * @returns the new Session identity.
    */
   async fork(request: SessionForkRequest): Promise<SessionForkValue> {
@@ -302,11 +301,6 @@ export class SessionCommandController {
     } catch {
       throw new RemoteError('gateway/bad-request', 'atSeq must be a non-negative safe integer', {})
     }
-    // The Remote request is untrusted wire input, so a value outside the declared type is rejected here.
-    const origin: string | undefined = request.origin
-    if (origin !== undefined && origin !== 'side' && origin !== 'rewind') {
-      throw new RemoteError('gateway/bad-request', 'origin must be "side" or "rewind"', {})
-    }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
       if (stored?.formatStatus === 'migration-required' && this.ctx.sessions.get(request.sessionId) === undefined) {
@@ -315,10 +309,7 @@ export class SessionCommandController {
         })
       }
     }
-    return this.forkSession(request.sessionId, () => ({
-      cut,
-      ...request.origin === undefined ? {} : { meta: { origin: request.origin, parentSession: request.sessionId } },
-    }))
+    return this.forkSession(request.sessionId, () => ({ cut }))
   }
 
   /**
@@ -435,14 +426,20 @@ export class SessionCommandController {
       if (source.header.origin === 'subagent' || source.header.origin === 'side') {
         throw new RemoteError('gateway/bad-request', 'a subagent or side conversation cannot be rewound', {})
       }
-      if (!recentRetractableUserMessageIds(source.events).has(request.retractedUserMessageId)) {
+      let events: readonly SessionEvent[]
+      try {
+        events = await source.data.readEvents(SessionLogOffset(0), SessionLogOffset(source.cursor + 1))
+      } catch (error: unknown) {
+        throw new RemoteError('gateway/internal', `rewind source unavailable for session "${sessionId}": ${String(error)}`, {})
+      }
+      if (!recentRetractableUserMessageIds(events).has(request.retractedUserMessageId)) {
         throw new RemoteError(
           'rewind/too-old',
           `message "${request.retractedUserMessageId}" is outside the newest 5 retractable messages`,
           { sessionId, limit: 5 },
         )
       }
-      const cut = boundaryBeforeTurn(source.events, request.retractedUserMessageId)
+      const cut = boundaryBeforeTurn(events, request.retractedUserMessageId)
       if (cut === undefined) {
         throw new RemoteError(
           'session/fork-unavailable',
@@ -461,11 +458,10 @@ export class SessionCommandController {
           throw new RemoteError('rewind/revert-unavailable', `session "${sessionId}" has no Turn baseline to restore`, { sessionId })
         }
       }
-      const child = await this.fork({
-        sessionId,
-        atSeq: cut.boundary,
-        origin: 'rewind',
-      })
+      const child = await this.forkSession(sessionId, () => ({
+        cut: { kind: 'exact', seq: SessionSeq(cut.boundary) },
+        meta: { origin: 'rewind', parentSession: sessionId },
+      }))
       let revertedFiles: number | undefined
       if (plan !== undefined) {
         try {

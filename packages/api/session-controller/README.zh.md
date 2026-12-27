@@ -31,6 +31,8 @@ Session Remote 的 regenerateTitle 合并同会话并发请求，通过 sessionT
 
 fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。`session.fork` 运行 Host fork，即 `ctx.sessionController.forkSession(sessionId, plan)`，其他 Host API 域在进程内调用它：它在不恢复来源的情况下观察来源，调用 `plan` 选择截点、子 header 字段与 setup 钩子，向 `data.fork(childId, { at, meta, signal })` 传入控制器卸载时触发的取消信号，等待它返回，再用与其他激活路径相同的 Agent 选项将子数据交给 `ctx.agents.createFromData(child, { agentOptions, setup })`。[Session 子系统页](../../../docs/subsystems/session.zh.md#host-fork)定义了截点种类与钩子。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。截点是已存储事件：冷观察的 `persistedEventCount` 同时限定默认截点和显式 `atSeq`，因此冷读取在内存中追加的中断轮次结束事件既不会被选为截点，也不会被继承，存储共享的父前缀正好截至截点。后端在共享或复制父会话的已存储前缀之前先排空父写者；父会话已存储历史短于截点时不会创建子会话。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
 
+普通 `session.fork` 创建独立子会话。撤回使用 `session.rewind`，由宿主写入 `origin: 'rewind'` 和 `parentSession`。目标必须是最近五条开启轮次的用户消息之一，且之前已有完成的轮次。发布子会话、完成可选的文件恢复后，才归档来源会话。
+
 提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。
 
 控制器通过可选服务方法 `agentPresets.presetForSession(session)` 读取 Session 已记录的预设。null 结果表示未记录预设；服务缺席表示控制器无法获知预设身份。
@@ -90,7 +92,7 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 本控制器通过 `ctx.plugin` 组合 `ArchivedSessionGate`：在 Agent 注册表、Session store 与 Workspace 注册表就绪后加载，随控制器一起释放。它的 `agent/pre-step` 监听器会拒绝为已归档会话或其子代理子孙——沿可用的 Session header 读取，从不包括 fork——提出的步骤，因此迟到的唤醒投递会让该回合以 `blocked` 收口而不发出模型请求；取消归档即为整条血缘解除门禁。Subagent runtime 另行检查保留的创建祖先，覆盖中间创建者已离线的托管后代。已归档会话仍在跑的工作由各自的 owner 通过 Workspace 注册表的归档准入（[接缝](../../workspace/workspace/README.zh.md)）报告与停止：运行中的回合由 [Agent 注册表](../../core/agent/README.zh.md)负责，所属任务由[任务注册表接缝](../../jobs/jobs/README.zh.md)负责，子代理子孙由 [Subagent](../../subagent/subagent/README.zh.md) runtime 负责，提醒由 [Schedule](../../schedule/schedule/README.zh.md) 插件负责；本控制器自己不报告任何内容。
 
-后端提供 `sessionErasure` 时，独立的 `sessionDeletion.deleteSession` Remote 可以永久删除已归档的普通会话。LiveShare 仅允许所有者调用。准入拒绝仍有工作运行或由本 API 控制器之外的所有者持有的会话；控制器阻止并发激活，并只释放自身持有的 Agent 句柄后才删除记录。记录删除成功后先发布列表移除通知，再清除投影检查点、固定、归档状态、工作区关联和搜索条目。工作区文件和其他会话保留。`sessionDeletion/cleanup-failed` 表示记录已移除，但清理需要显式重试；删除前失败会恢复会话目录行。
+后端提供 `sessionErasure` 并支持删除时，独立的 `sessionDeletion.deleteSession` Remote 可以永久删除已归档的普通会话。LiveShare 仅允许所有者调用。准入拒绝仍有工作运行或由本 API 控制器之外的所有者持有的会话；控制器阻止并发激活，并只释放自身持有的 Agent 句柄后才删除记录。记录删除成功后先发布列表移除通知，再清除投影检查点、固定、归档状态、工作区关联和搜索条目。工作区文件和其他会话保留。`sessionDeletion/cleanup-failed` 表示记录已移除，但清理需要显式重试；删除前失败会恢复会话目录行。
 
 <a id="client-references"></a>
 ## Client 引用
