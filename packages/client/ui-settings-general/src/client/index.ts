@@ -131,13 +131,18 @@ export function apply(ctx: ClientContext): void {
   }, DeveloperToolsRow))
   ctx.effect(() => ctx.configForms.whileServed(['agent-team'], () => {
     const form = ctx.configForms.get<{ defaultEnabled: boolean }>('agent-team')
-    return ctx.slots.inject('settings.general.group.interaction.item', () => ctx.slots.register({
-      name: 'settings.general.group.interaction.item', id: 'team-default', order: 20, locale: NS,
-      inject: (): TeamDefaultRowInjected => ({
-        hooks: { teamDefault: form },
-        setEnabled: enabled => form.set('defaultEnabled', enabled),
-      }),
-    }, TeamDefaultRow))
+    return ctx.slots.inject('settings.general.group.interaction.item', function* () {
+      yield ctx.settingsSearch.register({
+        id: 'general.team-default', sectionId: 'general', label: () => ctx.locale.bind(NS)('teamDefault.title'),
+      })
+      yield ctx.slots.register({
+        name: 'settings.general.group.interaction.item', id: 'team-default', order: 20, locale: NS,
+        inject: (): TeamDefaultRowInjected => ({
+          hooks: { teamDefault: form },
+          setEnabled: enabled => form.set('defaultEnabled', enabled),
+        }),
+      }, TeamDefaultRow)
+    })
   }))
   ctx.effect(() => ctx.configForms.whileServed(['commentary-guidance'], () => {
     const commentary = new CommentaryPreference(

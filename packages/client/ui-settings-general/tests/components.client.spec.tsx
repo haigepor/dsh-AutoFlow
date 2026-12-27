@@ -276,8 +276,10 @@ describe('GeneralSection', () => {
     const css = readFileSync(
       resolve(import.meta.dirname, '../src/client/GeneralSection.module.css'), 'utf8',
     )
-    expect(css).toContain(".rows > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,")
-    expect(css).toContain('[data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child,')
+    expect(css).toContain('~ [data-slot-item]:not(:empty)::before,')
+    expect(css).toContain('~ [data-slot-error]::before')
+    expect(css).toContain('border-top: 0.5px solid var(--dsh-settings-hairline, var(--dsw-alias-border-l2))')
+    expect(css).not.toContain(':has(~')
     expect(css).not.toContain(".section > [data-slot='settings.general.item']")
     expect(css).not.toContain(':global(')
   })

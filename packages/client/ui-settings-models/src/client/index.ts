@@ -230,7 +230,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     inject: () => ({ hooks: { subscription: subscription.store }, t, dismissNotice: () => { subscription.dismissNotice() } }),
   }, SubscriptionToast))
   ctx.inject(['settingsSearch'], (scope) => {
-    for (const key of ['providers', 'add', 'keyInput', 'customized'] as const) {
+    for (const key of ['providers', 'add', 'keyInput', 'customized', 'auxiliaryModels'] as const) {
       scope.effect(() => scope.settingsSearch.register({
         id: `models.${key}`, sectionId: 'models', label: () => t(key),
       }))

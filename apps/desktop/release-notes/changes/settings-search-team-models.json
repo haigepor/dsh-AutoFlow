@@ -1,0 +1,8 @@
+{
+  "id": "settings-search-team-models",
+  "category": "improvements",
+  "text": {
+    "en": "Search Settings for the default Team mode or auxiliary models to jump to their controls.",
+    "zh-CN": "在设置中搜索团队模式默认值或辅助模型，可直接跳到对应选项。"
+  }
+}

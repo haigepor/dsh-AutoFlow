@@ -153,6 +153,7 @@ describe('ui-settings-general apply', () => {
     const value: object = entry.inject!()
     const row = value as TeamDefaultRowInjected
     expect(row.hooks.teamDefault).toBe(form)
+    expect(c.ctx.settingsSearch.getSnapshot().find(item => item.id === 'general.team-default')?.sectionId).toBe('general')
     expect(set).not.toHaveBeenCalled()
     await expect(row.setEnabled(true)).resolves.toBe(true)
     expect(set).toHaveBeenCalledExactlyOnceWith('defaultEnabled', true)
