@@ -19,7 +19,7 @@ declare module '@deepseek-ai/dsh-llm' {
 export const name = 'prompt-optimizer'
 
 /** Required Host services: HTTP route registry, session lookup, and native owner admission. */
-export const inject = ['webServer', 'sessions', 'connection', 'connection.authentication']
+export const inject = ['webServer', 'sessions', 'connection', 'connection:authentication']
 
 /** Host-side bounds and optional global model override. */
 export interface Config {

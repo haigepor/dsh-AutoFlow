@@ -108,7 +108,7 @@ export interface SidebarFsLevel {
 }
 
 /** Services required before mounting: routes, sessions, native request admission, and tools. */
-export const inject = ['webServer', 'sessions', 'connection', 'connection.authentication', 'tools']
+export const inject = ['webServer', 'sessions', 'connection', 'connection:authentication', 'tools']
 
 /** Content types for the media route, by extension. */
 const MEDIA_TYPES: Record<string, string> = {

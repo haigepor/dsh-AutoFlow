@@ -1,7 +1,7 @@
 // src/host/plugin.ts
 import z from "@deepseek-ai/schemastery";
 var name = "prompt-optimizer";
-var inject = ["webServer", "sessions", "connection", "connection.authentication"];
+var inject = ["webServer", "sessions", "connection", "connection:authentication"];
 var Config = z.object({
   provider: z.string().default(""),
   model: z.string().default(""),
