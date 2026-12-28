@@ -1,5 +1,6 @@
 /** Launcher-owned profile locations and composition inputs. */
-import { join } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { composeEntries, loadProfileDirectory, readProfileManifest, PROFILE_PATCH_FILENAME, type Profile } from './profile.ts'
 import { bundleFeaturePatches, readBundleFeatureConfig } from './bundle-feature-config.ts'
 import { loadOptionalPatches, loadOverlayPatches } from './index.ts'
@@ -48,6 +49,48 @@ declare module '@deepseek-ai/cordis' {
 }
 
 const TELEMETRY_ROW_ID = 'session-telemetry-otel'
+const BOOTED_PROFILE_INPUTS = new WeakMap<ProfileContext, string>()
+
+function canonicalInputPath(filename: string): string {
+  try { return realpathSync(filename) } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    const parent = dirname(filename)
+    if (parent === filename) throw error
+    return resolve(canonicalInputPath(parent), basename(filename))
+  }
+}
+
+function captureProfileInputSnapshot(context: ProfileContext): string | undefined {
+  try {
+    const canonicalFiles = new Set<string>()
+    const patchFiles = [context.patchPath, join(context.home, PROFILE_PATCH_FILENAME), ...context.overlayPaths].filter((filename) => {
+      const canonical = canonicalInputPath(filename)
+      if (canonicalFiles.has(canonical)) return false
+      canonicalFiles.add(canonical)
+      return true
+    })
+    const bundles = JSON.stringify(context.startedBundles)
+    return JSON.stringify([bundles, ...patchFiles.map((filename) => {
+      try { return readFileSync(filename, 'utf8') }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw error
+      }
+    })])
+  } catch (_unreadableSnapshot) {
+    // Unreadable initial inputs leave HMR without a baseline so a later repair still reconciles.
+    return undefined
+  }
+}
+
+/**
+ * Return the raw bundle and patch-file snapshot captured when {@link readProfilePatches} first read this profile at boot.
+ * @param context - Profile context originally passed to {@link readProfilePatches}.
+ * @returns Serialized startup input snapshot, or undefined when unavailable.
+ */
+export function bootedProfileInputs(context: ProfileContext): string | undefined {
+  return BOOTED_PROFILE_INPUTS.get(context)
+}
 
 /**
  * Resolve the Session telemetry opt-out switch into its boot patch. ANY non-empty
@@ -102,6 +145,10 @@ function telemetrySelection(binName: string, raw: string | undefined, warn?: (me
 export function readProfilePatches(
   binName: string, context: ProfileContext, initialProfile?: Profile, warn?: (message: string) => void,
 ): PatchOptions[] {
+  if (!BOOTED_PROFILE_INPUTS.has(context)) {
+    const snapshot = captureProfileInputSnapshot(context)
+    if (snapshot !== undefined) BOOTED_PROFILE_INPUTS.set(context, snapshot)
+  }
   const profile = initialProfile ?? loadProfileDirectory(binName, context.dir, context.installAnchor, { userLayer: false })
   const features = profile.layers.flatMap((layer) => {
     const bundle = readProfileManifest(binName, layer.packageDir).dsh?.bundle

@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { zipSync } from 'fflate'
 import { expect, it } from 'vitest'
-import { downloadPrimaryRuntimeAsset, primaryRuntimePayloadDigest, prunePnpmForeignNativePackages, smokePrimaryRuntime, unpackPrimaryRuntimeWheel } from './prepare.ts'
+import {
+  canReusePreparedPrimaryRuntime, downloadPrimaryRuntimeAsset, isPrimaryRuntimeSmokeVerified,
+  primaryRuntimePayloadDigest, prunePnpmForeignNativePackages, recordPrimaryRuntimeSmokeVerified,
+  smokePrimaryRuntime, unpackPrimaryRuntimeWheel,
+} from './prepare.ts'
 import lock from './lock.json' with { type: 'json' }
 
 it('locks every SDK wheel target and the Desktop-only Windows ARM64 runtime', () => {
@@ -194,4 +198,46 @@ it('names the bundled manifest whose platform field is invalid', async () => {
     await writeFile(join(root, 'dist', 'node_modules', 'invalid', 'package.json'), JSON.stringify({ os: 'darwin' }))
     expect(() => { prunePnpmForeignNativePackages(root, 'darwin', 'arm64') }).toThrow(/invalid.package\.json: npm platform constraints must be arrays of strings/u)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('reuses a prepared Windows payload only while its digest, version, and binaries remain intact', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'primary-reuse-check-'))
+  const root = join(parent, 'primary-runtime')
+  try {
+    const pnpmArchive = { name: 'pnpm', version: '11.28.5', url: 'https://unused.invalid/pnpm.tgz', integrity: 'sha512-AA==' }
+    const digest = primaryRuntimePayloadDigest('win-x64', lock, pnpmArchive.version)
+    await mkdir(join(root, 'dependencies', 'node', 'bin'), { recursive: true })
+    await mkdir(join(root, 'dependencies', 'pnpm', 'bin'), { recursive: true })
+    await mkdir(join(root, 'dependencies', 'python', 'Lib', 'site-packages'), { recursive: true })
+    await writeFile(join(root, 'dependencies', 'node', 'bin', 'node.exe'), 'node-bin')
+    await writeFile(join(root, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), 'pnpm-entry')
+    await writeFile(join(root, 'dependencies', 'python', 'python.exe'), 'python-bin')
+    await writeFile(join(root, 'runtime.json'), JSON.stringify({
+      desktopVersion: '0.4.0-alpha.2',
+      platform: 'win32',
+      arch: 'x64',
+      payloadDigest: digest,
+      python: lock.pythonVersion,
+      node: lock.nodeVersion,
+      pnpm: pnpmArchive.version,
+      pythonPackages: lock.pythonPackages,
+    }))
+    const options = { target: 'win-x64' as const, version: '0.4.0-alpha.2', pnpmArchive }
+    expect(canReusePreparedPrimaryRuntime(root, options)).toBe(true)
+    expect(canReusePreparedPrimaryRuntime(root, { ...options, version: '0.4.0-rc.1' })).toBe(false)
+    expect(canReusePreparedPrimaryRuntime(root, { ...options, pnpmArchive: { ...pnpmArchive, version: '11.29.0' } })).toBe(false)
+
+    // Smoke stamp sits beside primary-runtime and invalidates when a binary changes.
+    expect(isPrimaryRuntimeSmokeVerified(root)).toBe(false)
+    recordPrimaryRuntimeSmokeVerified(root)
+    expect(isPrimaryRuntimeSmokeVerified(root)).toBe(true)
+    await writeFile(join(root, 'dependencies', 'python', 'python.exe'), 'python-bin-modified')
+    expect(isPrimaryRuntimeSmokeVerified(root)).toBe(false)
+
+    // Deleting a required interpreter binary forces a rebuild instead of reusing a corrupt directory.
+    await rm(join(root, 'dependencies', 'node', 'bin', 'node.exe'))
+    expect(canReusePreparedPrimaryRuntime(root, options)).toBe(false)
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+  }
 })

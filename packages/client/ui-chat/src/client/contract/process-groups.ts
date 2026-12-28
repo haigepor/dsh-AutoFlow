@@ -21,6 +21,8 @@ export interface ProcessActivitySummary {
   readonly counts: readonly { readonly kind: ProcessActivity; readonly count: number }[]
   readonly running: RunningProcessActivity | undefined
   readonly runningDetail: string
+  /** Current mutation targets while editing, otherwise successfully edited paths in this group. */
+  readonly editPaths?: readonly string[]
   /** Refines the live category without changing the tool counts or UI language. */
   readonly runningSymbol?: ProcessSymbol
   readonly settledSymbol?: ProcessSymbol

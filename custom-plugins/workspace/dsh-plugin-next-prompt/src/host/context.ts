@@ -1,5 +1,5 @@
 /** Bounded input for one speculative or completed next-message request. */
-import type { Message, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { Message, ToolCallId, ToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 
 /** Model-facing tool carrying one turn's guess at the user's next message. */
@@ -34,6 +34,24 @@ function parseJsonObject(raw: string): Record<string, unknown> | undefined {
     // Incomplete tool arguments provide no reliable path or command.
     return undefined
   }
+}
+
+// Bash and PowerShell return nonzero exits as text even when the tool itself succeeded.
+// Only interpret their terminal markers; never copy stdout, job ids or stop reasons.
+function commandStatus(message: ToolResultMessage): string {
+  if (message.isError) return 'error'
+  const block = message.content.at(-1)
+  if (block?.type !== 'text') return 'returned'
+  const text = block.text
+  if (text.startsWith('started background job ')
+    || /(?:^|\n)\[still running after \d+ms; moved to background job [^\n]+\]$/u.test(text)) return 'background'
+  const exit = /\n\[exit code: (-?\d+|null)\]$/u.exec(text)
+  const signal = /\n\[killed by signal: [^\n]+\]$/u.exec(text)
+  const beforeExit = text.slice(0, exit?.index ?? signal?.index ?? text.length)
+  if (/\n\[stopped: [^\n]+\]$/u.test(beforeExit)) return 'stopped'
+  if (/\n\[timed out after \d+ms\]$/u.test(beforeExit)) return 'timed out'
+  if (signal) return 'killed'
+  return exit ? 'exit code: ' + exit[1] : 'returned'
 }
 
 /** Latest relevant tools only. Never retain raw tool results or the full patch. */
@@ -83,11 +101,11 @@ export class TurnActivity {
     }
   }
 
-  /** @param id - completed call. @param failed - whether the tool reported an error. */
-  result(id: ToolCallId, failed: boolean): void {
-    if (failed) this.errors += 1
-    const command = this.commands.get(id)
-    if (command) this.commands.set(id, command + (failed ? ' [error]' : ' [completed]'))
+  /** @param message - tool outcome, including any terminal shell status. */
+  result(message: ToolResultMessage): void {
+    if (message.isError) this.errors += 1
+    const command = this.commands.get(message.toolCallId)
+    if (command) this.commands.set(message.toolCallId, command + ' [' + commandStatus(message) + ']')
   }
 
   /** @returns compact activity, with recent outcomes before file lists. */
@@ -118,7 +136,7 @@ export function summarizeLatestTurnActivity(messages: readonly Message[]): strin
       for (const block of msg.content) {
         if (block.type === 'tool-call') activity.call(block.id, block.name, block.arguments)
       }
-    } else if (msg.role === 'tool') activity.result(msg.toolCallId, msg.isError === true)
+    } else if (msg.role === 'tool') activity.result(msg)
   }
   return activity.summary()
 }
@@ -152,7 +170,11 @@ export function composeTail(messages: readonly Message[], maxChars: number, acti
     if (msg.role !== 'user' && msg.role !== 'assistant') continue
     if (msg.role === 'assistant' && !sawUser && reply) continue
     if (msg.role === 'user' && isSyntheticUserMessage(msg)) continue
-    const text = extractTextContent(msg.content, { trim: true })
+    // Tool narration must not displace the user's goal or the answer it refers to.
+    if (msg.role === 'assistant' && msg.content.some(block => block.type === 'tool-call')) continue
+    const text = msg.role === 'assistant'
+      ? extractTextContent(msg.content.filter(block => block.type === 'text' && block.phase !== 'commentary'), { trim: true })
+      : extractTextContent(msg.content, { trim: true })
     if (!text) continue
     if (!sawUser && msg.role === 'assistant') {
       if (!reply) reply = text

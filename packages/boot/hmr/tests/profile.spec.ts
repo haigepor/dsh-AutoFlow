@@ -74,6 +74,16 @@ async function fixture(beforeWatch?: (profile: ProfileContext) => void, overlays
   return { ctx, profile, dir, home, emit, drain, commit: () => commit?.() }
 }
 
+it('skips redundant profile reconciliation when initial add events match booted inputs', async () => {
+  const f = await fixture()
+  const reconcile = vi.spyOn(f.ctx.hmr, 'reconcileProfile')
+  onTestFinished(() => { reconcile.mockRestore() })
+  f.emit(0, f.profile.patchPath)
+  f.commit()
+  await f.drain()
+  expect(reconcile).not.toHaveBeenCalled()
+})
+
 it('waits for application readiness and applies profile, home and manifest changes', async () => {
   const f = await fixture()
   const patches = [{ insert: [

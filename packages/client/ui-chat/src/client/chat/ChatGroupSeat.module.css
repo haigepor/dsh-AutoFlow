@@ -86,6 +86,27 @@
   overflow: clip;
 }
 
+.editTarget {
+  display: inline-flex;
+  align-items: baseline;
+  flex: none;
+  max-width: 48%;
+  gap: 5px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.editTarget bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.editTarget span {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .outgoing {
   position: absolute;
   top: 0;
@@ -182,6 +203,7 @@
 
 .label > :not([data-shimmer]) .action {
   color: inherit;
+  font-variant-numeric: tabular-nums;
 }
 
 .title[data-process-activity] {
@@ -331,6 +353,9 @@
 
 .title:focus-visible {
   color: var(--dsw-alias-label-primary);
+  outline: 2px solid var(--dsw-alias-link);
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs);
 }
 .title:focus-visible .chevron {
   color: inherit;

@@ -357,7 +357,8 @@ describe.skipIf(MODE === 'record')('web e2e: next-message fold of an opened proc
       await toBottom(page)
       const toggle = chat.locator(`button[data-turn-process-tool-calls="${calls}"]`)
       const groups = chat.locator('[data-chat-turn="7"][data-step-process] button[data-process-activity]')
-      await expect.poll(() => groups.count()).toBe(calls === 72 ? 8 : 19)
+      // Ordinary calls fill three batches. Explicit milestones still split the second fixture.
+      await expect.poll(() => groups.count()).toBe(calls === 72 ? 3 : 19)
       const cdp = await page.context().newCDPSession(page)
       await cdp.send('Performance.enable')
       const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'LayoutCount')!.value
@@ -365,10 +366,10 @@ describe.skipIf(MODE === 'record')('web e2e: next-message fold of an opened proc
         const before = await layouts()
         const sample = await toggle.evaluate(async (button) => {
           if (!(button instanceof HTMLButtonElement)) throw new Error('Missing Turn disclosure button')
-          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+          await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
           const start = performance.now()
           button.click()
-          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+          await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
           return {
             ms: performance.now() - start,
             nested: document.querySelectorAll('[data-step-process-body][hidden] [data-chat-motion]').length,
