@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write custom-plugins/workspace/dsh-plugin-next-prompt/README.md
 /:
-  en: 073428271bbfa01e
-  zh: 981afaa78088b1e9
+  en: 212f4408394b5aca
+  zh: 5b97eba1850732f5
 /dsh-plugin-next-prompt:
   en: 158a484c53f366b7
   zh: 444a8669670d075e
 /dsh-plugin-next-prompt/summary:
-  en: dd6e69d9848e6ebf
-  zh: 8007cf4493ffb651
+  en: 6196bcd321f29700
+  zh: 278da1773323493c
 /dsh-plugin-next-prompt/table-of-contents:
   en: a21ed992a4917aba
   zh: a21ed992a4917aba
@@ -18,8 +18,8 @@
   en: 004e7936a697f79b
   zh: db4e800be29a3942
 /dsh-plugin-next-prompt/use-this-bundle/when-to-choose-it:
-  en: 7a1cf9e59d86ee0f
-  zh: ede1cd4293d4c627
+  en: 4b61a01bb0c1561f
+  zh: f6fa599903a6c040
 /dsh-plugin-next-prompt/use-this-bundle/minimal-configuration:
   en: b4361f23b69b7ce5
   zh: ba90ff7aa9264816
@@ -48,8 +48,8 @@
   en: de00a0f988df4228
   zh: de00a0f988df4228
 /dsh-plugin-next-prompt/model-experience/guess-completion/what-the-model-sees:
-  en: 272fa85ba9a32e5c
-  zh: f6bb787b89b75ad4
+  en: fa5dcdff2b95e54d
+  zh: d46474ce26e441b1
 /dsh-plugin-next-prompt/model-experience/guess-completion/token-effect:
   en: 4c41cddbfd87b2d1
   zh: 3a569ee045996878
@@ -57,5 +57,5 @@
   en: b451d45a38c6928b
   zh: d959423405de983a
 /dsh-plugin-next-prompt/known-limitations-and-deferred-work:
-  en: 73ccf37768becf24
-  zh: c7f08c846b1fee51
+  en: 1b66f601fd46a352
+  zh: 2d6c6f7903e5ec7c

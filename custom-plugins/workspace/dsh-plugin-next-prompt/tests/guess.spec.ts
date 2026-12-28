@@ -37,6 +37,9 @@ describe('guessFromAnswer', () => {
     expect(guessFromAnswer('  \n ')).toBeUndefined()
     expect(guessFromAnswer('NONE')).toBeUndefined()
     expect(guessFromAnswer('none.')).toBeUndefined()
+    expect(guessFromAnswer('null')).toBeUndefined()
+    expect(guessFromAnswer('继续。')).toBeUndefined()
+    expect(guessFromAnswer('继续检查两端的键盘导航')).toBe('继续检查两端的键盘导航')
   })
 
   it('strips bullets, labels, and quotes while rejecting low-signal filler and assistant voice', () => {
@@ -88,6 +91,37 @@ describe('tailOf', () => {
     expect(tail).not.toContain('AAAA')
   })
 
+  it.each([
+    ['[exit code: 1]', 'exit code: 1'],
+    ['[exit code: -1]', 'exit code: -1'],
+    ['[killed by signal: SIGTERM]', 'killed'],
+    ['[timed out after 90ms]\n[exit code: 1]', 'timed out'],
+    ['[stopped: user]\n[killed by signal: SIGKILL]', 'stopped'],
+    ['[still running after 3000ms; moved to background job 5]', 'background'],
+    ['[exit code: 1]\nnot the last line', 'returned'],
+  ])('distinguishes the final shell marker %s from tool success', (marker, status) => {
+    const id = 'shell' as ToolCallId
+    const summary = summarizeLatestTurnActivity([
+      createAssistantMessage({
+        source, content: [{ type: 'tool-call', id, name: 'pwsh', arguments: '{"command":"node --test"}' }],
+      }),
+      createToolResultMessage({ callId: id, isError: false, content: [{ type: 'text', text: 'private output\n' + marker }] }),
+    ])
+    expect(summary).toContain('node --test [' + status + ']')
+    expect(summary).not.toMatch(/private output|Tool errors/u)
+  })
+
+  it('keeps a retry ahead of a failed initial test command without copying output', () => {
+    const messages: Message[] = []
+    for (const [command, text] of [['npm test', 'first\n[exit code: 1]'], ['npm test -- --runInBand', 'second']] as const) {
+      const id = command as ToolCallId
+      messages.push(createAssistantMessage({
+        source, content: [{ type: 'tool-call', id, name: 'bash', arguments: JSON.stringify({ command }) }],
+      }), createToolResultMessage({ callId: id, content: [{ type: 'text', text }] }))
+    }
+    expect(summarizeLatestTurnActivity(messages)).toContain('npm test -- --runInBand [returned] | npm test [exit code: 1]')
+  })
+
   it('preserves both head and tail of an oversized final assistant reply', () => {
     const longReply = `结论：核心重构已完成。${'中间详情'.repeat(400)}结尾提问：是否现在执行 git commit？`
     const tail = tailOf([message('assistant', longReply)], 300)
@@ -126,6 +160,25 @@ describe('tailOf', () => {
     expect(tail).toContain('保留透明度')
     expect(tail).toContain('按照上面的方案做')
     expect(tail).toContain('要预览吗？')
+  })
+
+  it('keeps earlier user constraints instead of filling history with intermediate actions', () => {
+    const tail = tailOf([
+      message('user', '先给我方案，先不要合并'),
+      ...Array.from({ length: 7 }, (_, i) => createAssistantMessage({
+        source, content: [
+          { type: 'text', text: '工具进度' },
+          { type: 'tool-call', id: String(i) as ToolCallId, name: 'read', arguments: '{}' },
+        ],
+      })),
+      createAssistantMessage({ source, content: [{ type: 'text', phase: 'commentary', text: '临时说明' }] }),
+      message('assistant', '可以先修复导航。'),
+      message('user', '按上面的方案做'),
+      message('assistant', '导航已修复。'),
+    ], 600)
+    expect(tail).toContain('先不要合并')
+    expect(tail).toContain('可以先修复导航')
+    expect(tail).not.toMatch(/工具进度|临时说明/u)
   })
 
   it('skips messages with no readable text', () => {

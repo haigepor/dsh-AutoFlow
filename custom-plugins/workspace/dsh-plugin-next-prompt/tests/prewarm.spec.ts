@@ -52,13 +52,13 @@ class Responses extends LlmAdapter {
   }
 }
 
-async function setup() {
+async function setup(prewarmMinChars = 32) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
   const adapter = new Responses()
   ctx.llm.registerAdapter(['local'], adapter)
-  await ctx.plugin(plugin, { provider: '', model: '', timeoutMs: 5000, maxOutputTokens: 512, maxInputChars: 600, prewarmMinChars: 32 })
+  await ctx.plugin(plugin, { provider: '', model: '', timeoutMs: 5000, maxOutputTokens: 512, maxInputChars: 600, prewarmMinChars })
   const loop = await mountAgentLoopTestHarness(ctx)
   const agent = await loop.create('suggestion' as SessionId, { provider: 'local', model: 'sample' })
   const offers: string[] = []
@@ -123,6 +123,40 @@ it('discards a provisional guess when the outcome changes and uses the final que
   expect(adapter.requests).toHaveLength(2)
   expect(JSON.stringify(adapter.requests[1]?.messages)).toContain(adapter.suffix)
   expect(suggestions).toEqual([{ message: '检查打包日志' }])
+})
+
+it('discards a guess based on a partial list even when the suffix is only data', async () => {
+  const { adapter, suggestions, send } = await setup()
+  adapter.replies.push('已读取三个文件，下面是各文件的明细和最终合计。\n- alpha.txt：17')
+  adapter.suffix = '\n- bravo.txt：26\n- charlie.txt：38\n合计：81'
+  adapter.answers.push('请补全另外两项和合计。', 'NONE')
+  await send('给出三项明细和合计')
+  await nextTick()
+  expect(adapter.requests).toHaveLength(2)
+  expect(adapter.requests[0]?.signal?.aborted).toBe(true)
+  expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('合计：81')
+  expect(suggestions).toEqual([])
+})
+
+it('can wait for the complete result and offer a specific next action with one request', async () => {
+  const { adapter, suggestions, send } = await setup(0)
+  const gate = Promise.withResolvers<void>()
+  adapter.finishSummary = gate.promise
+  adapter.suffix = '窄屏预览还没检查。'
+  const draft = '在浏览器用窄屏检查列表和详情页的图标，确认透明背景和尺寸都正常。'
+  adapter.answers.push(draft)
+  const idle = send('先替换图标，之后我还想看窄屏效果。')
+  try {
+    await nextTick()
+    expect(adapter.requests).toHaveLength(0)
+  } finally {
+    gate.resolve()
+    await idle
+  }
+  await nextTick()
+  expect(adapter.requests).toHaveLength(1)
+  expect(JSON.stringify(adapter.requests[0]?.messages)).toContain(adapter.suffix)
+  expect(suggestions).toEqual([{ message: draft }])
 })
 
 it('waits for idle on short replies and preserves user input across oversized summaries', async () => {

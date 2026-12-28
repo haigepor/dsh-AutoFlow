@@ -1,5 +1,5 @@
 ---
-description: "Prepare a next-message suggestion while the reply streams, then press Tab to use it as a draft after the turn finishes."
+description: "Predict the next message from the user’s goal and the turn outcome. Press Tab to edit the suggestion as a draft."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-When a reply finishes, press Tab in the empty composer to take the suggestion as a draft. You can edit it before sending. The model can offer a line with `suggest_next_prompt`. Otherwise the bundle can prepare a suggestion while the final reply streams and show it after the turn completes.
+After a successful turn, the empty composer can preview up to two lines of a suggestion. Press Tab to take the full draft and edit it before sending. If you asked to see a narrow layout after a change and only unit tests ran, the draft might request a browser check at that width. A completed task without a clear next step can leave the composer empty.
 
 ## Table of Contents
 
@@ -34,7 +34,7 @@ The bundle ships these defaults in `cordis.patch.yml`:
       config:
         provider: ''
         model: ''
-        prewarmMinChars: 32
+        prewarmMinChars: 0
         maxOutputTokens: 512
         timeoutMs: 15000
         maxInputChars: 6000
@@ -42,7 +42,7 @@ The bundle ships these defaults in `cordis.patch.yml`:
 
 ### When to choose it
 
-Keep prewarming on to reduce the wait after long answers. Set `prewarmMinChars` to `0` if the auxiliary request should wait until the conversation is idle.
+The model can offer a line with `suggest_next_prompt`. Otherwise prediction waits for the final answer by default. Set `prewarmMinChars` to a positive value to enable prewarming.
 
 ### Minimal configuration
 
@@ -86,7 +86,9 @@ The record lives outside `SessionEventMap` on purpose: a guess is display data a
 
 #### What the model sees
 
-The request includes the original task and latest correction, recent dialog, a tool summary and an excerpt of the streaming or finished answer. The model has no tools and returns one line in the user’s language or `NONE`.
+The request includes the original task and latest correction, recent dialog, a tool summary and an answer excerpt. Earlier dialog excludes tool narration and explicit commentary. The predictor has no tools. It names the action, object and relevant constraints in the user’s voice and language, or returns `NONE`.
+
+For coding tasks, predictions distinguish planning, editing and verification. Recent commands appear newest first with exit or interruption markers when available. A returned command or a background launch alone does not establish that tests passed. The summary excludes raw tool output.
 
 #### Token effect
 
@@ -98,7 +100,7 @@ None for the conversation. The auxiliary request is a separate series, and its a
 
 ## Known Limitations and Deferred Work
 
-- **Request count.** At most one prediction starts early per turn. Later tool use, a closing question or a changed verification outcome can invalidate it and cause one more request after the turn.
-- **Latency.** Prediction overlaps the answer. If it is still running when the reply finishes, the composer waits for the remaining time.
+- **Request count.** The default allows at most one auxiliary request per turn. With prewarming enabled, reuse requires a match with the final text. Appended items, changed numbers or further tool calls invalidate a prediction and can trigger one more request after completion.
+- **Latency.** Prediction runs in the background. You can type while it runs.
 - **The row needs the reader package.** Without `@deepseek-ai/dsh-client-ui-next-prompt` in the profile the guesses are logged but never shown.
 - **Desktop only.** The composer hides the row and its keycap on a phone, which has no Tab key.
