@@ -91,9 +91,11 @@ describe('WorkspaceBrowser.module.css list', () => {
   })
 
   it('keeps 4px between rows and workspace groups', () => {
-    expect(declarations('.flatList > * + *')?.get('margin-top')).toBe('4px')
+    expect(declarations('.flatList > *')?.get('margin-top')).toBe('4px')
+    expect(declarations('.flatList > :where(:first-child)')?.get('margin-top')).toBe('0')
     expect(declarations(".searchTree > [role='treeitem'] + [role='treeitem']")?.get('margin-top')).toBe('4px')
-    expect(declarations('.groupSection > * + *')?.get('margin-top')).toBe('4px')
+    expect(declarations('.groupSection > *')?.get('margin-top')).toBe('4px')
+    expect(declarations('.groupSection > :where(:first-child)')?.get('margin-top')).toBe('0')
     expect(declarations('.groupSection + .groupSection')?.get('margin-top')).toBe('4px')
   })
 

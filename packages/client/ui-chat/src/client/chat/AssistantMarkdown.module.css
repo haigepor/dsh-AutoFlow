@@ -104,8 +104,14 @@
   overflow-wrap: anywhere;
 }
 
-/* Mid-turn commentary matches the body size on the secondary label so phase
-   updates stay legible without competing with the final answer. */
+/* Align standalone updates with the process icons, not with nested tool detail. */
+:global([data-chat-group-part="response"]) .root[data-commentary] .body > div:not(.reasoning),
+.root[data-answer] .inlineCommentary {
+  margin-inline-start: 7px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--dsw-alias-border-l2);
+}
+
 .root[data-commentary] .body > div:not(.reasoning) {
   color: var(--dsw-alias-label-secondary);
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
@@ -153,6 +159,10 @@
 }
 
 /* Keep the opening result distinct from subsequent sections and inline progress. */
+.root[data-answer] .body > div:not(.reasoning) > p:first-child + :is(ul, ol, table) {
+  margin-block-start: 12px;
+}
+
 .root[data-answer] .body > div:not(.reasoning) > h2:first-child {
   font-size: calc(var(--dsh-content-font-size, 14px) + 4px);
   margin-bottom: 8px;
