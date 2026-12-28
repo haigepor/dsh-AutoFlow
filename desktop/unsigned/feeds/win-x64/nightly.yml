@@ -1,109 +1,40 @@
-version: 0.4.0-rc.1.20261228.1
+version: 0.4.0-rc.1.20261228.2
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.1-unsigned/deepseek-harness-0.4.0-rc.1.20261228.1-win-x64-unsigned.exe
-    sha512: xG61PEfG09+SjtHopaN6b2GZQ8V0nXWESg68dTngX6BR/nBNPVwNVEEmfbvygcF5D6WynBrdY1D4kgfj4joRQQ==
-    size: 507919499
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.1-unsigned/deepseek-harness-0.4.0-rc.1.20261228.1-win-x64-unsigned.exe
-sha512: xG61PEfG09+SjtHopaN6b2GZQ8V0nXWESg68dTngX6BR/nBNPVwNVEEmfbvygcF5D6WynBrdY1D4kgfj4joRQQ==
-releaseDate: '2026-12-28T09:49:09.686Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.2-unsigned/deepseek-harness-0.4.0-rc.1.20261228.2-win-x64-unsigned.exe
+    sha512: HGYUU13hMgs7H5hUkOD//rY17ohozHMUedrFkhsaFzMGbBfuo9IACLsFbWPodGWl5V7E7LM2B9p/zhamlVGBzw==
+    size: 507919172
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.2-unsigned/deepseek-harness-0.4.0-rc.1.20261228.2-win-x64-unsigned.exe
+sha512: HGYUU13hMgs7H5hUkOD//rY17ohozHMUedrFkhsaFzMGbBfuo9IACLsFbWPodGWl5V7E7LM2B9p/zhamlVGBzw==
+releaseDate: '2026-12-28T10:50:06.351Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.4.0-rc.1.20261228.1
+  version: 0.4.0-rc.1.20261228.2
   items:
-    - id: agent-switcher-location
-      category: features
-      text:
-        en: Choose whether the agent switcher appears in the header or in the composer under Settings → Agent presets.
-        zh-CN: 在「设置 → Agent 预设」中选择将 Agent 切换入口显示在顶部或对话框内。
-    - id: archive-batch-job-labels
+    - id: intel-mac-computer-use-helper
       category: fixes
       text:
-        en: Batch archiving updates the list for each conversation that was archived. Background tasks show their descriptions when available.
-        zh-CN: 批量归档后只更新已成功归档的会话。后台任务有描述时优先显示描述。
-    - id: archive-delete-confirmed
-      category: fixes
-      text:
-        en: Deleting an archived conversation keeps the list entry if storage cannot remove the record.
-        zh-CN: 永久删除已归档会话时，如果存储未能删除记录，列表仍保留该会话。
-    - id: chat-turn-rail-gutter
-      category: fixes
-      text:
-        en: The turn navigator stays visible in multi-turn conversations down to a chat width of 360px. Dragging the column outward no longer makes it narrower.
-        zh-CN: 多轮会话区缩窄至 360px 时仍显示时间线，向外拖动正文边缘时不再反向收窄。
-    - id: composer-corner
+        en: The Intel Mac test build includes the notarized Computer Use helper for this version.
+        zh-CN: Intel Mac 测试版现已包含与当前版本匹配、通过公证的 Computer Use 助手。
+    - id: plugin-default-selection
       category: improvements
       text:
-        en: Optimize a draft with the wand in the upper-right corner of the composer. The rewrite uses recent corrections. Click the square in the progress ring to cancel. After a rewrite, hover over the check mark and click the undo arrow to restore your draft.
-        zh-CN: 点击输入框右上角的魔杖，结合最近的对话和更正优化草稿。点击进度环中的方块可取消优化。优化完成后，将鼠标移到对勾上，点击撤销箭头即可恢复原文。
-    - id: computer-use-opt-in
-      category: fixes
-      text:
-        en: Computer use starts disabled for new profiles. Existing choices survive an upgrade.
-        zh-CN: 新档案默认关闭自动电脑操作，升级保留已有的开关选择。
-    - id: desktop-policy-platform-selection
-      category: fixes
-      text:
-        en: Update checks only use the minimum version for your operating system and processor.
-        zh-CN: 检查更新时只采用与当前操作系统和处理器架构匹配的最低版本要求。
-    - id: desktop-zoom-fine-steps
-      category: improvements
-      text:
-        en: Zoom from 75% to 130% in five-point steps using the keyboard, wheel or zoom controls.
-        zh-CN: 在 75% 至 130% 之间，用快捷键、滚轮或缩放按钮每次微调 5 个百分点。
-    - id: next-prompt-topic-resume
-      category: improvements
-      text:
-        en: Next-message suggestions follow changes of topic and revised requirements. When you return to a task, the draft can pick up its next unfinished step. Suggestions also work after you retract and edit a message.
-        zh-CN: 下一句提示会参考最新要求和当前话题。回到之前的任务时，可接着提示尚未完成的步骤。撤回消息并重新编辑后也能继续获得提示。
-    - id: plugin-profile-version-selection
-      category: fixes
-      text:
-        en: When a plugin installed in your profile is incompatible, its details show which bundled version is in use and which version was skipped.
-        zh-CN: 档案中的插件不兼容时，详情页分别显示实际采用的随包版本和跳过的旧版本。
-    - id: settings-search-team-models
-      category: improvements
-      text:
-        en: Search Settings for the default Team mode or auxiliary models to jump to their controls.
-        zh-CN: 在设置中搜索团队模式默认值或辅助模型，可直接跳到对应选项。
+        en: New profiles start with Better Sidebar, Next Prompt and Prompt Optimizer enabled. Turn on startup animation, AFP, Codex subscription or Visual Curator in Settings → Plugins.
+        zh-CN: 新建档案默认开启 Better Sidebar、下一句提示和优化提示词。需要启动动画、AFP 图片策展、Codex 订阅或视觉策展时，可在「设置 → 插件」中开启。
 releaseNotes: |-
-  ## 新增功能
-
-  - 在「设置 → Agent 预设」中选择将 Agent 切换入口显示在顶部或对话框内。
-
   ## 体验优化
 
-  - 点击输入框右上角的魔杖，结合最近的对话和更正优化草稿。点击进度环中的方块可取消优化。优化完成后，将鼠标移到对勾上，点击撤销箭头即可恢复原文。
-  - 在 75% 至 130% 之间，用快捷键、滚轮或缩放按钮每次微调 5 个百分点。
-  - 下一句提示会参考最新要求和当前话题。回到之前的任务时，可接着提示尚未完成的步骤。撤回消息并重新编辑后也能继续获得提示。
-  - 在设置中搜索团队模式默认值或辅助模型，可直接跳到对应选项。
+  - 新建档案默认开启 Better Sidebar、下一句提示和优化提示词。需要启动动画、AFP 图片策展、Codex 订阅或视觉策展时，可在「设置 → 插件」中开启。
 
   ## 问题修复
 
-  - 批量归档后只更新已成功归档的会话。后台任务有描述时优先显示描述。
-  - 永久删除已归档会话时，如果存储未能删除记录，列表仍保留该会话。
-  - 多轮会话区缩窄至 360px 时仍显示时间线，向外拖动正文边缘时不再反向收窄。
-  - 新档案默认关闭自动电脑操作，升级保留已有的开关选择。
-  - 检查更新时只采用与当前操作系统和处理器架构匹配的最低版本要求。
-  - 档案中的插件不兼容时，详情页分别显示实际采用的随包版本和跳过的旧版本。
+  - Intel Mac 测试版现已包含与当前版本匹配、通过公证的 Computer Use 助手。
 
   ---
 
-  ## New features
-
-  - Choose whether the agent switcher appears in the header or in the composer under Settings → Agent presets.
-
   ## Improvements
 
-  - Optimize a draft with the wand in the upper-right corner of the composer. The rewrite uses recent corrections. Click the square in the progress ring to cancel. After a rewrite, hover over the check mark and click the undo arrow to restore your draft.
-  - Zoom from 75% to 130% in five-point steps using the keyboard, wheel or zoom controls.
-  - Next-message suggestions follow changes of topic and revised requirements. When you return to a task, the draft can pick up its next unfinished step. Suggestions also work after you retract and edit a message.
-  - Search Settings for the default Team mode or auxiliary models to jump to their controls.
+  - New profiles start with Better Sidebar, Next Prompt and Prompt Optimizer enabled. Turn on startup animation, AFP, Codex subscription or Visual Curator in Settings → Plugins.
 
   ## Bug fixes
 
-  - Batch archiving updates the list for each conversation that was archived. Background tasks show their descriptions when available.
-  - Deleting an archived conversation keeps the list entry if storage cannot remove the record.
-  - The turn navigator stays visible in multi-turn conversations down to a chat width of 360px. Dragging the column outward no longer makes it narrower.
-  - Computer use starts disabled for new profiles. Existing choices survive an upgrade.
-  - Update checks only use the minimum version for your operating system and processor.
-  - When a plugin installed in your profile is incompatible, its details show which bundled version is in use and which version was skipped.
+  - The Intel Mac test build includes the notarized Computer Use helper for this version.
