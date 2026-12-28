@@ -86,6 +86,25 @@
   background: transparent;
 }
 
+/* The composer owns these inheritance points even when a different plugin
+   supplies the content. Neither wrapper adds a flex item or a gap. */
+.attachments,
+.model {
+  display: contents;
+}
+
+/* The card and notice consume the width caps. The controls below them and
+   the statistics dock size themselves against their own containers. */
+.card > .scroll,
+.card > .row,
+.card > .accessory,
+.card > .overlayAnchor,
+.card > .attachments,
+.dock {
+  --dsh-chat-content-width: initial;
+  --dsh-composer-card-max-width: initial;
+}
+
 @media (pointer: coarse) {
   .card {
     font-size: max(16px, var(--dsh-content-font-size, 14px));
@@ -293,7 +312,7 @@
   container-type: inline-size;
 }
 
-.row[data-model-compact] {
+.row[data-model-compact] .model {
   --dsh-composer-model-text-display: none;
   --dsh-composer-model-icon-display: block;
 }
@@ -512,15 +531,40 @@
   }
 }
 
-/* The next-message guess keeps the placeholder's own line: the same absolute
-   box, one ellipsized row, no pointer target of its own (the caret belongs to
-   the editor underneath). The keycap names the gesture that types it. */
+/* Share the editor's grid cell so a wrapped suggestion can grow the scrollport.
+   The empty editor still owns pointer input over both lines. */
+.grow.withSuggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.withSuggestion > .input,
+.withSuggestion > .placeholder {
+  grid-area: 1 / 1;
+}
+
+.grow.withSuggestion > .placeholder {
+  position: static;
+  display: flex;
+  align-items: baseline;
+  padding: 4px 8px 8px 14px;
+  white-space: normal;
+}
+
 .suggestionText {
-  font: inherit;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .suggestionKey {
   display: inline-block;
+  flex: none;
   margin-left: 6px;
   padding: 0 5px;
   border-radius: 4px;

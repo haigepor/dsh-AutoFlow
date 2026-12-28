@@ -1,6 +1,6 @@
 import type { ContextMenuBindings } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import { IconLoadingOutlineRegular, IconRefreshOutlineRegular, DraggableImage, ImageLightbox, type FileDragActions } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MessageImageLabels } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import css from './MessageImage.module.css'
@@ -114,6 +114,8 @@ export function MessageImage({ image, load, variant, labels, fileDrag, getTrigge
 
   const src = preview?.url ?? loaded
   const thumbnailSrc = preview?.thumbnailUrl ?? src
+  const showPreview = useCallback(() => { setDisplayedPreview(thumbnailSrc) }, [thumbnailSrc])
+  const failPreview = useCallback(() => { setError(true) }, [])
   const label = ('attachment' in image ? image.label : undefined)
     ?? preview?.name ?? attachment?.name ?? labels.image
   const contextMenuProps = getTriggerProps(src === null ? undefined : { kind: 'image', value: {
@@ -157,7 +159,7 @@ export function MessageImage({ image, load, variant, labels, fileDrag, getTrigge
             </span>
           )
           : <DraggableImage fileDrag={fileDrag} src={thumbnailSrc ?? src} resourceAddress={src} alt={label} name={preview?.name ?? attachment?.name ?? 'image'}
-            loading="lazy" decoding="async" onLoad={() => { setDisplayedPreview(thumbnailSrc) }} onError={() => { setError(true) }}
+            loading="lazy" decoding="async" onLoad={showPreview} onError={failPreview}
             style={fit === undefined ? undefined : { objectPosition: fit.objectPosition }} />}
       </button>
       {open && src !== null && <ImageLightbox src={src} alt={label} labels={labels.lightbox} onClose={close}

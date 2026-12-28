@@ -53,7 +53,7 @@ export function DraftEditor({
   const placeholderId = useId()
   return (
     <div ref={scrollRef} className={css.scroll} data-input-scroll>
-      <HoverCardGroup className={css.grow}>
+      <HoverCardGroup className={clsx(css.grow, showPlaceholder && suggestion !== null && css.withSuggestion)}>
         <ComposerContentEditable
           editor={workspaceTrigger ? null : editor}
           editable={editable}

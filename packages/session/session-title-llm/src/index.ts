@@ -18,7 +18,7 @@ import z from '@deepseek-ai/schemastery'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createUserMessage, BlockAssembler, HarnessError, LlmError } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'dsh-session-title-llm': { kind: 'dsh-session-title-llm' } & ContextFormed
   }

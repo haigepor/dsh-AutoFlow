@@ -8,7 +8,29 @@
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkflowErrorCode } from './index.ts'
+
+/**
+ * Machine-routable workflow failures. Hooks throw the fatal codes:
+ * parse/meta/argument/schema errors, resource caps, subagent infrastructure
+ * failures, unserializable boundary values, and cancellation; an engine
+ * reports the one that ended a run as {@link WorkflowResult.errorCode}.
+ * `RUN_FAILED` classifies an `error` run without such a code: the script's own
+ * exception or an engine runtime failure. An ordinary child failure resolves
+ * its item to `null` and is not one of these codes.
+ */
+export type WorkflowErrorCode =
+  | 'SCRIPT_PARSE'
+  | 'META_INVALID'
+  | 'INVALID_ARGUMENT'
+  | 'UNSUPPORTED_OPTION'
+  | 'UNSUPPORTED_SCHEMA'
+  | 'AGENT_CAP'
+  | 'ITEM_CAP'
+  | 'AGENT_START'
+  | 'AGENT_RESULT'
+  | 'RESULT_UNSERIALIZABLE'
+  | 'CANCELLED'
+  | 'RUN_FAILED'
 
 /** Identifies one workflow run. */
 export type WorkflowRunId = Branded<'WorkflowRunId'>

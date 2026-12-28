@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import z from '@deepseek-ai/schemastery'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
-import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { ModelReasoningCapabilities, ModelReasoningDefault } from '../src/client/ModelReasoningCapabilities.tsx'
 import { modelReasoningOptions, validateModelReasoning } from '../src/client/model-reasoning.ts'
@@ -34,7 +35,7 @@ it('enables an adapter-supported catalog level and preserves inherited wire spel
   const model = { id: 'catalog', compat: { supportsStore: false } }
   render(<ModelReasoningCapabilities model={model} direct={false} position={1} disabled={false}
     options={{ levels: ['off', 'low', 'high'], formats: [], inheritedMapping: { off: null, low: 'small', high: 'large' } }}
-    inherited={{ efforts: [{ id: ReasoningEffortId('off'), name: 'Off' }, { id: ReasoningEffortId('high'), name: 'High' }] }}
+    inherited={{ efforts: [{ id: brandString<ReasoningEffortId>('off'), name: 'Off' }, { id: brandString<ReasoningEffortId>('high'), name: 'High' }] }}
     onChange={onChange} t={key => en[key]} />)
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Low · low' }).disabled).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: 'Low · low' }))
@@ -60,7 +61,7 @@ it('shows high as the implicit default when a model supports it', () => {
   const onChange = vi.fn()
   render(<ModelReasoningDefault model={{ id: 'custom' }} direct={false} position={1} disabled={false}
     options={{ levels: ['off', 'low', 'medium', 'high', 'max'], formats: [] }} onChange={onChange}
-    inherited={{ efforts: [{ id: ReasoningEffortId('off'), name: 'Off' }, { id: ReasoningEffortId('high'), name: 'High' }] }}
+    inherited={{ efforts: [{ id: brandString<ReasoningEffortId>('off'), name: 'Off' }, { id: brandString<ReasoningEffortId>('high'), name: 'High' }] }}
     onConfigure={() => {}} t={key => en[key]} />)
   expect(screen.getByRole('button', { name: `${en.modelReasoning} 1` }).textContent).toContain('High · high')
 })

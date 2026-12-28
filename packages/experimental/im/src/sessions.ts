@@ -28,7 +28,7 @@ import { isStoredMessage, isStoredRecord, storedChatKey, storedSessionId } from 
 import { inputBytes } from './store.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** IM input admitted by `ctx.im.sessions.deliver`. @persistenceAttribution */
     im: { kind: 'im' } & ContextFormed

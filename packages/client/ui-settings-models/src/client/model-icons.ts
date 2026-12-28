@@ -1,5 +1,5 @@
 /** Model-brand inference and selectable logo metadata for the settings model editors. */
-import type { ModelModality } from '@deepseek-ai/dsh-llm'
+import type { ModelModality } from '@deepseek-ai/dsh-llm/types'
 
 /** One selectable brand logo, named by the provider route that owns the bundled artwork. */
 export interface ModelIconChoice {

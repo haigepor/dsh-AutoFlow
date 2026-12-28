@@ -15,7 +15,7 @@ import type { Context, Volatile } from '@deepseek-ai/cordis'
 import { TITLE_LANGUAGES, titleDirective, type TitleLanguage } from './shared.ts'
 import z from '@deepseek-ai/schemastery'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed } from '@deepseek-ai/dsh-llm/types'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-projection'
@@ -25,7 +25,7 @@ import {
   QUIET_SECTION, quietWindowOpen, RETRY_SECTION, retryDue, silenceDue, SOFT_CHECK_SECTION, softCheckDue,
 } from './cadence.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'commentary-guidance': { kind: 'commentary-guidance' } & ContextFormed
   }

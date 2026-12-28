@@ -8,6 +8,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type {
   WorkflowAgentEndInfo,
+  WorkflowErrorCode,
   WorkflowAgentInfo,
   WorkflowResultInfo,
   WorkflowRunInfo,
@@ -17,6 +18,7 @@ import type { WorkflowRun, WorkflowStartRequest } from './runtime-types.ts'
 export { WorkflowRunId } from './types.ts'
 export type {
   WorkflowAgentEndInfo,
+  WorkflowErrorCode,
   WorkflowAgentInfo,
   WorkflowAgentOutcome,
   WorkflowMeta,
@@ -98,29 +100,6 @@ export type WorkflowEventName =
   | 'workflow/agent-start'
   | 'workflow/agent-end'
   | 'workflow/end'
-
-/**
- * Machine-routable workflow failures. Hooks throw the fatal codes:
- * parse/meta/argument/schema errors, resource caps, subagent infrastructure
- * failures, unserializable boundary values, and cancellation; an engine
- * reports the one that ended a run as {@link WorkflowResult.errorCode}.
- * `RUN_FAILED` classifies an `error` run without such a code: the script's own
- * exception or an engine runtime failure. An ordinary child failure resolves
- * its item to `null` and is not one of these codes.
- */
-export type WorkflowErrorCode =
-  | 'SCRIPT_PARSE'
-  | 'META_INVALID'
-  | 'INVALID_ARGUMENT'
-  | 'UNSUPPORTED_OPTION'
-  | 'UNSUPPORTED_SCHEMA'
-  | 'AGENT_CAP'
-  | 'ITEM_CAP'
-  | 'AGENT_START'
-  | 'AGENT_RESULT'
-  | 'RESULT_UNSERIALIZABLE'
-  | 'CANCELLED'
-  | 'RUN_FAILED'
 
 /**
  * Typed error for workflow-seam failures. Extends {@link HarnessError}, so the
