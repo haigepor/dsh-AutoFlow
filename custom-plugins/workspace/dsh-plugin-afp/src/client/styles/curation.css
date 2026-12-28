@@ -1001,8 +1001,8 @@
   padding-block: 18px;
 }
 
-.afp-skill-query-matrix > div + div,
-.afp-criteria-fields > div + div,
+.afp-skill-query-matrix > div:nth-of-type(n + 2),
+.afp-criteria-fields > div:nth-of-type(n + 2),
 .afp-policy-cell + .afp-policy-cell,
 .afp-outcome-card + .afp-outcome-card {
   border-block-start: 1px solid var(--afp-hairline);
@@ -1236,7 +1236,7 @@
     padding: 12px 14px;
   }
 
-  .afp-policy-body .afp-data-table tr + tr {
+  .afp-policy-body .afp-data-table tr:nth-of-type(n + 2) {
     border-block-start: 1px solid var(--afp-hairline);
   }
 

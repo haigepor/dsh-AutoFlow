@@ -145,11 +145,10 @@
 .root:is([data-commentary], [data-answer]) .body h1 { font-size: calc(var(--dsh-content-font-size, 14px) + 4px); }
 .root:is([data-commentary], [data-answer]) .body h2 { font-size: calc(var(--dsh-content-font-size, 14px) + 2px); }
 .root:is([data-commentary], [data-answer]) .body h3 { font-size: calc(var(--dsh-content-font-size, 14px) + 1px); }
-.root:is([data-commentary], [data-answer]) .body :where(p, ul, ol) { margin-block: 9px; }
-.root[data-commentary] .body :where(p, ul, ol) { margin-block: 6px; }
+.root:is([data-commentary], [data-answer]) .body :where(p, ul, ol) { margin-block: 0 9px; }
+.root[data-commentary] .body :where(p, ul, ol) { margin-block: 0 6px; }
 .root:is([data-commentary], [data-answer]) .body :where(li) { margin-block: 3px; }
 .root:is([data-commentary], [data-answer]) .body :where(li) > p { margin-block: 0; }
-.root:is([data-commentary], [data-answer]) .body :where(h1, h2, h3, h4) + :where(ul, ol, p) { margin-top: 0; }
 .root:is([data-commentary], [data-answer]) .body > div > :first-child { margin-top: 0; }
 .root:is([data-commentary], [data-answer]) .body > div > :last-child { margin-bottom: 0; }
 .root:is([data-commentary], [data-answer]) .body :where(p, li, td) strong { font-weight: 600; }
@@ -159,8 +158,8 @@
 }
 
 /* Keep the opening result distinct from subsequent sections and inline progress. */
-.root[data-answer] .body > div:not(.reasoning) > p:first-child + :is(ul, ol, table) {
-  margin-block-start: 12px;
+.root[data-answer] .body > div:not(.reasoning) > p:first-child:not(:last-child) {
+  margin-block-end: 12px;
 }
 
 .root[data-answer] .body > div:not(.reasoning) > h2:first-child {

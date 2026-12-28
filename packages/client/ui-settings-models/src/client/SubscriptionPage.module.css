@@ -15,7 +15,7 @@
 .actions > button { border-radius: var(--dsh-settings-r-pill, 999px); }
 .summary { gap: 4px 12px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xs-13); font-variant-numeric: tabular-nums; }
 .summary > span:first-child { color: var(--dsw-alias-label-primary); font-weight: 500; }
-.summary > span + span { padding-inline-start: 12px; border-inline-start: 1px solid var(--dsw-alias-border-l2); }
+.summary > span:nth-of-type(n + 2) { padding-inline-start: 12px; border-inline-start: 1px solid var(--dsw-alias-border-l2); }
 .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 24px; text-align: center; border: 0.5px solid var(--dsh-settings-card-border, var(--dsw-alias-border-l3)); border-radius: var(--dsh-settings-r-card, var(--dsw-radius-lg)); background: var(--dsh-settings-surface, var(--dsw-alias-bg-layer-1)); }
 .empty p { max-width: 52ch; margin: 0; }
 .empty small, .footnote { margin: 0; font-size: 12px; line-height: 20px; color: var(--dsw-alias-label-secondary); }

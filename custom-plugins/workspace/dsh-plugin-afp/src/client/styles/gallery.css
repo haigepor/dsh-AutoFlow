@@ -375,7 +375,7 @@
   white-space: nowrap;
 }
 
-.afp-card-meta > :not(.afp-card-source) {
+.afp-card-meta > span:not(.afp-card-source) {
   flex: none;
 }
 
@@ -551,7 +551,7 @@
   padding: 10px 12px;
 }
 
-.afp-evidence > div + div {
+.afp-evidence > div:nth-of-type(n + 2) {
   border-block-start: 0.5px solid var(--afp-hairline);
 }
 

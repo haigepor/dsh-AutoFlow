@@ -258,7 +258,7 @@
 .afp-task-panel-body { max-height: min(55dvh, 460px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px; }
 .afp-agent-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 12px; padding: 10px 0; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); font-variant-numeric: tabular-nums; }
 .afp-agent-metrics > div { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.afp-agent-metrics > div + div { border-left: 0.5px solid var(--dsw-alias-border-l2); }
+.afp-agent-metrics > div:nth-of-type(n + 2) { border-left: 0.5px solid var(--dsw-alias-border-l2); }
 .afp-agent-metrics strong { color: var(--dsw-alias-label-primary); font-size: 17px; font-weight: 500; line-height: 24px; }
 .afp-agent-metrics span { color: var(--dsw-alias-label-tertiary); font-size: var(--afp-task-detail-size); overflow-wrap: anywhere; text-align: center; }
 .afp-task-steps, .afp-task-traces ol { margin: 0; padding: 0; list-style: none; }

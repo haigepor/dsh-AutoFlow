@@ -70,7 +70,7 @@
   font-weight: 400;
 }
 
-[data-chat-logical-process]:has(> div:first-child > button[aria-expanded='true']) .vc-wallpaper-image-summary-subject {
+[data-chat-logical-process][data-logical-expanded] .vc-wallpaper-image-summary-subject {
   display: none;
 }
 

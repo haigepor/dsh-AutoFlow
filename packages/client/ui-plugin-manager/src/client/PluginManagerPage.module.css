@@ -1715,7 +1715,7 @@ label.registryOption {
 }
 
 .detailMain > .cardIcon > * { max-width: 100%; max-height: 100%; }
-.detailMain > :not(.cardIcon) { grid-column: 2; }
+.detailMain > :nth-child(n + 2) { grid-column: 2; }
 .detailMain .titleRow { flex: 1 1 auto; }
 .detailMain .detailActions { max-width: 100%; }
 .detailActions:empty, .detailDesc:empty { display: none; }
@@ -2814,7 +2814,7 @@ button.versionSummary:focus-visible {
   overflow-wrap: anywhere;
 }
 .featureDetails p { margin: 0; white-space: pre-line; }
-.featureDetails p + p { margin-top: 6px; }
+.featureDetails p:nth-of-type(n + 2) { margin-top: 6px; }
 .featureConfigDialog { width: min(560px, 100%); max-height: 100%; }
 .detailAbout { flex: none; color: var(--dsw-alias-label-secondary); }
 .detailAboutDialog[role='dialog'] {
@@ -3145,7 +3145,7 @@ button.versionSummary:focus-visible {
 .installBody { gap: 16px; }
 .installField { gap: 8px; }
 .installField > label { color: var(--dsw-alias-label-primary); font-size: 13px; }
-.installDialog > :last-child:not(:first-child) { flex: none; padding: 16px 24px 20px; border-top: 0.5px solid var(--dsw-alias-border-l3); background: var(--dsw-alias-bg-layer-2); }
+.installDialog > :last-child:nth-child(n + 2) { flex: none; padding: 16px 24px 20px; border-top: 0.5px solid var(--dsw-alias-border-l3); background: var(--dsw-alias-bg-layer-2); }
 .installFooter { width: 100%; gap: 16px; }
 .installFooterActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .installFooterActions > button { min-width: 100px; }

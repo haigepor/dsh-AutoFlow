@@ -703,7 +703,7 @@
   min-width: 0;
 }
 
-.afp-settings-heading > :last-child:not(:first-child) {
+.afp-settings-heading > :last-child:nth-child(n + 2) {
   flex-shrink: 0;
 }
 

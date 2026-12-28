@@ -305,7 +305,7 @@ describe('SubagentView topology (projectionsBySession)', () => {
     unmount()
   })
 
-  it('opens a child through the workspace face (the sessions face is gone since 0.1.6)', async () => {
+  it.each(['tree', 'graph'])('opens a child through the workspace face in %s mode', async mode => {
     const navigation: NavigationSpy = { opened: [] }
     const store = makeStore(baseSnapshot())
     const { container, unmount } = await renderPage(store, true, navigation)
@@ -313,8 +313,12 @@ describe('SubagentView topology (projectionsBySession)', () => {
     // use the jump button (the card itself is the detail affordance).
     const foldToggle = container.querySelector('button[aria-label="展开已完成的节点"]') as HTMLButtonElement
     await act(async () => { foldToggle.click() })
-    const node = container.querySelector('[data-graph-node="child"]') as HTMLElement
-    await act(async () => { node.click() })
+    const target = mode === 'graph' ? '切换为工作流图' : '切换为树状图'
+    const toggle = container.querySelector<HTMLButtonElement>(`button[aria-label="${target}"]`)
+    if (toggle) await act(async () => { toggle.click() })
+    const node = container.querySelector<HTMLElement>(`[data-${mode}-node="child"]`)
+    expect(node).not.toBeNull()
+    await act(async () => { node!.click() })
     const jump = [...document.querySelectorAll('[role="dialog"] button')]
       .find(button => button.textContent?.includes('查看转录')) as HTMLButtonElement | undefined
     await act(async () => { jump?.click() })

@@ -179,7 +179,8 @@
   flex-shrink: 0;
 }
 
-.afp-sr-only {
+.afp-sr-only,
+.afp-session-check > label > span:last-child {
   position: absolute;
   width: 1px;
   height: 1px;

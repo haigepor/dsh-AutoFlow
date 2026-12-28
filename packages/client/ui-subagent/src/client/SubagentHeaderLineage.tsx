@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useMemo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   subagentDisplayTitle,
@@ -409,7 +409,7 @@ function CatalogRows({
                     <span className={css.secondaryLabel}>{secondaryLabel}</span>
                   )}
                 </span>
-                <span className={css.metrics}>
+                <span className={css.metrics} data-has-age={lastActivity !== undefined || undefined}>
                   {lastActivity !== undefined && <span className={css.metricAge}>{lastActivity}</span>}
                   {tokenMetric !== undefined && <span className={css.metricToken}>{tokenMetric}</span>}
                   {durationMetric !== undefined && (
@@ -545,7 +545,9 @@ function useCatalogBranches(catalogs: Catalogs, prepareCatalog: SubagentCatalogI
     prepareLevel(prepareCatalog, childSessionId)
   }
 
-  return { expanded, toggleBranch, clearBranches: () => { setExpanded(new Set()) } }
+  const clearBranches = useCallback(() => { setExpanded(new Set()) }, [])
+  const refreshProjection = useCallback((id: SessionId) => { prepareLevel(prepareCatalog, id) }, [prepareCatalog])
+  return { expanded, toggleBranch, clearBranches, refreshProjection }
 }
 
 function focusCatalogItem(items: HTMLElement[], index: number): void {
@@ -609,7 +611,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
   const { catalogs, summaries } = useCatalogs(useSessions, useSessionStatus)
   const catalog = catalogs[rootSessionId]
   const [open, setOpen] = useState(false)
-  const { expanded, clearBranches, toggleBranch } = useCatalogBranches(catalogs, prepareCatalog)
+  const { expanded, clearBranches, toggleBranch, refreshProjection } = useCatalogBranches(catalogs, prepareCatalog)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const countRef = useRef<HTMLSpanElement>(null)
@@ -636,19 +638,19 @@ function CatalogDropdown(props: CatalogDropdownProps) {
     ? { entries: [], state: 'idle', error: null }
     : undefined)
 
-  const cancelHoverClose = (): void => {
+  const cancelHoverClose = useCallback((): void => {
     if (hoverCloseTimer.current === undefined) return
     clearTimeout(hoverCloseTimer.current)
     hoverCloseTimer.current = undefined
-  }
+  }, [])
 
-  const cancelHoverOpen = (): void => {
+  const cancelHoverOpen = useCallback((): void => {
     if (hoverOpenTimer.current === undefined) return
     clearTimeout(hoverOpenTimer.current)
     hoverOpenTimer.current = undefined
-  }
+  }, [])
 
-  const changeOpen = (next: boolean, restoreFocus = false): void => {
+  const changeOpen = useCallback((next: boolean, restoreFocus = false): void => {
     cancelHoverOpen()
     cancelHoverClose()
     if (next) {
@@ -663,7 +665,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
       clearBranches()
     }
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus({ preventScroll: true }) })
-  }
+  }, [cancelHoverOpen, cancelHoverClose, clearBranches])
 
   // CSS owns the header-width breakpoint; interaction reads its result only when scheduling hover.
   const allowsHoverOpen = (): boolean => variant === 'switcher'
@@ -679,7 +681,18 @@ function CatalogDropdown(props: CatalogDropdownProps) {
     }, 150)
   }
 
-  const scheduleHoverClose = (): void => {
+  const enterMenu = useCallback((event: { pointerType: string }) => {
+    if (event.pointerType !== 'touch') cancelHoverClose()
+  }, [cancelHoverClose])
+  const selectChild = useCallback((address: SubagentAddress) => {
+    openChild(address)
+    changeOpen(false)
+  }, [openChild, changeOpen])
+  const selectChildAside = useCallback((address: SubagentAddress) => {
+    openChildAside(address)
+    changeOpen(false)
+  }, [openChildAside, changeOpen])
+  const scheduleHoverClose = useCallback((): void => {
     cancelHoverOpen()
     cancelHoverClose()
     if (pinnedRef.current) return
@@ -687,7 +700,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
       hoverCloseTimer.current = undefined
       changeOpen(false)
     }, 120)
-  }
+  }, [cancelHoverOpen, cancelHoverClose, changeOpen])
 
   useEffect(() => {
     if (!open) return
@@ -824,9 +837,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
           tabIndex={-1}
           aria-label={t('tree.aria')}
           data-subagent-panel
-          onPointerEnter={(event) => {
-            if (event.pointerType !== 'touch') cancelHoverClose()
-          }}
+          onPointerEnter={enterMenu}
           onPointerLeave={scheduleHoverClose}
         >
           <div className={css.menuBody}>
@@ -849,15 +860,9 @@ function CatalogDropdown(props: CatalogDropdownProps) {
                 summaries={summaries}
                 expanded={expanded}
                 level={1}
-                openChild={(address) => {
-                  openChild(address)
-                  changeOpen(false)
-                }}
-                openChildAside={(address) => {
-                  openChildAside(address)
-                  changeOpen(false)
-                }}
-                refreshProjection={(id) => { prepareLevel(prepareCatalog, id) }}
+                openChild={selectChild}
+                openChildAside={selectChildAside}
+                refreshProjection={refreshProjection}
                 toggleBranch={toggleBranch}
                 t={t}
               />
@@ -901,11 +906,6 @@ function SidebarCatalogSections(props: Omit<CatalogRowsProps, 'level' | 'sidebar
   const [completedLimit, setCompletedLimit] = useState(completedPageSize)
   const completedTree = useRef<HTMLDivElement>(null)
   const headingId = useId()
-  if (catalog.entries.length === 0) {
-    return catalog.state === 'ready'
-      ? <p className={css.catalogEmpty}>{t('section.empty')}</p>
-      : <CatalogRows {...props} level={1} sidebar />
-  }
   const groups: Record<(typeof sidebarGroupOrder)[number], SubagentCatalogSnapshot['entries']> = {
     active: [], completed: [], inactive: [], external: [],
   }
@@ -918,6 +918,18 @@ function SidebarCatalogSections(props: Omit<CatalogRowsProps, 'level' | 'sidebar
   groups.completed.sort((left, right) => (summaries[right.id]?.updatedAt ?? 0) - (summaries[left.id]?.updatedAt ?? 0))
   const currentIndex = groups.completed.findIndex(entry => entry.id === currentSessionId)
   const completedShown = Math.max(completedLimit, currentIndex + 1)
+  const showMore = useCallback(() => {
+    setCompletedLimit(completedShown + completedPageSize)
+    requestAnimationFrame(() => {
+      const items = completedTree.current?.querySelectorAll<HTMLElement>('[role="treeitem"][aria-level="1"]')
+      items?.[completedShown]?.focus()
+    })
+  }, [completedShown])
+  if (catalog.entries.length === 0) {
+    return catalog.state === 'ready'
+      ? <p className={css.catalogEmpty}>{t('section.empty')}</p>
+      : <CatalogRows {...props} level={1} sidebar />
+  }
 
   return (
     <>
@@ -955,13 +967,7 @@ function SidebarCatalogSections(props: Omit<CatalogRowsProps, 'level' | 'sidebar
                 variant="ghost"
                 className={css.revealCompleted}
                 aria-controls={`${currentHeading}-rows`}
-                onClick={() => {
-                  setCompletedLimit(completedShown + completedPageSize)
-                  requestAnimationFrame(() => {
-                    const added = completedTree.current?.querySelectorAll<HTMLElement>('[role="treeitem"][aria-level="1"]')
-                    added?.[visible.length]?.focus()
-                  })
-                }}
+                onClick={showMore}
               >
                 {t('sidebar.showMore', { count: Math.min(remaining, completedPageSize) })}
                 <IconChevronDownOutlineRegular size={14} aria-hidden />
@@ -988,7 +994,7 @@ export function SubagentCatalogSidebar({
 }: SubagentCatalogSidebarProps) {
   const { panel, tab } = useTabInfo()
   const { catalogs, summaries } = useCatalogs(useSessions, useSessionStatus)
-  const { expanded, toggleBranch } = useCatalogBranches(catalogs, prepareCatalog)
+  const { expanded, toggleBranch, refreshProjection } = useCatalogBranches(catalogs, prepareCatalog)
   const parentSessionId = useSession(snapshot => snapshot.subagent?.address.parentSessionId)
   const rootSessionId = parentSessionId ?? sessionId
   const showFooter = parentSessionId === undefined && summaries[sessionId]?.origin !== 'subagent'
@@ -1011,14 +1017,14 @@ export function SubagentCatalogSidebar({
     })
   }, [tab.visible])
 
-  const openChild = (address: SubagentAddress): void => {
+  const openChild = useCallback((address: SubagentAddress): void => {
     if (scroller.current !== null) {
       position.current = { scrollTop: scroller.current.scrollTop, childSessionId: address.childSessionId }
     }
     const params = tab.navigation.params
-    const readOnly = params !== undefined && 'childReadOnly' in params && params.childReadOnly === true
+    const readOnly = params !== undefined && 'childReadOnly' in params && params.childReadOnly
     tab.actions.openResource(subagentChatAddress(address), { params: { catalogPaneId: panel.id, ...(readOnly ? { readOnly: true } : {}) } })
-  }
+  }, [tab, panel.id])
 
   return (
     <div ref={scroller} className={css.sidebarCatalog} data-subagent-sidebar-list="">
@@ -1031,7 +1037,7 @@ export function SubagentCatalogSidebar({
         summaries={summaries}
         expanded={expanded}
         openChild={openChild}
-        refreshProjection={(id) => { prepareLevel(prepareCatalog, id) }}
+        refreshProjection={refreshProjection}
         toggleBranch={toggleBranch}
         t={t}
       />
@@ -1065,11 +1071,12 @@ export function SubagentCatalogAction(props: SubagentCatalogActionProps) {
  * @returns The standard catalog control and native list navigation.
  */
 export function SubagentCatalogControl(props: FactoryComponentPropsOf<'subagent.catalog.control'>) {
-  const readOnly = props.childReadOnly === true
-  return <SubagentCatalogAction {...props}
-    openChild={address => props.openSidebarChild(address, readOnly)}
-    openChildAside={address => props.openSidebarChild(address, readOnly)}
-    openCatalogSidebar={() => props.openSidebarCatalog(readOnly)} />
+  const { openSidebarChild, openSidebarCatalog, childReadOnly } = props
+  const openChild = useCallback((address: SubagentAddress) => {
+    openSidebarChild(address, childReadOnly === true)
+  }, [openSidebarChild, childReadOnly])
+  const openCatalogSidebar = useCallback(() => { openSidebarCatalog(childReadOnly === true) }, [openSidebarCatalog, childReadOnly])
+  return <SubagentCatalogAction {...props} openChild={openChild} openChildAside={openChild} openCatalogSidebar={openCatalogSidebar} />
 }
 
 /** Bind task-board visibility only in root conversations. */
@@ -1081,6 +1088,7 @@ function RootCatalogAction({
     && team.tasks.some(task => task.status !== 'deleted'))
   const hasTaskFailure = useProjection('agentTeam', team => team?.enabled === true && team.failure !== undefined)
   const footerAvailable = useFooterAvailable(value => value)
+  const renderFooter = useCallback(() => renderFactorySlot('subagent.catalog.footer', {}), [renderFactorySlot])
   return (
     <CatalogDropdown
       key={sessionId}
@@ -1089,7 +1097,7 @@ function RootCatalogAction({
       openCatalogSidebar={openCatalogSidebar}
       hasSharedTasks={footerAvailable && hasSharedTasks}
       hasBoardContent={footerAvailable && (hasSharedTasks || hasTaskFailure)}
-      renderFooter={() => renderFactorySlot('subagent.catalog.footer', {})}
+      renderFooter={renderFooter}
       useSessions={useSessions}
       useSessionStatus={useSessionStatus}
       openChild={openChild}

@@ -560,10 +560,11 @@ export function createSearchPage(
                 type="button"
                 className="afp-command-link-btn"
                 disabled={state.busy}
-                title={targetCollectionName || t('categoryBinding')}
+                aria-label={t('manageCategoryBinding') + ' · ' + t(activeSkill.category)}
+                title={targetCollectionName || t('manageCategoryBinding')}
                 onClick={() => { void store.openBinding(activeSkill.category!) }}>
                 {ui.IconFolderOpenOutlineRegular ? <ui.IconFolderOpenOutlineRegular size={13} aria-hidden="true" /> : null}
-                <span>{targetCollectionName || t('categoryBinding')}</span>
+                <span>{targetCollectionName || t('manageCategoryBinding')}</span>
               </button> : null}
 
               {Menu ? <Menu
@@ -1077,7 +1078,7 @@ export function createSearchPage(
                         checked={checked}
                         disabled={!canDeleteItem || state.busy}
                         onChange={next => toggleRunSelected(item.id, next)}
-                        label=""
+                        label={[t('selectReport'), skillTitle, createdLabel].join(' · ')}
                       />
                     </span> : null}
                     <button

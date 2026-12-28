@@ -928,7 +928,7 @@
 }
 
 .treeAvatarStack { display: inline-flex; flex: none; align-items: center; padding-top: 2px; }
-.treeAvatarStack > span + span { margin-inline-start: -8px; }
+.treeAvatarStack > span:nth-of-type(n + 2) { margin-inline-start: -8px; }
 .treeFoldRow { border-style: dashed; color: var(--dsw-alias-label-secondary); }
 
 @container (max-width: 300px) {
@@ -2036,20 +2036,20 @@
    glyph. Taking part in the row's layout instead lets the columns ellipsize
    into what is left — every state stays whole, and the chip's right edge does
    not move, so the second click still lands on it. */
-.jobsRow:has(.jobsKill[data-armed='true']) .jobsKillSlot {
+.jobsRow[data-armed='true'] .jobsKillSlot {
   display: flex;
   align-items: center;
   width: auto;
 }
 
-.jobsRow:has(.jobsKill[data-armed='true']) .jobsKill {
+.jobsRow[data-armed='true'] .jobsKill {
   position: static;
 }
 
 /* The confirmation is what the row is about for as long as it is armed, and
    the owner · duration line is the first thing to go: squeezed to its 4px
    remainder it painted half a glyph beside the chip. */
-.jobsRow:has(.jobsKill[data-armed='true']) .jobsMeta {
+.jobsRow[data-armed='true'] .jobsMeta {
   display: none;
 }
 

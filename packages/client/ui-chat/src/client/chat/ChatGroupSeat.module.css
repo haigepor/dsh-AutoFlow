@@ -353,7 +353,7 @@
 
 .title:focus-visible {
   color: var(--dsw-alias-label-primary);
-  outline: 2px solid var(--dsw-alias-link);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
   border-radius: var(--dsw-radius-xs);
 }

@@ -39,7 +39,7 @@ export function createCategoryChoices(
           size="sm"
           className="afp-binding-trigger"
           disabled={state.busy}
-          aria-label={`${t('categoryBinding')} · ${t(category)}`}
+          aria-label={`${t('manageCategoryBinding')} · ${t(category)}`}
           onClick={event => { event.stopPropagation(); void store.openBinding(category) }}>
           {ui.IconEditOutlineRegular ? <ui.IconEditOutlineRegular size={12} /> : t('editBinding')}
         </Button>
@@ -55,7 +55,7 @@ export function createCategoryChoices(
               store.set({ selected })
             }}
           />
-          {Tooltip ? <Tooltip label={binding?.name ? `${t('categoryBinding')}: ${binding.name}` : t('categoryBinding')} side="top" portal>{trigger}</Tooltip> : trigger}
+          {Tooltip ? <Tooltip label={binding?.name ? `${t('manageCategoryBinding')}: ${binding.name}` : t('manageCategoryBinding')} side="top" portal>{trigger}</Tooltip> : trigger}
         </div>
       })}
     </div>
@@ -97,7 +97,7 @@ export function createTasksFeature(
 
     return <HeroModal
       open
-      title={`${t('categoryBinding')} · ${t(category)}`}
+      title={`${t('manageCategoryBinding')} · ${t(category)}`}
       description={t('bindingHint')}
       closeLabel={t('close')}
       closeDisabled={state.bindingBusy}

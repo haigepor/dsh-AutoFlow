@@ -321,7 +321,7 @@
   text-overflow: ellipsis;
 }
 
-.sidebarCatalog .metrics:has(.metricAge) .metricDuration {
+.sidebarCatalog .metrics[data-has-age] .metricDuration {
   display: none;
 }
 

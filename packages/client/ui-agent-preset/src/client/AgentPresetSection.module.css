@@ -608,7 +608,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.guideSectionBody p + p {
+.guideSectionBody p:nth-of-type(n + 2) {
   margin-top: 8px;
 }
 

@@ -2,7 +2,7 @@
   "pausedCheckpoint": true,
   "archivedReports": 3,
   "remainingReports": 0,
-  "manualSkeletonMatchesRows": true,
+  "manualRefreshRetainsRows": true,
   "batchScope": "loaded-reports",
   "bindingPersistsAfterReload": null,
   "remoteWrites": 0,

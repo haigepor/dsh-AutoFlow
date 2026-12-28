@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url'
 import { access, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium } from 'playwright'
+import { chromium, type Request } from 'playwright'
 import { expect, it } from 'vitest'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
@@ -56,40 +56,66 @@ it('pauses and archives local reports, retains refresh geometry and persists cat
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: ZH_BROWSER_LOCALE })
     const tripwire = watchConsole(page)
     let releaseHistory: (() => void) | undefined, heldHistory: Promise<void> | undefined
+    const isHistoryRequest = (request: Request) => {
+      if (!request.url().endsWith('/api/afp/workbench-data')) return false
+      const input: unknown = request.postDataJSON()
+      return input !== null && typeof input === 'object' && 'operation' in input && input.operation === 'history-list'
+    }
     await page.route('**/api/afp/workbench-data', async (route) => {
-      const input: unknown = route.request().postDataJSON()
-      if (input && typeof input === 'object' && 'operation' in input && input.operation === 'history-list' && heldHistory) await heldHistory
+      if (heldHistory && isHistoryRequest(route.request())) await heldHistory
       await route.continue()
     })
     await page.goto(scaffold.authenticatedUrl)
     await page.getByRole('button', { name: 'AFP 图片策展', exact: true }).click()
-    await page.getByRole('tab', { name: '筛选任务', exact: true }).click()
-    const rows = page.locator('.afp-wb-history-row')
+    const workbench = page.locator('.afp-workbench')
+    const reports = workbench.getByRole('button', { name: /^筛选报告/ })
+    const rows = workbench.locator('.afp-session-item')
+    const showReports = async () => {
+      await reports.waitFor()
+      if (await reports.getAttribute('aria-expanded') === 'false') await reports.click()
+      await rows.first().waitFor()
+    }
+    await showReports()
     await expect.poll(() => rows.count()).toBe(3)
     const activeRow = rows.filter({ hasText: '食物' })
-    await activeRow.getByRole('button', { name: /^报告更多操作/ }).click()
-    await page.getByRole('menuitem', { name: '暂停报告任务', exact: true }).click()
-    await page.getByRole('dialog', { name: '暂停报告任务', exact: true }).getByRole('button', { name: '确认', exact: true }).click()
+    await activeRow.getByRole('button', { name: '停止', exact: true }).click()
     await expect.poll(async () => (await afp.store.readRun(active.runId)).status).toBe('paused')
-    await expect.poll(() => activeRow.textContent()).toContain('已暂停，可继续')
+    await expect.poll(() => activeRow.getAttribute('data-status')).toBe('paused')
+    expect(await activeRow.textContent()).toContain('已暂停')
     connecting = false
-    await expect.poll(() => page.getByRole('dialog', { name: '暂停报告任务', exact: true }).count()).toBe(0)
-    const geometry = await rows.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height))
-    heldHistory = new Promise<void>((resolve) => { releaseHistory = resolve })
-    await page.locator('.afp-wb-history-section').getByRole('button', { name: '刷新状态', exact: true }).click()
-    await expect.poll(() => page.locator('.afp-wb-history-row.is-skeleton').count()).toBe(3)
-    expect(await rows.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height))).toEqual(geometry)
-    heldHistory = undefined; releaseHistory?.()
-    await expect.poll(() => page.locator('.afp-wb-history-row.is-skeleton').count()).toBe(0)
-    await page.getByRole('button', { name: '批量管理报告', exact: true }).click()
-    await page.getByRole('menuitem', { name: '全选当前已加载报告', exact: true }).click()
-    await expect.poll(() => page.getByRole('checkbox', { name: /^选择报告/ }).filter({ visible: true }).count()).toBe(3)
-    expect(await page.getByRole('checkbox', { name: /^选择报告/ }).evaluateAll(elements => elements.every(element => element instanceof HTMLInputElement && element.checked))).toBe(true)
-    await page.getByRole('button', { name: '批量管理报告', exact: true }).click()
-    await page.getByRole('menuitem', { name: '取消全选', exact: true }).click()
-    await activeRow.getByRole('button', { name: /^报告更多操作/ }).click()
+    const geometry = () => rows.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height))
+    const initialGeometry = await geometry()
+    const more = workbench.getByRole('button', { name: '更多操作', exact: true })
+    const refresh = page.getByRole('menuitem', { name: '刷新状态', exact: true })
+    await more.click()
+    await refresh.waitFor()
     await page.keyboard.press('Escape')
-    await expect.poll(() => page.getByRole('menuitem', { name: '删除本地报告', exact: true }).count()).toBe(0)
+    await refresh.waitFor({ state: 'hidden' })
+    heldHistory = new Promise<void>((resolve) => { releaseHistory = resolve })
+    const history = page.waitForRequest(isHistoryRequest)
+    await more.click()
+    await refresh.click()
+    const pending = await history
+    try {
+      expect(await geometry()).toEqual(initialGeometry)
+    } finally {
+      heldHistory = undefined
+      releaseHistory?.()
+    }
+    expect((await pending.response())?.ok()).toBe(true)
+    await expect.poll(geometry).toEqual(initialGeometry)
+    const batch = workbench.getByRole('button', { name: '批量删除', exact: true })
+    const selectAll = workbench.getByRole('button', { name: '全选当前已加载报告', exact: true })
+    const checks = workbench.getByRole('checkbox', { name: /^选择报告/ })
+    await batch.click()
+    await selectAll.click()
+    await expect.poll(() => checks.count()).toBe(3)
+    const allChecked = (checked: boolean) => checks.evaluateAll((elements, expected) =>
+      elements.length === 3 && elements.every(element => element instanceof HTMLInputElement && element.checked === expected), checked)
+    expect(await allChecked(true)).toBe(true)
+    await workbench.getByRole('button', { name: '取消全选', exact: true }).click()
+    expect(await allChecked(false)).toBe(true)
+    await workbench.getByRole('button', { name: '取消', exact: true }).click()
     const artifacts = fileURLToPath(new URL('../../../.artifacts/afp-management-20261010/', import.meta.url))
     await mkdir(artifacts, { recursive: true })
     for (const dark of [false, true]) {
@@ -98,15 +124,23 @@ it('pauses and archives local reports, retains refresh geometry and persists cat
         await page.setViewportSize({ width, height: 960 })
         await page.emulateMedia({ reducedMotion: 'reduce' })
         await page.screenshot({ path: join(artifacts, `reports-${dark ? 'dark' : 'light'}-${width}.png`), fullPage: true })
-        await expect.poll(() => page.locator('.afp-wb-history-list').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+        await expect.poll(() => page.locator('.afp-session-list').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
       }
     }
     await page.setViewportSize({ width: 1440, height: 960 })
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme') })
+    const chooseFood = async () => {
+      const picker = workbench.getByRole('button', { name: '策展 Skill', exact: true })
+      if (!(await picker.innerText()).includes('食物策展')) {
+        await picker.click()
+        await page.getByRole('menuitem', { name: '食物策展', exact: true }).click()
+      }
+    }
+    await chooseFood()
     const manageFood = page.getByRole('button', { name: '管理分类收藏夹 · 食物', exact: true }).filter({ visible: true })
     await manageFood.focus(); await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog', { name: '管理分类收藏夹 · 食物', exact: true })
-    await dialog.getByRole('button', { name: '目标收藏夹', exact: true }).click()
+    await dialog.getByRole('button', { name: '选择收藏夹', exact: true }).click()
     await page.getByRole('menuitem', { name: '私有绑定夹具', exact: true }).click()
     await dialog.getByRole('button', { name: '保存绑定', exact: true }).click()
     await expect.poll(async () => (await afp.store.readBindings('binding-fixture')).values.food?.id).toBe('food-custom')
@@ -117,28 +151,26 @@ it('pauses and archives local reports, retains refresh geometry and persists cat
     await expect.poll(() => dialog.count()).toBe(0)
     await page.reload()
     await page.getByRole('button', { name: 'AFP 图片策展', exact: true }).click()
-    await page.getByRole('tab', { name: '筛选任务', exact: true }).click()
+    await chooseFood()
     await manageFood.click()
     expect(await dialog.getByRole('button', { name: '新增绑定', exact: true }).isEnabled()).toBe(false)
     await page.keyboard.press('Escape')
-    await rows.filter({ hasText: '动物' }).getByRole('button', { name: /^报告更多操作/ }).click()
-    await page.getByRole('menuitem', { name: '删除本地报告', exact: true }).click()
-    await page.getByRole('dialog', { name: '删除本地报告', exact: true }).getByRole('button', { name: '确认', exact: true }).click()
+    await showReports()
+    await rows.filter({ hasText: '动物' }).getByRole('button', { name: '删除', exact: true }).click()
     await expect.poll(() => rows.count()).toBe(2)
     await access(join(afp.store.profile, 'archived-runs', `${older.id}.json`))
-    await expect.poll(() => rows.evaluateAll(elements => elements.every(element => !element.classList.contains('is-skeleton')))).toBe(true)
-    await page.getByRole('button', { name: '批量管理报告', exact: true }).click()
-    await page.getByRole('menuitem', { name: '全选当前已加载报告', exact: true }).click()
-    await page.getByRole('button', { name: '批量管理报告', exact: true }).click()
-    await page.getByRole('menuitem', { name: '删除本地报告', exact: true }).click()
-    await page.getByRole('dialog', { name: '删除本地报告', exact: true }).getByRole('button', { name: '确认', exact: true }).click()
+    await expect.poll(() => workbench.locator('.afp-session-skeleton').count()).toBe(0)
+    await expect.poll(() => rows.locator('.afp-session-open:enabled').count()).toBe(2)
+    await batch.click()
+    await selectAll.click()
+    await workbench.getByRole('button', { name: '删除 (2)', exact: true }).click()
     await expect.poll(() => rows.count()).toBe(0)
     await access(join(afp.store.profile, 'archived-runs', `${next.id}.json`))
     await access(join(afp.store.profile, 'archived-runs', `${active.runId}.json`))
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
     await compareOrRefreshGolden(fileURLToPath(new URL('./expected/afp-debug/management.expected.md', import.meta.url)),
-      JSON.stringify({ pausedCheckpoint: true, archivedReports: 3, remainingReports: 0, manualSkeletonMatchesRows: true,
+      JSON.stringify({ pausedCheckpoint: true, archivedReports: 3, remainingReports: 0, manualRefreshRetainsRows: true,
         batchScope: 'loaded-reports', bindingPersistsAfterReload: null, remoteWrites: 0, menuEscape: true, themes: ['light', 'dark'], widths: [1440, 390] }, null, 2), webSnapshotMode())
   } finally {
     try { await browser.close() } finally { await scaffold.close() }

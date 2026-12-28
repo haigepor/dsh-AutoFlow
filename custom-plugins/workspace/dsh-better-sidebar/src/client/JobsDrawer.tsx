@@ -219,6 +219,7 @@ export function JobsDrawer(props: JobsDrawerProps): ReactNode {
               <div
                 key={job.id}
                 className={css.jobsRow}
+                data-armed={(armed && job.status === 'running') || undefined}
                 data-settled={live ? 'false' : 'true'}
                 data-open={openJobId === job.id ? 'true' : 'false'}
               >

@@ -490,7 +490,7 @@
 .cardArtwork { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--dsw-radius-md); background: var(--dsh-settings-control, var(--dsw-alias-bg-module-platform)); }
 .cardArtwork > svg { width: 32px; height: 32px; }
 .cardCopy { display: flex; flex-direction: column; justify-content: center; min-width: 0; gap: 3px; }
-.groupSub > * + *::before {
+.groupSub > :nth-child(n + 2)::before {
   content: '·';
   padding: 0 6px;
   color: var(--dsw-alias-label-tertiary);

@@ -535,6 +535,7 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({
       data-chat-paging-anchor={grouped && !open || undefined}
       data-quiet-process={grouped && quiet && !logicalMarker || undefined}
       data-step-process data-chat-logical-process={logicalMarker !== undefined || undefined}
+      data-logical-expanded={(logicalMarker !== undefined && open) || undefined}
       data-group-expanded-mode={!grouped || undefined}>
       {!contextOnly && <div ref={headerRef}>
         {logicalMarker === undefined ? (

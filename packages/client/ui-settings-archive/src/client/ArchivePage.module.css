@@ -131,7 +131,8 @@
   }
   .page .danger:hover:not(:disabled) { color: var(--danger-ink); background: var(--danger-hover); }
   .rowActions button:not(.danger, :disabled):hover { color: var(--action-ink); }
-  .toolbar :is(.filter, .pinFilter[aria-pressed='false']):hover:not(:disabled),
+  .toolbar .filter:hover:not(:disabled),
+  .toolbar .pinFilter[aria-pressed='false']:hover:not(:disabled),
   .header button:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
 }
 @container (max-width: 700px) {

@@ -927,7 +927,7 @@
   background: var(--vc-surface);
 }
 
-.vc-sourcing-evidence > div + div,
+.vc-sourcing-evidence > div:nth-of-type(n + 2),
 .vc-sourcing-session-footer,
 .vc-sourcing-inspector-rules {
   border-block-start: 0.5px solid var(--vc-hairline);
@@ -1239,7 +1239,7 @@
 }
 
 @container vc-policy (max-width: 720px) {
-  .vc-policy-rules-sheet > li + li {
+  .vc-policy-rules-sheet > li:nth-of-type(n + 2) {
     border-block-start: 0.5px solid var(--vc-hairline);
   }
 }
@@ -1333,7 +1333,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.vc-dialog > :last-child:not(:first-child) {
+.vc-dialog > :last-child:nth-child(n + 2) {
   border-top: 0.5px solid var(--vc-hairline);
   background: var(--vc-rail);
 }
@@ -1355,7 +1355,7 @@
 }
 
 .vc-direct-delete-records h3,
-.vc-direct-delete-list li + li,
+.vc-direct-delete-list li:nth-of-type(n + 2),
 .vc-reference-editor-history,
 .vc-sourcing-execution-modal > :last-child,
 .vc-sourcing-execution-list {

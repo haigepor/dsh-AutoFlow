@@ -24,7 +24,6 @@
   },
   "packages/client/ui-session-panel/src/client/SessionPanel.module.css": {
     "has-outside-subject": {
-      ".head:hover:has(:scope > .grip) > .actions": 1,
       ".panel :where([data-session-panel-row] > [data-row-part=\"body\"]:has([data-row-part=\"detail\"]) > [data-row-part=\"icon\"])": 1
     }
   },
