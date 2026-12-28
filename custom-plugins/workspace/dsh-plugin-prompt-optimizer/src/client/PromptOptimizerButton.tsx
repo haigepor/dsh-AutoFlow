@@ -44,34 +44,58 @@ export function resolveCopy(): PromptOptimizerCopy {
   }
 }
 
-// A 14px button radius plus 4px of clear space. Both shoulders meet the arc tangentially.
+// The 18px arc shares the button's center (width - 24, 20). Short tangents
+// separate it from the two equal shoulders so the curve doesn't pinch.
+const corner = ' c10 0 15.5 5.5 15.5 15.5 v4 a18 18 0 0 0 18 18 h8 c10 0 15.5 5.5 15.5 15.5'
+const cornerWidth = 57.5
+
 function outline(width: number, height: number): string {
-  return 'M22 .5 H' + (width - 52)
-    + ' c12 0 17.5 5 17.5 15.5 a18.5 18.5 0 0 0 18.5 18.5 c10.5 0 15.5 5.5 15.5 17.5'
+  return 'M22 .5 H' + (width - cornerWidth) + corner
     + ' V' + (height - 22)
     + ' a21.5 21.5 0 0 1 -21.5 21.5 H22 a21.5 21.5 0 0 1 -21.5 -21.5 V22 A21.5 21.5 0 0 1 22 .5Z'
+}
+
+// Only a bar touching the input continues behind the disc.
+function adjoiningBar(card: DOMRect, seat: Element): DOMRect | undefined {
+  for (const bar of seat.querySelectorAll('[data-composer-context], [data-hero-workspace-row]')) {
+    const bounds = bar.getBoundingClientRect()
+    if (bounds.height === 0 || bounds.bottom < card.top || bounds.top >= card.top) continue
+    return bounds
+  }
 }
 
 function CornerOutline() {
   const clip = useId()
   const svg = useRef<SVGSVGElement>(null)
+  const backing = useRef<SVGPathElement>(null)
   useLayoutEffect(() => {
     const element = svg.current
     const card = element?.closest<HTMLElement>('[data-composer-card]')
-    if (!element || !card) return
-    const paths = element.querySelectorAll('path')
-    const resize = (width: number, height: number) => {
-      const d = outline(width, height)
-      element.setAttribute('height', String(height))
+    const fill = backing.current
+    if (!element || !card || !fill) return
+    const seat = card.closest('[data-composer-seat]')
+    const paths = element.querySelectorAll('clipPath path, path[stroke]')
+    const resize = () => {
+      const bounds = card.getBoundingClientRect()
+      const d = outline(bounds.width, bounds.height)
+      const bar = seat && adjoiningBar(bounds, seat)
+      element.setAttribute('height', String(bounds.height))
+      if (bar) {
+        // Overlap the bar by one pixel to avoid a seam at fractional zoom.
+        fill.setAttribute('d', 'M' + (bounds.width - cornerWidth) + ' .5' + corner + ' V-1 H' + (bounds.width - cornerWidth) + 'Z')
+        fill.style.setProperty('--dsh-po-bar-inset', (bounds.right - bar.right) + 'px')
+      } else {
+        fill.removeAttribute('d')
+      }
       for (const path of paths) path.setAttribute('d', d)
     }
-    resize(card.offsetWidth, card.offsetHeight)
+    resize()
     card.style.setProperty('--dsh-po-clip', 'url("#' + clip + '")')
-    const observer = new ResizeObserver(([entry]) => {
-      const box = entry.borderBoxSize[0]
-      resize(box.inlineSize, box.blockSize)
-    })
+    const observer = new ResizeObserver(resize)
     observer.observe(card, { box: 'border-box' })
+    if (seat) observer.observe(seat)
+    const context = seat?.querySelector('[data-composer-context]')
+    if (context) observer.observe(context)
     return () => {
       observer.disconnect()
       card.style.removeProperty('--dsh-po-clip')
@@ -80,6 +104,7 @@ function CornerOutline() {
   return (
     <svg ref={svg} className="dsh-po-outline" width="100%" aria-hidden="true">
       <defs><clipPath id={clip}><path /></clipPath></defs>
+      <path ref={backing} className="dsh-po-backing" />
       <path fill="none" stroke="currentColor" />
     </svg>
   )
@@ -87,22 +112,22 @@ function CornerOutline() {
 
 type Status = 'idle' | 'working' | 'done' | 'restored' | 'error'
 
-function ActionIcon({ status, preview }: { status: Status; preview: boolean }): ReactNode {
-  const undo = status === 'restored' || (status === 'done' && preview)
+function ActionIcon({ status, undo }: { status: Status; undo: boolean }): ReactNode {
   return (
-    <svg className="dsh-po-symbol" width="17" height="17" viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" aria-hidden>
-      {status === 'working' && (preview
-        ? <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
-        : <path className="dsh-po-star" fill="currentColor" stroke="none"
-            d="M11 3Q12 12 20 13Q12 14 11 23Q10 14 2 13Q10 12 11 3M19 0Q19.5 4 23 5Q19.5 6 19 10Q18.5 6 15 5Q18.5 4 19 0" />)}
-      {undo && <path d="M9 4 3 10l6 6M3 10h10a7 7 0 0 1 7 7v2" />}
-      {status === 'done' && !undo && <path className="dsh-po-check" pathLength="1" d="m4 12 5 5L20 6" />}
-      {status === 'error' && <path d="M4 5v6h6M4 11a8 8 0 1 1 2 7" />}
+    <svg className="dsh-po-symbol" width="24" height="24" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" aria-hidden>
+      {status === 'working' && <>
+        <circle cx="12" cy="12" r="10" strokeWidth="1.5" opacity=".16" />
+        <circle className="dsh-po-ring" cx="12" cy="12" r="10" strokeWidth="1.5" pathLength="100" strokeDasharray="27 23" />
+        <rect x="9" y="9" width="6" height="6" rx="1.2" fill="currentColor" stroke="none" />
+      </>}
+      {undo && <path className="dsh-po-undo" d="M9 6 5.5 9.5 9 13M6 9.5h8a4 4 0 0 1 0 8h-2" />}
+      {status === 'done' && !undo && <path className="dsh-po-check" pathLength="1" d="m6.5 12.5 3.5 3.4 7.5-8" strokeWidth="2.1" />}
+      {status === 'error' && <path d="M5.5 6v4h4M6 10a6 6 0 1 1 1 6" />}
       {status === 'idle' && <>
-        <path d="m3.5 18.5 12-12 2 2-12 12zM12.5 9.5l2 2" strokeWidth="1.65" />
+        <path d="m6.2 17.8 8.3-8.3" strokeWidth="2.4" />
         <path fill="currentColor" stroke="none"
-          d="M7 1Q7.5 5 11 6Q7.5 6.5 7 11Q6.5 6.5 3 6Q6.5 5 7 1M18 12Q18.5 16 22 17Q18.5 17.5 18 22Q17.5 17.5 14 17Q17.5 16 18 12M20 1l.8 2.2L23 4l-2.2.8L20 7l-.8-2.2L17 4l2.2-.8Z" />
+          d="M16.8 3.3Q17.2 6.4 20.3 6.8Q17.2 7.2 16.8 10.3Q16.4 7.2 13.3 6.8Q16.4 6.4 16.8 3.3M8 5Q8.3 7.2 10.5 7.5Q8.3 7.8 8 10Q7.7 7.8 5.5 7.5Q7.7 7.2 8 5M16.5 13Q16.8 15.2 19 15.5Q16.8 15.8 16.5 18Q16.2 15.8 14 15.5Q16.2 15.2 16.5 13" />
       </>}
     </svg>
   )
@@ -131,7 +156,7 @@ export function PromptOptimizerButton({ sessionId, useInput, inputActions }: Pro
   const [result, setResult] = useState<Result>()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<'restored' | 'cancelled' | 'unchanged'>()
-  const [preview, setPreview] = useState<Status>()
+  const [previewUndo, setPreviewUndo] = useState(false)
   const request = useRef<AbortController | null>(null)
   const copy = resolveCopy()
   const empty = draft.trim() === ''
@@ -147,7 +172,7 @@ export function PromptOptimizerButton({ sessionId, useInput, inputActions }: Pro
   // Editing, sending or leaving the draft invalidates both pending writes and undo.
   useLayoutEffect(() => {
     setBusy(false)
-    setPreview(undefined)
+    setPreviewUndo(false)
     setResult(current => current?.status === 'done' && current.optimized === draft ? current : undefined)
     return () => {
       request.current?.abort()
@@ -218,7 +243,7 @@ export function PromptOptimizerButton({ sessionId, useInput, inputActions }: Pro
   }, [])
 
   const activate = () => {
-    setPreview(undefined)
+    setPreviewUndo(false)
     if (result?.status === 'done' && draft === result.optimized) {
       inputActions.setDraft(result.original)
       setResult(undefined)
@@ -237,9 +262,9 @@ export function PromptOptimizerButton({ sessionId, useInput, inputActions }: Pro
       <CornerOutline />
       <Tooltip label={label} side="top" delayMs={250}>
         <button type="button" className="dsh-po-btn" data-state={status} aria-label={label}
-          onPointerEnter={() => { setPreview(status) }} onPointerLeave={() => { setPreview(undefined) }}
+          onPointerEnter={() => { setPreviewUndo(status === 'done') }} onPointerLeave={() => { setPreviewUndo(false) }}
           aria-keyshortcuts="Alt+Shift+O" disabled={disabled} onClick={activate}>
-          <ActionIcon status={status} preview={preview === status} />
+          <ActionIcon status={status} undo={status === 'restored' || (status === 'done' && previewUndo)} />
         </button>
       </Tooltip>
       <span className={notice === 'unchanged' ? 'dsh-po-notice' : 'dsh-po-live'} role="status">{notice !== undefined ? copy[notice] : status !== 'idle' && label}</span>

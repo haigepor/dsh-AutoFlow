@@ -43,12 +43,56 @@ it.skipIf(webSnapshotMode() === 'record')('keeps a rewrite in the composer and r
         const bounds = await card.boundingBox()
         const corner = await action.boundingBox()
         if (!bounds || !corner) throw new Error('Composer action missing')
-        expect(corner.y - bounds.y).toBeCloseTo(2, 0)
-        expect(bounds.x + bounds.width - corner.x - corner.width).toBeCloseTo(2, 0)
-        await action.click()
+        expect(corner.width).toBe(24)
+        expect(corner.height).toBe(24)
+        expect(corner.y - bounds.y).toBeCloseTo(8, 0)
+        expect(bounds.x + bounds.width - corner.x - corner.width).toBeCloseTo(12, 0)
+        const backing = card.locator('.dsh-po-backing')
+        const workspace = page.locator('[data-hero-workspace-row]:visible')
+        await workspace.waitFor()
+        expect(await backing.evaluate(path => getComputedStyle(path).fill))
+          .toBe(await workspace.evaluate(row => getComputedStyle(row).backgroundColor))
+        expect(await backing.evaluate((path) => {
+          if (!(path instanceof SVGGeometryElement)) return false
+          const box = path.closest('[data-composer-card]')!.getBoundingClientRect()
+          const at = (y: number) => path.isPointInFill(new DOMPoint(box.width - 24, y))
+          return at(0) && at(20) && !at(42)
+        })).toBe(true)
+        const outline = card.locator('.dsh-po-outline > path[stroke]')
+        const idlePath = await outline.getAttribute('d')
+        // The cutout should clear the button equally at the sides and diagonal.
+        const clearances = await outline.evaluate((path) => {
+          if (!(path instanceof SVGGeometryElement)) throw new Error('Missing outline')
+          const x = path.closest('[data-composer-card]')!.getBoundingClientRect().width - 24
+          return [0, Math.PI / 4, Math.PI / 2].map((angle) => {
+            const inside = (r: number) => path.isPointInFill(new DOMPoint(x - r * Math.cos(angle), 20 + r * Math.sin(angle)))
+            return !inside(17.5) && inside(18.5)
+          })
+        })
+        expect(clearances).toEqual([true, true, true])
+        // Hold the request, not the response, so even instant replay exposes the cancel control.
+        const pending = Promise.withResolvers<undefined>()
+        await page.route('**/prompt-optimizer/api/optimize', async (route) => {
+          await pending.promise
+          await route.continue()
+        }, { times: 1 })
+        try {
+          await action.click()
+          await action.locator('.dsh-po-ring').waitFor()
+          expect(await action.locator('rect').isVisible()).toBe(true)
+          await page.mouse.move(0, 0)
+          expect(await action.locator('rect').isVisible()).toBe(true)
+          expect(await outline.getAttribute('d')).toBe(idlePath)
+        } finally {
+          pending.resolve(undefined)
+        }
         await page.locator('.dsh-po-btn:is([data-state="done"],[data-state="error"])').waitFor({ timeout: 15_000 })
         expect(await action.getAttribute('data-state')).toBe('done')
         expect(await editor.textContent()).toBe(optimized)
+        await action.locator('.dsh-po-check').waitFor()
+        await action.hover()
+        await action.locator('.dsh-po-undo').waitFor()
+        expect(await outline.getAttribute('d')).toBe(idlePath)
         await action.click()
         expect(await editor.textContent()).toBe(original)
 

@@ -38,8 +38,8 @@
       "id": "composer-corner",
       "category": "improvements",
       "text": {
-        "en": "Optimize a draft with the wand in the upper-right corner of the composer. The rewrite uses recent corrections. Click the progress ring to cancel or the check mark to restore your draft.",
-        "zh-CN": "点击输入框右上角的魔杖，结合最近的对话和更正优化草稿。点击进度环可取消，点击对勾可恢复原文。"
+        "en": "Optimize a draft with the wand in the upper-right corner of the composer. The rewrite uses recent corrections. Click the square in the progress ring to cancel. After a rewrite, hover over the check mark and click the undo arrow to restore your draft.",
+        "zh-CN": "点击输入框右上角的魔杖，结合最近的对话和更正优化草稿。点击进度环中的方块可取消优化。优化完成后，将鼠标移到对勾上，点击撤销箭头即可恢复原文。"
       }
     },
     {

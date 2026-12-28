@@ -56,29 +56,49 @@ function resolveCopy() {
     failed: "Optimization failed. Click to retry"
   };
 }
+var corner = " c10 0 15.5 5.5 15.5 15.5 v4 a18 18 0 0 0 18 18 h8 c10 0 15.5 5.5 15.5 15.5";
+var cornerWidth = 57.5;
 function outline(width, height) {
-  return "M22 .5 H" + (width - 52) + " c12 0 17.5 5 17.5 15.5 a18.5 18.5 0 0 0 18.5 18.5 c10.5 0 15.5 5.5 15.5 17.5 V" + (height - 22) + " a21.5 21.5 0 0 1 -21.5 21.5 H22 a21.5 21.5 0 0 1 -21.5 -21.5 V22 A21.5 21.5 0 0 1 22 .5Z";
+  return "M22 .5 H" + (width - cornerWidth) + corner + " V" + (height - 22) + " a21.5 21.5 0 0 1 -21.5 21.5 H22 a21.5 21.5 0 0 1 -21.5 -21.5 V22 A21.5 21.5 0 0 1 22 .5Z";
+}
+function adjoiningBar(card, seat) {
+  for (const bar of seat.querySelectorAll("[data-composer-context], [data-hero-workspace-row]")) {
+    const bounds = bar.getBoundingClientRect();
+    if (bounds.height === 0 || bounds.bottom < card.top || bounds.top >= card.top) continue;
+    return bounds;
+  }
 }
 function CornerOutline() {
   const clip = (0, import_react.useId)();
   const svg = (0, import_react.useRef)(null);
+  const backing = (0, import_react.useRef)(null);
   (0, import_react.useLayoutEffect)(() => {
     const element = svg.current;
     const card = element?.closest("[data-composer-card]");
-    if (!element || !card) return;
-    const paths = element.querySelectorAll("path");
-    const resize = (width, height) => {
-      const d = outline(width, height);
-      element.setAttribute("height", String(height));
+    const fill = backing.current;
+    if (!element || !card || !fill) return;
+    const seat = card.closest("[data-composer-seat]");
+    const paths = element.querySelectorAll("clipPath path, path[stroke]");
+    const resize = () => {
+      const bounds = card.getBoundingClientRect();
+      const d = outline(bounds.width, bounds.height);
+      const bar = seat && adjoiningBar(bounds, seat);
+      element.setAttribute("height", String(bounds.height));
+      if (bar) {
+        fill.setAttribute("d", "M" + (bounds.width - cornerWidth) + " .5" + corner + " V-1 H" + (bounds.width - cornerWidth) + "Z");
+        fill.style.setProperty("--dsh-po-bar-inset", bounds.right - bar.right + "px");
+      } else {
+        fill.removeAttribute("d");
+      }
       for (const path of paths) path.setAttribute("d", d);
     };
-    resize(card.offsetWidth, card.offsetHeight);
+    resize();
     card.style.setProperty("--dsh-po-clip", 'url("#' + clip + '")');
-    const observer = new ResizeObserver(([entry]) => {
-      const box = entry.borderBoxSize[0];
-      resize(box.inlineSize, box.blockSize);
-    });
+    const observer = new ResizeObserver(resize);
     observer.observe(card, { box: "border-box" });
+    if (seat) observer.observe(seat);
+    const context = seat?.querySelector("[data-composer-context]");
+    if (context) observer.observe(context);
     return () => {
       observer.disconnect();
       card.style.removeProperty("--dsh-po-clip");
@@ -86,45 +106,41 @@ function CornerOutline() {
   }, [clip]);
   return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { ref: svg, className: "dsh-po-outline", width: "100%", "aria-hidden": "true", children: [
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("clipPath", { id: clip, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {}) }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { ref: backing, className: "dsh-po-backing" }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: "none", stroke: "currentColor" })
   ] });
 }
-function ActionIcon({ status, preview }) {
-  const undo = status === "restored" || status === "done" && preview;
+function ActionIcon({ status, undo }) {
   return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
     "svg",
     {
       className: "dsh-po-symbol",
-      width: "17",
-      height: "17",
+      width: "24",
+      height: "24",
       viewBox: "0 0 24 24",
       fill: "none",
       stroke: "currentColor",
       strokeLinecap: "round",
       strokeLinejoin: "round",
-      strokeWidth: "2",
+      strokeWidth: "1.7",
       "aria-hidden": true,
       children: [
-        status === "working" && (preview ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "7", y: "7", width: "10", height: "10", rx: "2", fill: "currentColor", stroke: "none" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-          "path",
-          {
-            className: "dsh-po-star",
-            fill: "currentColor",
-            stroke: "none",
-            d: "M11 3Q12 12 20 13Q12 14 11 23Q10 14 2 13Q10 12 11 3M19 0Q19.5 4 23 5Q19.5 6 19 10Q18.5 6 15 5Q18.5 4 19 0"
-          }
-        )),
-        undo && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M9 4 3 10l6 6M3 10h10a7 7 0 0 1 7 7v2" }),
-        status === "done" && !undo && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { className: "dsh-po-check", pathLength: "1", d: "m4 12 5 5L20 6" }),
-        status === "error" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 5v6h6M4 11a8 8 0 1 1 2 7" }),
+        status === "working" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "10", strokeWidth: "1.5", opacity: ".16" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { className: "dsh-po-ring", cx: "12", cy: "12", r: "10", strokeWidth: "1.5", pathLength: "100", strokeDasharray: "27 23" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "9", y: "9", width: "6", height: "6", rx: "1.2", fill: "currentColor", stroke: "none" })
+        ] }),
+        undo && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { className: "dsh-po-undo", d: "M9 6 5.5 9.5 9 13M6 9.5h8a4 4 0 0 1 0 8h-2" }),
+        status === "done" && !undo && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { className: "dsh-po-check", pathLength: "1", d: "m6.5 12.5 3.5 3.4 7.5-8", strokeWidth: "2.1" }),
+        status === "error" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5.5 6v4h4M6 10a6 6 0 1 1 1 6" }),
         status === "idle" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m3.5 18.5 12-12 2 2-12 12zM12.5 9.5l2 2", strokeWidth: "1.65" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m6.2 17.8 8.3-8.3", strokeWidth: "2.4" }),
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
             "path",
             {
               fill: "currentColor",
               stroke: "none",
-              d: "M7 1Q7.5 5 11 6Q7.5 6.5 7 11Q6.5 6.5 3 6Q6.5 5 7 1M18 12Q18.5 16 22 17Q18.5 17.5 18 22Q17.5 17.5 14 17Q17.5 16 18 12M20 1l.8 2.2L23 4l-2.2.8L20 7l-.8-2.2L17 4l2.2-.8Z"
+              d: "M16.8 3.3Q17.2 6.4 20.3 6.8Q17.2 7.2 16.8 10.3Q16.4 7.2 13.3 6.8Q16.4 6.4 16.8 3.3M8 5Q8.3 7.2 10.5 7.5Q8.3 7.8 8 10Q7.7 7.8 5.5 7.5Q7.7 7.2 8 5M16.5 13Q16.8 15.2 19 15.5Q16.8 15.8 16.5 18Q16.2 15.8 14 15.5Q16.2 15.2 16.5 13"
             }
           )
         ] })
@@ -138,7 +154,7 @@ function PromptOptimizerButton({ sessionId, useInput, inputActions }) {
   const [result, setResult] = (0, import_react.useState)();
   const [busy, setBusy] = (0, import_react.useState)(false);
   const [notice, setNotice] = (0, import_react.useState)();
-  const [preview, setPreview] = (0, import_react.useState)();
+  const [previewUndo, setPreviewUndo] = (0, import_react.useState)(false);
   const request = (0, import_react.useRef)(null);
   const copy = resolveCopy();
   const empty = draft.trim() === "";
@@ -155,7 +171,7 @@ function PromptOptimizerButton({ sessionId, useInput, inputActions }) {
   }, [notice]);
   (0, import_react.useLayoutEffect)(() => {
     setBusy(false);
-    setPreview(void 0);
+    setPreviewUndo(false);
     setResult((current) => current?.status === "done" && current.optimized === draft ? current : void 0);
     return () => {
       request.current?.abort();
@@ -224,7 +240,7 @@ function PromptOptimizerButton({ sessionId, useInput, inputActions }) {
     };
   }, []);
   const activate = () => {
-    setPreview(void 0);
+    setPreviewUndo(false);
     if (result?.status === "done" && draft === result.optimized) {
       inputActions.setDraft(result.original);
       setResult(void 0);
@@ -244,15 +260,15 @@ function PromptOptimizerButton({ sessionId, useInput, inputActions }) {
         "data-state": status,
         "aria-label": label,
         onPointerEnter: () => {
-          setPreview(status);
+          setPreviewUndo(status === "done");
         },
         onPointerLeave: () => {
-          setPreview(void 0);
+          setPreviewUndo(false);
         },
         "aria-keyshortcuts": "Alt+Shift+O",
         disabled,
         onClick: activate,
-        children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ActionIcon, { status, preview: preview === status })
+        children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ActionIcon, { status, undo: status === "restored" || status === "done" && previewUndo })
       }
     ) }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: notice === "unchanged" ? "dsh-po-notice" : "dsh-po-live", role: "status", children: notice !== void 0 ? copy[notice] : status !== "idle" && label })
@@ -260,7 +276,7 @@ function PromptOptimizerButton({ sessionId, useInput, inputActions }) {
 }
 
 // src/client/styles.css
-var styles_default = '[data-composer-card]:has(> [data-composer-overlay] .dsh-po-outline) {\n  --dsh-composer-corner-inset: 32px;\n}\n\n[data-composer-card]:has(> [data-composer-overlay] .dsh-po-outline)::before {\n  clip-path: var(--dsh-po-clip);\n}\n\n.dsh-po-outline {\n  position: absolute;\n  inset: 0 0 auto;\n  pointer-events: none;\n  color: var(--dsw-elevation-stroke-color);\n}\n\n.dsh-po-btn {\n  position: absolute;\n  z-index: 1;\n  top: 2px;\n  right: 2px;\n  display: grid;\n  place-items: center;\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  border: 0;\n  border-radius: 50%;\n  corner-shape: round;\n  color: var(--dsw-alias-state-business-primary);\n  background: color-mix(in srgb, currentColor 7%, var(--dsw-alias-bg-layer-2));\n  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 9%, transparent);\n  cursor: pointer;\n  transition: background-color 180ms ease, color 180ms ease;\n}\n\n/* Preserve the original hit area even with the smaller visible control. */\n.dsh-po-btn::before {\n  content: "";\n  position: absolute;\n  inset: -2px;\n  border-radius: inherit;\n  corner-shape: round;\n}\n\n.dsh-po-btn:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n\n.dsh-po-btn:focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: 1px;\n}\n\n.dsh-po-btn[data-state="working"]::after {\n  content: "";\n  position: absolute;\n  inset: 0;\n  border-radius: inherit;\n  corner-shape: round;\n  background: conic-gradient(from 25deg, transparent 12%, currentColor 97%, transparent);\n  mask: radial-gradient(closest-side, transparent calc(100% - 1.8px), black calc(100% - 1.2px));\n}\n\n.dsh-po-btn[data-state="done"] {\n  color: var(--dsw-alias-state-success-primary);\n}\n\n.dsh-po-btn[data-state="error"] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dsh-po-btn:hover:not(:disabled) {\n    background: color-mix(in srgb, currentColor 13%, var(--dsw-alias-bg-layer-2));\n  }\n}\n\n.dsh-po-notice {\n  position: absolute;\n  right: 0;\n  bottom: 6px;\n  padding: 4px 10px;\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-3);\n  box-shadow: var(--dsw-elevation-soft);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  pointer-events: none;\n}\n\n.dsh-po-live {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n}\n\n@keyframes dsh-po-spin {\n  to { transform: rotate(360deg); }\n}\n\n@keyframes dsh-po-pulse {\n  50% { opacity: 0.72; transform: scale(0.85); }\n}\n\n@keyframes dsh-po-draw {\n  from { stroke-dashoffset: 1; }\n  to { stroke-dashoffset: 0; }\n}\n\n@media (prefers-reduced-motion: no-preference) {\n  .dsh-po-btn[data-state="working"]::after {\n    animation: dsh-po-spin 1.25s linear infinite;\n  }\n\n  .dsh-po-star {\n    transform-origin: center;\n    animation: dsh-po-pulse 1.6s ease-in-out infinite;\n  }\n\n  .dsh-po-check {\n    stroke-dasharray: 1;\n    animation: dsh-po-draw 260ms ease-out;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .dsh-po-btn { transition: none; }\n}\n';
+var styles_default = '[data-composer-card]:has(> [data-composer-overlay] .dsh-po-outline) {\n  --dsh-composer-corner-inset: 40px;\n}\n\n[data-composer-card]:has(> [data-composer-overlay] .dsh-po-outline)::before {\n  clip-path: var(--dsh-po-clip);\n}\n\n.dsh-po-outline {\n  position: absolute;\n  inset: 0 0 auto;\n  overflow: visible;\n  pointer-events: none;\n  color: var(--dsw-elevation-stroke-color);\n}\n\n/* Extend the bar behind the button without shifting its controls. */\n[data-composer-seat]:has(.dsh-po-outline) {\n  --dsh-po-bar-color: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base));\n  --dsh-po-bar-extension: 6px;\n}\n\n:is([data-hero-workspace-row], [data-composer-context]):has(~ * .dsh-po-outline) {\n  box-shadow: var(--dsh-po-bar-extension) 0 var(--dsh-po-bar-color);\n}\n\n.dsh-po-backing {\n  fill: var(--dsh-po-bar-color);\n  clip-path: inset(-1px calc(var(--dsh-po-bar-inset) - var(--dsh-po-bar-extension)) 0 0) view-box;\n}\n\n.dsh-po-btn {\n  position: absolute;\n  z-index: 1;\n  top: 8px;\n  right: 12px;\n  display: grid;\n  place-items: center;\n  width: 24px;\n  height: 24px;\n  padding: 0;\n  border: 0;\n  border-radius: 50%;\n  corner-shape: round;\n  color: var(--dsw-alias-state-business-primary);\n  background: color-mix(in srgb, currentColor 4%, var(--dsw-alias-bg-layer-2));\n  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);\n  cursor: pointer;\n  transition: background-color 180ms ease, color 180ms ease;\n}\n\n/* Preserve the original hit area even with the smaller visible control. */\n.dsh-po-btn::before {\n  content: "";\n  position: absolute;\n  inset: -4px;\n  border-radius: inherit;\n  corner-shape: round;\n}\n\n.dsh-po-btn:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n\n.dsh-po-btn:focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: 1px;\n}\n\n.dsh-po-ring {\n  transform-origin: center;\n  transform: rotate(-90deg);\n}\n\n.dsh-po-btn[data-state="error"] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dsh-po-btn:hover:not(:disabled) {\n    background: color-mix(in srgb, currentColor 12%, var(--dsw-alias-bg-layer-2));\n  }\n}\n\n.dsh-po-notice {\n  position: absolute;\n  right: 0;\n  bottom: 6px;\n  padding: 4px 10px;\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-3);\n  box-shadow: var(--dsw-elevation-soft);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  pointer-events: none;\n}\n\n.dsh-po-live {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n}\n\n@keyframes dsh-po-spin {\n  to { transform: rotate(270deg); }\n}\n\n@keyframes dsh-po-return {\n  from { opacity: 0; transform: translateX(2px); }\n  to { opacity: 1; transform: translateX(0); }\n}\n\n@keyframes dsh-po-draw {\n  from { stroke-dashoffset: 1; }\n  to { stroke-dashoffset: 0; }\n}\n\n@media (prefers-reduced-motion: no-preference) {\n  .dsh-po-ring {\n    animation: dsh-po-spin 1.1s linear infinite;\n  }\n\n  .dsh-po-undo {\n    animation: dsh-po-return 140ms ease-out;\n  }\n\n  .dsh-po-check {\n    stroke-dasharray: 1;\n    animation: dsh-po-draw 260ms ease-out;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .dsh-po-btn { transition: none; }\n}\n';
 
 // src/client/index.ts
 var name = "prompt-optimizer";
