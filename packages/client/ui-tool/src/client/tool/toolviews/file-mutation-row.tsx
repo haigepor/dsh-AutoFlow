@@ -68,6 +68,7 @@ export function FileMutationRow({
       diff={diff}
       state={model.state}
       filePath={model.filePath}
+      resolveFilePath={resolveFilePath}
       fileTargets={model.fileTargets}
       fileTargetContextMenuProps={fileTargetContextMenuProps}
       onOpenFile={openFile}

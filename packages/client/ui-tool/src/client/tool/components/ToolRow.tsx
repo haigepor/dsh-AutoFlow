@@ -88,6 +88,8 @@ export interface ToolRowProps {
    * the summary opens that path through the owner's file-preview callback.
    */
   filePath?: string | undefined
+  /** Resolve the full target for a file-mutation hover without changing what the link opens. */
+  resolveFilePath?: ((path: string) => string) | undefined
   /** 1-based line the call was about; absent = open the file at its beginning. */
   filePathLine?: number | undefined
   /** Open the path (already cwd-resolved), landing on `filePathLine` when given. */
@@ -121,17 +123,19 @@ function stopLinkClick(event: MouseEvent<HTMLAnchorElement>): void {
 interface FileTargetLinkProps {
   label: string
   path: string
+  title: string | undefined
   onOpenFile: (path: string, options?: OpenFileOptions) => void
   contextMenuProps: ContextMenuTriggerProps | undefined
   onLinkKeyDown: (event: KeyboardEvent<HTMLElement>) => void
 }
 
 /** One openable file inside a multi-file summary; activating it never toggles the row. */
-function FileTargetLink({ label, path, onOpenFile, contextMenuProps, onLinkKeyDown }: FileTargetLinkProps) {
+function FileTargetLink({ label, path, onOpenFile, contextMenuProps, onLinkKeyDown, title }: FileTargetLinkProps) {
   return (
     <button
       type="button"
       className={css.fileTargetLink}
+      title={title}
       {...contextMenuProps}
       onClick={(event) => {
         event.stopPropagation()
@@ -192,6 +196,7 @@ export const ToolRow = memo(function ToolRow({
   details,
   state,
   filePath,
+  resolveFilePath,
   filePathLine,
   onOpenFile,
   fileContextMenuProps, urlContextMenuProps, fileTargets, fileTargetContextMenuProps,
@@ -277,6 +282,7 @@ export const ToolRow = memo(function ToolRow({
                 <FileTargetLink
                   label={target.label}
                   path={target.filePath}
+                  title={resolveFilePath?.(target.filePath)}
                   onOpenFile={openTarget}
                   contextMenuProps={fileTargetContextMenuProps?.(target.filePath)}
                   onLinkKeyDown={summaryLinkKeyDown}
@@ -289,6 +295,7 @@ export const ToolRow = memo(function ToolRow({
         <button
           type="button"
           className={css.fileLink}
+          title={filePath && resolveFilePath?.(filePath)}
           {...fileContextMenuProps}
           onClick={openFile}
           onKeyDown={(event) => {
@@ -335,7 +342,7 @@ export const ToolRow = memo(function ToolRow({
       )}
     </>
   ), [summaryLinkKeyDown, fileContextMenuProps, urlContextMenuProps, linkHref, openFile, fileTargets, openTarget,
-    fileTargetContextMenuProps, state, suffix, totals, summaryText, exitLabel])
+    fileTargetContextMenuProps, filePath, resolveFilePath, state, suffix, totals, summaryText, exitLabel])
   const expandedContent = useMemo(() => open ? (
     <div className={clsx(css.bodyWrap, detailsBody !== null && css.detailsBodyWrap)}>
       {askQuestionBody !== null

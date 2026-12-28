@@ -43,10 +43,10 @@ export function commandStatus(tool: ToolCallBlock): ReturnType<typeof parseShell
 /** Derive group titles from completed tool results in event order.
  * @param nodes - ordered group members.
  * @param classify - tool category lookup.
+ * @param fileCount - distinct paths from successful mutations in this group.
  * @returns optional title evidence.
  */
-export function processRecap(nodes: readonly ChatNode[], classify: (name: string) => RunningProcessActivity): Recap {
-  const files = new Set<string>()
+export function processRecap(nodes: readonly ChatNode[], classify: (name: string) => RunningProcessActivity, fileCount: number): Recap {
   const tasks = new Set<Task>()
   let changedAfterTest = false
   let count = 0
@@ -87,17 +87,15 @@ export function processRecap(nodes: readonly ChatNode[], classify: (name: string
     }
     if (!error && (kind === 'write' || kind === 'edit')) {
       changedAfterTest = true
-      const path = tool.args.text('file_path') ?? tool.args.text('path')
-      if (path) files.add(path)
     }
     if (!error && /^mcp__.+__search_code$/.test(tool.name)) searched = true
   }
   if (failedCommands.size) return { outcome: 'failed' }
   if (test && !changedAfterTest) {
-    const outcome = uncertified || background ? 'tested' : test === 'passed' && files.size ? 'editedTested' : test
-    return { outcome, amount: files.size }
+    const outcome = uncertified || background ? 'tested' : test === 'passed' && fileCount ? 'editedTested' : test
+    return { outcome, amount: fileCount }
   }
-  if (files.size && [...tasks].every(task => task === 'write' || task === 'edit')) return { outcome: 'files', amount: files.size }
+  if (fileCount && [...tasks].every(task => task === 'write' || task === 'edit')) return { outcome: 'files', amount: fileCount }
   if (searched && tasks.size === 1) return { outcome: 'integrationSearch' }
   if (tasks.size === 1 && tasks.has('jobs')) return { outcome: 'jobs' }
   if (count && count === background && tasks.size === 1 && !tasks.has('jobs')) return { outcome: 'background' }

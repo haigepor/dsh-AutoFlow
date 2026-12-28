@@ -3,8 +3,9 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState,
 import {
   IconCheckCircleOutlineRegular, IconClockOutlineRegular, IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular,
-  IconPluginPinwheelOutlineRegular, LinkIconRegular, TextShimmer,
+  IconPluginPinwheelOutlineRegular, LinkIconRegular, TextShimmer, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { pathPartsOf, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { LogicalProcessSection, ProcessActivity, ProcessGroupData, ProcessSymbol, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatStoreState } from '../contract/store.ts'
@@ -30,10 +31,25 @@ type ChatGroupSeatProps = SeatProps & Pick<ChatFlowSlotProps, 'renderFactorySlot
   readonly useGroupHeaderAction: ChatFlowSlotProps['useGroupHeaderAction']
 }
 const PROCESS_TITLE_MINIMUM_MS = 150
+const BATCH_TITLE_MINIMUM_MS = 1_200
+const BATCH_MIN_CALLS = 3
+
+/** A folded run shows progress instead of cycling through each tool's description. */
+function foldedBatchSize(group: ProcessGroupData | undefined, open: boolean): number {
+  if (!group?.latestStep || (open && !group.closed) || group.summary.interrupted
+    || group.summary.hasToolError || group.logicalMarker !== undefined) return 0
+  const step = group.latestStep
+  const activity = step.running ?? step.counts[0]?.kind
+  if (activity === 'questions' || activity === 'plan' || step.outcome === 'background'
+    || step.outcome === 'failed' || step.outcome === 'retried' || step.outcome === 'passed') return 0
+  const total = group.summary.counts.reduce((sum, row) => sum + row.count, 0)
+  return total >= BATCH_MIN_CALLS ? total : 0
+}
 
 type ProcessTitleActivity = ProcessActivity | 'thinking' | 'structure'
 
 interface LiveProcessTitle {
+  readonly batched: boolean
   readonly heading: string | undefined
   readonly symbol: ProcessSymbol
   readonly activity: RunningProcessActivity | 'thinking'
@@ -44,7 +60,8 @@ interface LiveProcessTitle {
 }
 
 function sameLiveProcessTitle(left: LiveProcessTitle, right: LiveProcessTitle): boolean {
-  return left.heading === right.heading && left.symbol === right.symbol && left.activity === right.activity
+  return left.batched === right.batched && left.heading === right.heading
+    && left.symbol === right.symbol && left.activity === right.activity
     && left.detail === right.detail && left.preparing === right.preparing && left.thinking === right.thinking
 }
 
@@ -56,21 +73,22 @@ function useStableLiveProcessTitle(desired: LiveProcessTitle, active: boolean): 
   useEffect(() => {
     desiredRef.current = desired
     if (!active || sameLiveProcessTitle(displayedRef.current, desired)) return
-    const remaining = PROCESS_TITLE_MINIMUM_MS - (Date.now() - displayedAtRef.current)
+    const minimumMs = desired.batched ? BATCH_TITLE_MINIMUM_MS : PROCESS_TITLE_MINIMUM_MS
+    const remaining = minimumMs - (Date.now() - displayedAtRef.current)
     const commit = (): void => {
       const next = desiredRef.current
       displayedRef.current = next
       displayedAtRef.current = Date.now()
       setDisplayed(next)
     }
-    if (remaining <= 0) {
+    if (remaining <= 0 || desired.batched !== displayedRef.current.batched) {
       commit()
       return
     }
     const timer = setTimeout(commit, remaining)
     return () => { clearTimeout(timer) }
-  }, [active, desired.heading, desired.symbol, desired.activity, desired.detail, desired.preparing, desired.thinking])
-  return active ? displayed : desired
+  }, [active, desired.batched, desired.heading, desired.symbol, desired.activity, desired.detail, desired.preparing, desired.thinking])
+  return active && displayed.batched === desired.batched ? displayed : desired
 }
 
 
@@ -326,8 +344,9 @@ function StepPreview({ text }: { text: string }) {
 }
 
 const ProcessGroupHeader = memo(function ProcessGroupHeader({
-  groupKey, useChatGroup, usePresentation, renderSlot, t, open, bodyId, toggle,
+  groupKey, useChatGroup, usePresentation, renderSlot, t, cwd, open, bodyId, toggle,
 }: {
+  readonly cwd: string | undefined
   readonly groupKey: GroupKey
   readonly useChatGroup: ChatFlowSlotProps['useChatGroup']
   readonly usePresentation: ChatFlowSlotProps['usePresentation']
@@ -341,28 +360,37 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
   const previousLabel = useRef({ title: '', suffix: '', width: 0 })
   const previousIcon = useRef<ProcessSymbol | undefined>(undefined)
   const groupData = useChatGroup(groupKey, group => group?.data)
-  const data = groupData?.latestStep ? { ...groupData, summary: groupData.latestStep } : groupData
-  const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail)
+  const batchSize = foldedBatchSize(groupData, open)
+  const batched = batchSize > 0
+  const recap = groupData?.closed && (batched || (groupData.summary.outcome === 'files'
+    && !groupData.summary.hasToolError && (groupData.summary.editPaths?.length ?? 0) > 1))
+  const data = groupData?.latestStep && !recap ? { ...groupData, summary: groupData.latestStep } : groupData
+  const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail) && !batched
   const settled = data?.summary.settledSymbol ?? data?.summary.titleActivity ?? data?.summary.counts[0]?.kind
   const live = useStableLiveProcessTitle({
-    heading: data === undefined || data.closed ? undefined : semanticHeading(data.summary),
+    batched,
+    heading: data === undefined || data.closed || batched ? undefined : semanticHeading(data.summary),
     symbol: data?.summary.runningSymbol ?? data?.summary.running ?? (settled && settled !== 'context' ? settled : 'thinking'),
     activity: data?.summary.running ?? 'thinking',
-    detail: data?.summary.running === undefined ? '' : data?.summary.runningDetail ?? '',
+    detail: batched || data?.summary.running === undefined ? '' : data.summary.runningDetail,
     preparing: data?.summary.preparing === true,
-    thinking: data === undefined || data.closed || data.summary.running !== undefined ? '' : thinkingTitle(data.summary, t),
+    thinking: data === undefined || data.closed || data.summary.running !== undefined || batched ? '' : thinkingTitle(data.summary, t),
   }, data !== undefined && !data.closed)
   if (data === undefined) return null
   const liveSemantic = live.heading
   let action = data.closed ? '' : liveAction(live, t)
-  if (live.activity === 'thinking' && liveSemantic) {
+  if (live.activity === 'thinking' && (liveSemantic || batched)) {
     action = data.summary.outcome === 'background'
       ? t('message.recap.background', { count: data.summary.amount ?? 0 })
       : t('message.stepProcess.analyzing')
   }
-  const label = data.closed ? processTitle(data.summary, t) : liveSemantic ?? action
-  if (action === label) action = ''
-  const detail = detailed && live.detail !== label && liveSemantic === data.summary.semanticTitle ? live.detail : ''
+  const label = data.closed ? processTitle(data.summary, t, recap ? 'batch' : 'step') : liveSemantic ?? action
+  if (batched && !(recap && data.summary.outcome === 'commands')) action = t('message.turnProcess.toolCalls.other', { count: batchSize })
+  else if (action === label) action = ''
+  const paths = data.summary.running === undefined || data.summary.running === 'edit' || data.summary.running === 'write'
+    ? data.summary.editPaths : undefined
+  const file = paths?.[0] && pathPartsOf(paths[0]).name
+  const detail = !file && detailed && live.detail !== label && liveSemantic === data.summary.semanticTitle ? live.detail : ''
   const title = detail === '' ? label : `${label}${t('message.turnProcess.separator')}${detail}`
   const outcome = data.summary.outcome
   const thinking = !data.closed && live.activity === 'thinking' && outcome !== 'background'
@@ -377,13 +405,18 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
       {status && status !== 'failed' ? <ProcessIcon symbol={status} active={!data.closed && (status === 'generate' || status === 'retouch')} /> : icon}
     </StepSymbol>
   )
-  const semantic = data.closed ? hasSemanticProcessTitle(data.summary) : liveSemantic !== undefined
+  const semantic = data.closed ? !recap && hasSemanticProcessTitle(data.summary) : liveSemantic !== undefined
   const iconActivity = semantic ? data.summary.titleActivity ?? activity : activity
+  const active = !data.closed && live.activity !== 'questions' && !(live.activity === 'thinking' && outcome === 'background')
   const fallback = <>
     {renderLeadingIcon(processIcon(data, iconActivity, live))}
     <StepLabel previous={previousLabel} title={title} suffix={action && t('message.turnProcess.separator') + action}
-      active={!data.closed && live.activity !== 'questions' && !(live.activity === 'thinking' && outcome === 'background')}
-      preparing={live.preparing} />
+      active={active} preparing={live.preparing} transition={active && !batched} />
+    {file && <Tooltip label={paths.map(path => resolveWorkspacePath(cwd, path)).join('\n')} side="top" portal delayMs={180}>
+      <span className={css.editTarget} data-process-files>
+        <bdi>{file}</bdi>{paths.length > 1 && <span> +{paths.length - 1}</span>}
+      </span>
+    </Tooltip>}
     {preview && <StepPreview text={preview} />}
   </>
   const tool = data.lastTool
@@ -398,7 +431,7 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
         renderLabel: (heading, status, active) => <StepLabel previous={previousLabel}
           title={heading} suffix={status && t('message.turnProcess.separator') + status} active={active} transition={!data.closed} preparing={false} />,
       }, { entryKey: toolName, fallback }) : fallback}
-      {data.summary.hasToolError && !data.summary.running && <span className={css.errorStatus}>{t('message.toolError')}</span>}
+      {groupData?.summary.hasToolError && !data.summary.running && <span className={css.errorStatus}>{t('message.toolError')}</span>}
       <span className={css.chevron} aria-hidden="true" data-step-process-chevron><IconChevronDownOutlineRegular size={14} /></span>
     </button>
   )
@@ -505,7 +538,7 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({
       data-group-expanded-mode={!grouped || undefined}>
       {!contextOnly && <div ref={headerRef}>
         {logicalMarker === undefined ? (
-          <ProcessGroupHeader groupKey={groupKey} useChatGroup={useChatGroup}
+          <ProcessGroupHeader groupKey={groupKey} useChatGroup={useChatGroup} cwd={props.cwd}
             usePresentation={props.usePresentation} renderSlot={props.renderSlot} t={props.t} open={open} bodyId={bodyId} toggle={toggle} />
         ) : (
           <button type="button" className={css.title} aria-expanded={open} aria-controls={bodyId}

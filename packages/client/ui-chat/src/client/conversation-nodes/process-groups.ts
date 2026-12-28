@@ -60,6 +60,11 @@ function pendingProse(node: ChatNode): boolean {
   return shortProse(node)
 }
 
+// Compare prose only; never normalize code examples or join distinct paragraphs.
+function progressKey(text: string): string {
+  return /[\n`]/u.test(text) ? text : text.replace(/[ \t]+/gu, ' ').replace(/[。.！!]$/u, '')
+}
+
 /** Only committed commentary or routine prose followed by work can share the surrounding run. */
 function progressNote(node: ChatNode): boolean {
   if (node.kind !== 'assistant-step' || node.data.status !== 'settled' || !reply(node)) return false
@@ -81,9 +86,9 @@ function disclosureOwner(name: string): string {
   return 'work'
 }
 
-// Keep short retries together. Longer runs prefer the start of a new task to an arbitrary cut.
+// A few lookups between edits belong to the same task. A full investigation resets the stage.
 const MIN_STAGE_CALLS = 4
-const LONG_STAGE_CALLS = 10
+const LONG_STAGE_CALLS = 24
 
 function workStage(node: ChatNode<'tool-call'>) {
   const symbol = processSymbol(node.data.root)
@@ -119,6 +124,8 @@ function sameSummary(left: ProcessActivitySummary, right: ProcessActivitySummary
     && left.titleLanguage === right.titleLanguage
     && left.semanticTitle === right.semanticTitle && left.titleActivity === right.titleActivity
     && left.preparing === right.preparing && left.hasToolError === right.hasToolError
+    && left.editPaths?.length === right.editPaths?.length
+    && (left.editPaths?.every((path, index) => path === right.editPaths?.[index]) ?? true)
     && left.integrations?.length === right.integrations?.length
     && (left.integrations?.every((name, index) => name === right.integrations?.[index]) ?? true)
     && left.images?.length === right.images?.length
@@ -298,6 +305,7 @@ class TurnGroups {
     let lastNoteText = ''
     let phaseCalls = 0
     let groupCalls = 0
+    let lookups = 0
     let stage: ReturnType<typeof workStage> | undefined
     let lastStep: number | undefined
     let consecutiveFailures = 0
@@ -315,6 +323,7 @@ class TurnGroups {
       pending = []
       owner = undefined
       groupCalls = 0
+      lookups = 0
       stage = undefined
       lastStep = undefined
     }
@@ -369,7 +378,7 @@ class TurnGroups {
           const elapsed = node.data.time - lastNoteTime
           const milestone = requested || (note && reportsMilestone(text))
             || routineProgressDue(phaseCalls, elapsed)
-          const duplicate = pendingReply ? lastNoteText.startsWith(text) : text === lastNoteText
+          const duplicate = pendingReply ? lastNoteText.startsWith(text) : progressKey(text) === progressKey(lastNoteText)
           if (duplicate || !milestone) {
             if (pendingReply) {
               this.deferred.add(key)
@@ -422,7 +431,12 @@ class TurnGroups {
             const startsStage = groupCalls >= MIN_STAGE_CALLS && current !== 'work' && current !== stage
             if ((step === undefined || step !== lastStep) && current !== 'continuation' && consecutiveFailures === 0
               && (startsStage || groupCalls >= LONG_STAGE_CALLS)) flush(true)
-            if (current !== 'continuation') stage = current
+            if (current === 'work') {
+              if (++lookups >= MIN_STAGE_CALLS) stage = current
+            } else if (current !== 'continuation') {
+              stage = current
+              lookups = 0
+            }
             lastStep = step
             groupCalls++
           }

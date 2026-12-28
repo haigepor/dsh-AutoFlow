@@ -2002,6 +2002,92 @@ describe('ChatView', () => {
     expect(header.querySelector('[data-live-step-preview]')?.textContent).toBe('weighing results')
   })
 
+  it('shows a compact file name and exposes full paths on hover without opening the group', () => {
+    vi.useFakeTimers()
+    try {
+      const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
+      const h = makeHarness({}, { cwd: '/work' }, snapshot)
+      const key = 'editing' as GroupKey
+      const groups = new ConversationGroupStore<ProcessGroupData>()
+      groups.prepareAndInstall({
+        entries: [{ kind: 'group', key }],
+        groups: { kind: 'replace', snapshots: [{
+          key, members: [{ kind: 'node', key: snapshot.order[0] as NodeKey }],
+          data: { turn: 1, closed: false, summary: {
+            counts: [{ kind: 'edit', count: 1 }], running: 'edit', runningDetail: 'src/main.ts',
+            editPaths: ['src/main.ts', 'test/main.ts'],
+          } },
+        }] },
+      }, key => snapshot.nodes.get(key))
+      h.setGrouped(groups)
+      h.setTranscriptView('standard')
+      const view = render(<h.ChatView {...h.props} />)
+      const target = view.container.querySelector<HTMLElement>('[data-process-files]')!
+      expect(target.textContent).toBe('main.ts +1')
+      fireEvent.pointerOver(target, { pointerType: 'pen' })
+      act(() => { vi.advanceTimersByTime(250) })
+      expect(view.getByRole('tooltip', { hidden: true }).textContent).toBe('/work/src/main.ts\n/work/test/main.ts')
+      expect(target.closest('button')?.getAttribute('aria-expanded')).toBe('false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows one quiet activity and a count during a batch, with details on demand and an immediate closing title', () => {
+    vi.useFakeTimers()
+    try {
+      const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
+      const h = makeHarness({}, {}, snapshot)
+      const key = 'batch' as GroupKey
+      const groups = new ConversationGroupStore<ProcessGroupData>()
+      const install = (
+        count: number, running: 'read' | 'search' | undefined, closed = false,
+        summary: Partial<ProcessGroupData['summary']> = {},
+      ): void => {
+        const latestStep = {
+          counts: [{ kind: 'read' as const, count: 1 }], running, runningDetail: 'index.ts', semanticTitle: '核对入口',
+        }
+        groups.prepareAndInstall({
+          entries: [{ kind: 'group', key }],
+          groups: { kind: 'replace', snapshots: [{
+            key, members: [{ kind: 'node', key: snapshot.order[0] as NodeKey }],
+            data: { turn: 1, closed, latestStep, summary: { ...latestStep, counts: [{ kind: 'read', count }], ...summary } },
+          }] },
+        }, key => snapshot.nodes.get(key))
+        groups.publish()
+      }
+      install(2, 'read')
+      h.setGrouped(groups)
+      h.setTranscriptView('standard')
+      const view = render(<h.ChatView {...h.props} />)
+      const header = view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!
+      expect(header.textContent).toContain('核对入口')
+      act(() => { install(3, 'read') })
+      expect(header.textContent).toBe('正在读取文件 · 3 次工具调用')
+      act(() => { install(4, 'search'); vi.advanceTimersByTime(200) })
+      expect(header.textContent).toBe('正在读取文件 · 4 次工具调用')
+      act(() => { vi.advanceTimersByTime(1_000) })
+      expect(header.textContent).toBe('正在搜索代码 · 4 次工具调用')
+      fireEvent.click(header)
+      expect(header.textContent).toContain('核对入口 · index.ts')
+      fireEvent.click(header)
+      act(() => { install(4, undefined) })
+      act(() => { vi.advanceTimersByTime(1_200) })
+      expect(header.textContent).toBe('正在分析结果 · 4 次工具调用')
+      expect(header.querySelector('[data-live-step-preview]')).toBeNull()
+      act(() => { install(4, undefined, true) })
+      expect(header.textContent).toBe('已读取文件 · 4 次工具调用')
+      fireEvent.click(header)
+      expect(header.textContent).toBe('已读取文件 · 4 次工具调用')
+      act(() => { install(4, undefined, true, { counts: [{ kind: 'search', count: 3 }, { kind: 'read', count: 1 }] }) })
+      expect(header.textContent).toBe('已搜索代码并读取文件 · 4 次工具调用')
+      act(() => { install(4, undefined, true, { hasToolError: true }) })
+      expect(header.textContent).toContain('有工具调用失败')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('holds the completed-work thinking title for its minimum time when a tool starts', () => {
     vi.useFakeTimers()
     try {

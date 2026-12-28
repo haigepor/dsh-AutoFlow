@@ -83,6 +83,33 @@ function result(key: string, command: string, text: string, background = false):
 }
 
 describe('Definition-owned Chat process groups', () => {
+  it('identifies edit and write targets and waits for a whole streaming patch header', () => {
+    for (const name of ['edit', 'write']) {
+      const node = tool(name, 1, name)
+      const args = PartialArguments.fromText('{"file_path":"src/main.ts"}')
+      expect(processActivity([{ ...node, data: { root: { ...node.data.root, args } } }]).editPaths).toEqual(['src/main.ts'])
+    }
+    const patch = tool('patch', 2, 'apply_patch')
+    const args = new PartialArguments()
+    args.append('{"input":"*** Begin Patch\\n*** Update File: src/还在')
+    const target = { ...patch, data: { root: { ...patch.data.root, args } } }
+    expect(processActivity([target]).editPaths).toBeUndefined()
+    args.append('编辑.ts\\n@@\\n+body')
+    expect(processActivity([target]).editPaths).toEqual(['src/还在编辑.ts'])
+  })
+
+  it('lists distinct applied paths, not unapplied patch targets or diff contents', () => {
+    const node = result('patch', '', '')
+    const root = node.data.root
+    if (!('kind' in root)) throw new Error('expected a result')
+    const argsRaw = JSON.stringify({ input: '*** Begin Patch\n*** Add File: skipped.ts\n+body\n*** End Patch' })
+    const meta = { diffs: [{ path: 'src/a.ts' }, { path: 'src/a.ts' }, { path: 'test/a.ts' }] }
+    const applied = { ...root, name: 'apply_patch', call: { name: 'apply_patch', argsRaw }, args: PartialArguments.fromText(argsRaw), meta }
+    expect(processActivity([{ ...node, data: { root: applied } }])).toMatchObject({
+      editPaths: ['src/a.ts', 'test/a.ts'], outcome: 'files', amount: 2,
+    })
+  })
+
   it('reports only verified foreground test outcomes and matches retries by command', () => {
     const failure = result('1', 'pnpm test', '1 passed\n[exit code: 1]')
     const pass = result('2', 'pnpm test', '2 passed')
@@ -734,7 +761,7 @@ describe('Definition-owned Chat process groups', () => {
     const { store } = harness([
       note(1), tool('a', 3), note(2, 481_000),
       ...Array.from({ length: 13 }, (_, i) => tool(`b${String(i)}`, 5 + i)),
-      note(13, 482_000, 'bash', 'working 1'), tool('c', 27), note(14, 483_000),
+      note(13, 482_000, 'bash', 'working  1。'), tool('c', 27), note(14, 483_000),
       ...Array.from({ length: 14 }, (_, i) => tool(`d${String(i)}`, 29 + i)), note(25, 485_000),
     ])
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
@@ -837,6 +864,15 @@ describe('Definition-owned Chat process groups', () => {
       .toEqual(['note-1', 'note-4', 'note-5'])
   })
 
+  it('keeps spot checks between edits together and separates a fresh investigation from its edit', () => {
+    const { store } = harness([
+      ...Array.from({ length: 12 }, (_, i) => tool(String(i), i + 2, i % 2 ? 'read' : 'edit')),
+      tool('a', 14, 'grep'), tool('b', 15, 'read'), tool('c', 16, 'read'), tool('patch', 17, 'apply_patch'),
+    ])
+    expect(store.entries.flatMap(entry => entry.kind === 'group'
+      ? [store.groupSource(entry.key).getSnapshot()?.members.length] : [])).toEqual([15, 1])
+  })
+
   it('starts a new group for edits after a substantial investigation', () => {
     const { store } = harness([
       { ...result('device', 'adb devices', 'ok'), anchorSeq: 2 },
@@ -919,7 +955,7 @@ describe('Definition-owned Chat process groups', () => {
     const { store } = harness([note(1), ...tools.slice(0, 32), note(18, 5_000, 'edit'), ...tools.slice(32), note(65, 485_000)])
     const groups = store.entries.flatMap(e => e.kind === 'group' ? [store.groupSource(e.key).getSnapshot()!.members] : [])
     const rows = groups.map(group => group.filter(m => String(m.key).startsWith('t')))
-    expect(rows.map(group => group.length).filter(Boolean)).toEqual([...Array<number>(11).fill(10), 5])
+    expect(rows.map(group => group.length).filter(Boolean)).toEqual([24, 8, 24, 24, 24, 11])
     expect(rows.flat().map(m => m.key)).toEqual(tools.map(t => t.key))
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
       .toEqual(['note-1', 'note-65'])

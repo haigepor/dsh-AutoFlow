@@ -323,6 +323,35 @@ export function processActivity(
   }
 }
 
+/** Prefer recorded file identities. During generation read only complete patch headers, never the edited text as a path. */
+function mutationPaths(tool: ToolCallBlock): string[] {
+  const meta = isRunningTool(tool) ? undefined : tool.meta
+  if (meta && typeof meta === 'object') {
+    if ('path' in meta && typeof meta.path === 'string' && meta.path) return [meta.path]
+    if ('diffs' in meta && Array.isArray(meta.diffs)) {
+      const paths = meta.diffs.flatMap((diff: unknown) => {
+        if (!diff || typeof diff !== 'object' || !('path' in diff)) return []
+        return typeof diff.path === 'string' && diff.path ? [diff.path] : []
+      })
+      if (paths.length) return paths
+    }
+  }
+  const { args } = tool
+  if (tool.name !== 'apply_patch') {
+    const key = args.has('file_path') ? 'file_path' : 'path'
+    const path = args.complete(key) && args.text(key)
+    return path ? [path] : []
+  }
+  const patch = args.complete('input') ? args.text('input') : args.textPrefix('input', 4096)
+  if (!patch) return []
+  const paths: string[] = []
+  for (const match of patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)\r?\n/gmu)) {
+    const path = match[1]?.trim()
+    if (path) paths.push(path)
+  }
+  return paths
+}
+
 /**
  * Collect tool-only fields separately so streaming assistant text can reuse settled results.
  * @param nodes - group members in display order.
@@ -335,6 +364,8 @@ export function processTools(nodes: readonly ChatNode[]): {
   const counts = new Map<ProcessActivity, number>()
   const seen = new Set<string>()
   const integrations = new Set<string>()
+  const edited = new Set<string>()
+  let currentEdit: ToolCallBlock | undefined
   const images: Extract<MessageImageSource, { attachment: object }>[] = []
   let running: RunningProcessActivity | undefined
   let runningSymbol: ProcessSymbol | undefined
@@ -375,8 +406,13 @@ export function processTools(nodes: readonly ChatNode[]): {
         }
       }
       const kind = activity(call.name)
+      const mutation = kind === 'edit' || kind === 'write'
+      if (mutation && !runningTool && !tool.isError) {
+        for (const path of mutationPaths(tool)) edited.add(path)
+      }
       if (kind !== 'plan') latestWork = tool
       if (runningTool && tool.time >= runningTime) {
+        currentEdit = mutation ? tool : undefined
         running = kind
         runningSymbol = processSymbol(tool)
         preparing = tool.phase === 'preparing'
@@ -408,8 +444,10 @@ export function processTools(nodes: readonly ChatNode[]): {
   const settledSymbol = latestWork && !isRunningTool(latestWork) ? processSymbol(latestWork) : undefined
   const interrupted = latestWork && !isRunningTool(latestWork) && latestWork.error?.code === 'interrupted'
   const titleTool = todoTitle ? latestWork : describedTool ?? latestWork
+  const editPaths = currentEdit ? [...new Set(mutationPaths(currentEdit))] : [...edited]
   const summary: ProcessActivitySummary = {
-    ...processRecap(nodes, activity),
+    ...processRecap(nodes, activity, edited.size),
+    ...editPaths.length ? { editPaths } : {},
     counts: [...counts].map(([kind, count]) => ({ kind, count })).sort((a, b) => b.count - a.count),
     running,
     runningDetail,

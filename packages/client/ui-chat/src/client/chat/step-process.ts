@@ -39,11 +39,13 @@ export function hasSemanticProcessTitle(summary: ProcessActivitySummary): boolea
  * outcomes, and finally combine up to two types of work.
  * @param summary - ranked work and phase evidence for this range.
  * @param ui - Chat namespace translator.
+ * @param scope - a batch summarizes all work rather than naming the last action.
  * @returns the secondary disclosure title.
  */
 export function processTitle(
   summary: ProcessActivitySummary,
   ui: ChatViewSlotProps['t'],
+  scope: 'step' | 'batch' = 'step',
 ): string {
   const t = titleTranslator(summary.titleLanguage, ui)
   const { outcome, amount, integrations } = summary
@@ -53,7 +55,7 @@ export function processTitle(
     if (target && target !== result) return target + t('message.turnProcess.separator') + result
     return result
   }
-  const heading = semanticHeading(summary)
+  const heading = scope === 'step' ? semanticHeading(summary) : undefined
   if (heading) return heading
   if (outcome === 'integrationSearch' && integrations?.length === 1 && integrations[0]) {
     return t('message.recap.integrationSearch', { name: integrations[0] })
