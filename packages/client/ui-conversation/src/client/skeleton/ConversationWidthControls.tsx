@@ -7,7 +7,9 @@ const WIDTH_PREF_KEY = 'dsh.conversation.contentWidth'
 /** Floor for a dragged content width; matches the layout center-column minimum. */
 const CONTENT_MIN = 640
 /** Horizontal room reserved for both handles and their safe edge zones. */
-const CONTENT_EDGE_BUDGET = 176
+const CONTENT_EDGE_BUDGET = 108
+/** The transcript has 32px of padding on each side, including room for the turn rail. */
+const TRANSCRIPT_PADDING = 64
 const WHEEL_DELTA_LINE = 1
 const WHEEL_DELTA_PAGE = 2
 const FALLBACK_WHEEL_LINE_PX = 16
@@ -22,9 +24,13 @@ function readWidthPreference(): number | null {
 
 /** Resolve the width displayed for one measured Conversation column. */
 function resolveContentWidth(columnWidth: number, preference: number | null): number {
-  const max = Math.max(CONTENT_MIN, columnWidth - CONTENT_EDGE_BUDGET)
-  if (preference !== null) return Math.min(Math.max(preference, CONTENT_MIN), max)
-  return Math.max(0, Math.min(columnWidth - Math.max(48, Math.min(columnWidth * 0.12, 112)), 920))
+  const available = Math.max(0, columnWidth - TRANSCRIPT_PADDING)
+  const gutter = Math.min(columnWidth * 0.12, 112)
+  const adaptive = Math.min(available, columnWidth - gutter, 920)
+  if (preference === null) return adaptive
+  // A first outward drag must never start below the adaptive column.
+  const max = Math.max(adaptive, columnWidth - CONTENT_EDGE_BUDGET, CONTENT_MIN)
+  return Math.min(available, max, Math.max(preference, CONTENT_MIN))
 }
 
 /**
@@ -34,13 +40,13 @@ function resolveContentWidth(columnWidth: number, preference: number | null): nu
  * free, the column's end edge stays where the reserve holds it and only its
  * start edge moves, by the pointer's travel.
  * @param body - the Conversation body that holds the handles and the scrollport.
- * @returns 1 while the scrollport pads its end for a reserve, otherwise 2.
+ * @returns 1 while the column shifts for an end reserve, otherwise 2.
  */
 function widthPerPixel(body: HTMLElement): number {
-  const scrollport = body.querySelector<HTMLElement>('[data-conversation-scroll]')
-  /* v8 ignore next -- the Conversation body always contains its scroll element. */
-  if (scrollport === null) return 2
-  return Number.parseFloat(getComputedStyle(scrollport).paddingInlineEnd) > 0 ? 1 : 2
+  // A docked overview also pads the scrollport, but its width is already
+  // excluded from the measured column. Only an end inset pins the edge.
+  const inset = getComputedStyle(body).getPropertyValue('--dsh-chat-end-inset-resolved')
+  return Number.parseFloat(inset) > 0 ? 1 : 2
 }
 
 /** Convert a wheel event's vertical delta to scrollport pixels. */

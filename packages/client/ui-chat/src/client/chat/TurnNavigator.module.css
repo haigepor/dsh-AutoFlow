@@ -13,7 +13,6 @@
   /* The Chat frame already excludes the space reserved for the Session panel.
      Transcript padding alone is too narrow for the rail. */
   width: max(0px, calc((100% - var(--dsh-chat-content-width, 100%)) / 2));
-  container-type: inline-size;
   pointer-events: none;
 }
 
@@ -36,8 +35,10 @@
 
   position: absolute;
   top: calc(var(--turn-rail-band) / 2);
-  left: 12px;
-  width: 34px;
+  /* Keep the compact rail inside the first 24px of transcript padding.
+     The full rail leaves 34px for the width handle and its clearance. */
+  left: clamp(4px, 100% - 68px, 12px);
+  width: clamp(20px, 100% - 46px, 34px);
   /* Fixed-pitch marks never compress: a ladder taller than the band scrolls
      inside this frame instead of pushing marks under the composer or above
      the scrollport. */
@@ -111,6 +112,7 @@
   top: 50%;
   left: 0;
   width: 8px;
+  max-width: 100%;
   height: 2px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 20%, transparent);
@@ -197,6 +199,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 24px;
+  max-width: 100%;
   border-radius: inherit;
   outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   /* The scroller clips the left edge; keep the marker's ring inside it. */
@@ -260,27 +263,9 @@
   50% { opacity: 0.35; }
 }
 
-/* The docked overview already occupies its own column. Fit the marks inside
-   the remaining 32px transcript padding, even at minimum docking width. */
-@container (max-width: 900px) {
+/* Query the Chat frame, not the narrow gutter occupied by the rail. */
+@container (width < 360px) {
   .frame {
-    left: 6px;
-    width: 22px;
-  }
-
-  .mark::before, .mark:focus-visible::after { max-width: 20px; }
-}
-
-@container (width < 560px) {
-  .frame {
-    display: none;
-  }
-}
-
-/* Main Chat also clears the width handle in ConversationRoot.module.css:
-   up to 10px wide, with 24px between the handle and the transcript. */
-@container (width < 74px) {
-  .frame:is(:global([data-conversation-variant='main']) *) {
     display: none;
   }
 }

@@ -87,9 +87,13 @@ function EditableConversationContent(props: ConversationContentProps) {
         body.setAttribute('data-rail-docked', '')
         body.setAttribute('data-rail-transition', 'sync')
       } else {
-        // Leave the inherited reservation in place until the next panel reports
-        // its own presentation; this keeps a Session switch from flashing wider.
-        body.style.removeProperty('--dsh-conversation-rail-clearance')
+        // Keep the previous width while the new Session measures its overview.
+        // A capsule or an empty slot must not inherit a stale reservation.
+        const measuring = phase === 'settling' || (phase === 'active' && expanded === null
+          && rail.querySelector('[data-session-panel-probe]') !== null
+          && rail.querySelector('[data-conversation-rail-state]') === null)
+        if (measuring) body.style.removeProperty('--dsh-conversation-rail-clearance')
+        else body.style.setProperty('--dsh-conversation-rail-clearance', '0px')
         body.removeAttribute('data-rail-docked')
         if (frameAnimating) {
           frameMode = 'sync'
@@ -122,7 +126,7 @@ function EditableConversationContent(props: ConversationContentProps) {
       mutationObserver.disconnect()
       frameObserver?.disconnect()
     }
-  }, [body, sessionId])
+  }, [body, phase, sessionId])
   const pendingInteraction = useSessionStatus(snapshot =>
     sessionId === undefined ? undefined : snapshot.get(sessionId)?.pendingInteraction)
   const inputState = useInput(s => s)
@@ -323,6 +327,7 @@ function EditableConversationContent(props: ConversationContentProps) {
         ref={setBody}
         className={clsx(css.body, props.variant === 'embedded' && css.embeddedBody)}
         data-conversation-content=""
+        data-conversation-variant={props.variant}
         data-conversation-rail=""
         data-conversation-task-rail=""
         data-conversation-session={sessionId}

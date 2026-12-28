@@ -219,7 +219,7 @@ async function launchScrollWorld(options: ScrollWorldOptions): Promise<ScrollWor
         replayContextWindow: REPLAY_CONTEXT_WINDOW,
       })
     } else {
-      scaffold = await launchWebScaffold({})
+      scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml' })
     }
     for (const seed of options.seeds) await seedSession(scaffold, seed.fixture.log, seed.id)
     const events: SessionEvent[] = []
@@ -1352,6 +1352,30 @@ describe('web e2e: long Chat scroll contract', () => {
     })
   })
 
+  it.skipIf(MODE === 'record')('widens the transcript and composer together on a small outward drag', async () => {
+    await withScrollWorld({
+      failureShot: 'web-e2e-chat-width-drag',
+      seeds: [{ fixture: HISTORY_FIXTURE, id: HISTORY_SESSION_ID }],
+    }, async ({ page }) => {
+      await openSeed(page, HISTORY_FIXTURE, HISTORY_FIXTURE.markers.assistant(HISTORY_FIXTURE.turns))
+      await page.setViewportSize({ width: 1280, height: 900 })
+      const host = page.locator('[data-conversation-scroll]')
+      const measure = () => host.evaluate((element) => {
+        const flow = element.querySelector('[data-chat-flow]')!.getBoundingClientRect()
+        const card = element.querySelector('[data-composer-card]')!.getBoundingClientRect()
+        return [flow.width, flow.left - card.left, card.right - flow.right]
+      })
+      const handle = page.locator('[data-width-handle="right"]')
+      await handle.hover({ position: { x: 5, y: 100 } })
+      const box = (await handle.boundingBox())!
+      const [width] = await measure()
+      await page.mouse.down()
+      await page.mouse.move(box.x + 7, box.y + 100)
+      await page.mouse.up()
+      await expect.poll(measure).toEqual([width! + 4, 16, 16])
+    })
+  })
+
   it.skipIf(MODE === 'record')('keeps floating controls anchored outside the clipped transcript', async () => {
     await withScrollWorld({
       failureShot: 'web-e2e-chat-floating-controls',
@@ -1399,12 +1423,16 @@ describe('web e2e: long Chat scroll contract', () => {
       const frame = rail.locator('../..')
       const originalStyle = await frame.getAttribute('style')
       try {
-        for (const gutter of [75, 74, 73, 75]) {
-          await frame.evaluate((element, gutter) => {
-            element.style.width = `${680 + 2 * gutter}px`
-            element.style.setProperty('--dsh-chat-content-width', '680px')
-          }, gutter)
-          await expect.poll(() => rail.isVisible()).toBe(gutter >= 74)
+        // The frame decides visibility; its left gutter only sizes the marks.
+        for (const [width, gutter, railWidth] of [
+          [960, 90, 34], [828, 74, 28], [826, 73, 27], [720, 32, 20],
+          [560, 16, 20], [496, 32, 20], [360, 16, 20], [359, 16, 0], [360, 16, 20],
+        ] as const) {
+          await frame.evaluate((element, { width, gutter }) => {
+            element.style.width = `${width}px`
+            element.style.setProperty('--dsh-chat-content-width', `${width - 2 * gutter}px`)
+          }, { width, gutter })
+          await expect.poll(() => rail.evaluate(element => element.getBoundingClientRect().width)).toBe(railWidth)
         }
       } finally {
         await frame.evaluate((element, style) => {

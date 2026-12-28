@@ -59,7 +59,7 @@ describe('conversation width handle styles', () => {
     const dockedMatch = /\.body\[data-rail-docked\]\s*\{([^}]*)\}/.exec(conversationCss)
     expect(dockedMatch, 'missing .body[data-rail-docked] rule').not.toBeNull()
     const dockedRule = dockedMatch?.[1] ?? ''
-    expect(dockedRule).toMatch(/--dsh-chat-column-gutter:\s*clamp\(32px,\s*calc\(var\(--dsh-chat-available-width\) \* 0\.06\),\s*64px\);/)
+    expect(dockedRule).toContain('--dsh-chat-column-gutter: 64px;')
     expect(dockedRule).not.toContain('--dsh-conversation-rail-clearance')
   })
 })

@@ -1,0 +1,8 @@
+{
+  "id": "chat-turn-rail-gutter",
+  "category": "fixes",
+  "text": {
+    "en": "The turn navigator stays visible in multi-turn conversations down to a chat width of 360px. Dragging the column outward no longer makes it narrower.",
+    "zh-CN": "多轮会话区缩窄至 360px 时仍显示时间线，向外拖动正文边缘时不再反向收窄。"
+  }
+}

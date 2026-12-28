@@ -334,7 +334,7 @@
    .body (NOT the scrollport: an absolute strip there would extend the
    scrollable range; NOT .root: a strip from the column top would paint its
    glow through the header's transparent background). The inner edge sits
-   24px outside the content column and the strip extends 10px outward; the
+   20px outside the content column and the strip extends 10px outward; the
    outer edge is clamped to keep a 24px safe zone against the
    column edges (sidebar side and scrollbar side stay drag-free). When the
    margin cannot fit inset + strip + safe zone the computed width goes
@@ -358,13 +358,13 @@
    on its own side: the start gutter loses that half and the end gutter
    gains it. */
 .widthHandle[data-side='left'] {
-  right: calc(50% + (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  right: calc(50% + (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 20px);
+  width: min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 20px - 24px));
 }
 
 .widthHandle[data-side='right'] {
-  left: calc(50% - (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  left: calc(50% - (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 20px);
+  width: min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 20px - 24px));
 }
 
 /* The indicator: a solid 72px capsule following the captured pointer's Y,
@@ -566,7 +566,7 @@
     --dsh-conversation-column-width,
     calc(100cqi - var(--dsh-conversation-rail-clearance, 0px))
   );
-  --dsh-chat-column-gutter: clamp(48px, calc(var(--dsh-chat-available-width) * 0.12), 112px);
+  --dsh-chat-column-gutter: clamp(64px, calc(var(--dsh-chat-available-width) * 0.12), 112px);
   --dsh-chat-content-width-resolved: var(--dsh-chat-user-width, clamp(
     0px,
     calc(var(--dsh-chat-available-width) - var(--dsh-chat-column-gutter)),
@@ -643,7 +643,7 @@
 /* Rebalance side gutters when a docked right-side card reserves rail clearance,
    so the transcript keeps a generous centered share without excessive dead margin. */
 .body[data-rail-docked] {
-  --dsh-chat-column-gutter: clamp(32px, calc(var(--dsh-chat-available-width) * 0.06), 64px);
+  --dsh-chat-column-gutter: 64px;
 }
 
 /* An embedded occurrence makes no room: its column already follows its frame's width. */

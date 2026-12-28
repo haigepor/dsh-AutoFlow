@@ -136,12 +136,12 @@ describe('Conversation body end reserve', () => {
   it('moves each width handle with the column and sizes it from the gutter on its own side', () => {
     // Half the inset toward the start edge, as the column's center moves; the start gutter loses that half and the end gutter gains it.
     expect(declarationsOf(".widthHandle[data-side='left']")).toEqual({
-      right: 'calc(50% + (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px)',
-      width: 'min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px))',
+      right: 'calc(50% + (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 20px)',
+      width: 'min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 20px - 24px))',
     })
     expect(declarationsOf(".widthHandle[data-side='right']")).toEqual({
-      left: 'calc(50% - (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 24px)',
-      width: 'min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px))',
+      left: 'calc(50% - (var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset)) / 2 + var(--dsh-chat-content-width) / 2 + 20px)',
+      width: 'min(10px, calc((100% - var(--dsh-conversation-rail-clearance, 0px) + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 20px - 24px))',
     })
     expect(declarationsOf('.widthHandle')['width']).toBeUndefined()
   })
