@@ -39,7 +39,7 @@ import { desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
 import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
 import { buildCuaAnimator } from './build-cua-animator.ts'
 import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
-import { readCuaApplication } from '../../../scripts/cua-helper/payload.ts'
+import { CUA_ARCHITECTURES, readCuaApplication, verifyCuaHelperPayload } from '../../../scripts/cua-helper/payload.ts'
 import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
 import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
 import { prepareWindowsCppRuntime } from './windows-cpp-runtime.ts'
@@ -200,8 +200,25 @@ async function main(): Promise<void> {
         async () => { buildCuaAnimator(DSH_OUTPUT_ROOT, target) })
     }
     if (target.platform === 'darwin') {
-      readCuaApplication(join(DSH_OUTPUT_ROOT, 'node_modules/@deepseek-ai/dsh-cua-macos/native/bin', `darwin-${target.arch}`))
       const unsigned = process.env.DSH_DESKTOP_UNSIGNED === '1'
+      const provider = join(DSH_OUTPUT_ROOT, 'node_modules/@deepseek-ai/dsh-cua-macos')
+      const helper = join(provider, 'native/bin', `darwin-${target.arch}`)
+      if (unsigned && !existsSync(helper)) {
+        // Certificate-free builds use the upstream notarized helper, not a locally signed replacement.
+        const version = manifestVersion(join(provider, 'package.json'), 'macOS Computer Use')
+        const archive = join(BUILD_ROOT, 'cua-provider')
+        await downloadRuntimeNpmPackage({
+          name: '@deepseek-ai/dsh-cua-macos', version,
+          url: 'https://registry.npmjs.org/@deepseek-ai/dsh-cua-macos/-/dsh-cua-macos-0.4.0-rc.1.tgz',
+          integrity: 'sha512-i8PU2d/uhTBHTxmydpK3z3tYd1f4q5sRrAZzEu/cf/KsSpvLuAWCN6ipNPLQGUaUiTBpj8VeycCuzA4V3WWGYA==',
+        }, archive, BUILD_PATHS.downloads)
+        verifyCuaHelperPayload(archive, {
+          architectures: CUA_ARCHITECTURES,
+          sourceDigest: '88200fa515dfe7d796ccf9f5a8420549dbbade0a249e1367ddd32c77154b9d52',
+        })
+        cpSync(join(archive, 'native/bin', `darwin-${target.arch}`), helper, { recursive: true })
+      }
+      readCuaApplication(helper)
       const identity = unsigned ? 'ad-hoc' : resolveMacOSSigningEnvironment(process.env)
       const cache = unsigned ? undefined : resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:dsh-native', () => signMacOSRuntime(DSH_OUTPUT_ROOT, resolveDesktopAppId(process.env), identity, target.arch, cache))

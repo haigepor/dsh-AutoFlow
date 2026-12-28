@@ -1,0 +1,8 @@
+{
+  "id": "intel-mac-computer-use-helper",
+  "category": "fixes",
+  "text": {
+    "en": "The Intel Mac test build includes the notarized Computer Use helper for this version.",
+    "zh-CN": "Intel Mac 测试版现已包含与当前版本匹配、通过公证的 Computer Use 助手。"
+  }
+}
