@@ -110,6 +110,7 @@ function renderComposerSeat(
   const sessions = createSnapshotStore<{ byId: Record<string, SummaryView> }>({
     byId: summary === undefined ? {} : { s1: summary, s2: summary },
   })
+  const inHeader = createSnapshotStore(false)
   const dismissed = createSnapshotStore(noticeDismissed)
   const yielded = createSnapshotStore<readonly SessionId[]>([])
   const actions = {
@@ -122,6 +123,7 @@ function renderComposerSeat(
       <AgentPresetComposerSeat {...({
         ...actions,
         yieldComposerNotice: () => { yielded.set([...yielded.getSnapshot(), brandString<SessionId>(sessionId)]) },
+        usePresetInHeader: bindSnapshotSelector(inHeader),
         useComposerNoticeYielded: bindSnapshotSelector(yielded),
         sessionId: brandString<SessionId>(sessionId),
         useSessions: bindSnapshotSelector(sessions),
@@ -143,13 +145,14 @@ function renderComposerSeat(
     )
   }
   const view = render(seat('s1'))
-  return { ...actions, sessions, store, view, showSession: (sessionId: string) => { view.rerender(seat(sessionId)) } }
+  return { ...actions, sessions, store, inHeader, view, showSession: (sessionId: string) => { view.rerender(seat(sessionId)) } }
 }
 function renderLabel(
   summary: SummaryView | undefined,
   roster: Partial<AgentPresetSeatState> = {},
   readLabel: (sessionId: string) => Promise<PresetDisplaySource | null> = async () => null,
   developerToolsEnabled = true,
+  inHeader = createSnapshotStore(true),
 ) {
   // The chip and the label read the same roster, metadata included.
   const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...roster })
@@ -167,6 +170,7 @@ function renderLabel(
     sessionId,
     useSessions: bindSnapshotSelector(sessions),
     readLabel,
+    usePresetInHeader: bindSnapshotSelector(inHeader),
     useAgentPresetSeat: bindSnapshotSelector(store),
     useDeveloperTools: bindSnapshotSelector(developerTools),
     t: (key: keyof typeof en, params?: Record<string, unknown>) => translate(key, params),
@@ -512,7 +516,7 @@ describe('the composer chip', () => {
     { name: 'a blank Session, which the new-session chip serves', summary: { blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } } },
     // This page clears `blank` when the prompt is accepted; the Host's values follow in the frame of `turn/start`.
     { name: 'a new Session whose first prompt was accepted and whose turn has not started', summary: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } } },
-    { name: 'a Session whose preset is fixed', summary: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false, sessionListMetadata: STARTED } } },
+    { name: 'a Session without a preset or an available choice', summary: { blank: false, projectionValues: { agentPreset: null, agentPresetSelectable: false, sessionListMetadata: STARTED } } },
     { name: 'a Session whose row does not say whether a turn started', summary: { blank: false, projectionValues: { agentPreset: null, agentPresetSelectable: true } } },
     { name: 'a Session whose summary reports no answer', summary: { blank: false } },
     { name: 'a Session the list has not caught up to', summary: undefined },
@@ -531,7 +535,7 @@ describe('the composer chip', () => {
     expect(actions.load).not.toHaveBeenCalled()
   })
 
-  it('leaves once a turn starts under the recorded preset', () => {
+  it('keeps the switcher when a turn records the preset', () => {
     const actions = renderComposerSeat(IMPORTED)
     expect(screen.getByRole('button')).toBeTruthy()
 
@@ -539,7 +543,20 @@ describe('the composer chip', () => {
       actions.sessions.set({ byId: { s1: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false, sessionListMetadata: STARTED } } } })
     })
 
-    expect(actions.view.container.firstChild).toBeNull()
+    expect(screen.getByRole('button')).toBeTruthy()
+  })
+
+  it('moves the same started task between the composer and header without changing its preset', () => {
+    const summary = { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false, sessionListMetadata: STARTED } }
+    const chip = renderComposerSeat(summary)
+    const label = renderLabel(summary, {}, undefined, true, chip.inHeader)
+    expect(label.view.container.firstChild).toBeNull()
+    expect(screen.getByRole('button', { name: /^Agent preset:/ })).toBeTruthy()
+    act(() => { chip.inHeader.set(true) })
+    expect(chip.view.container.firstChild).toBeNull()
+    expect(screen.getByRole('button', { name: en.presetStandardName })).toBeTruthy()
+    expect(label.select).not.toHaveBeenCalled()
+    expect(chip.select).not.toHaveBeenCalled()
   })
 
   it('renders nothing while the Host has not said which preset composes the Agent', () => {

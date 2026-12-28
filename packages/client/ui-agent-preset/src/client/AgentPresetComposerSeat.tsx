@@ -1,5 +1,5 @@
 /**
- * Offers a preset until a turn runs under the recorded choice. Closing the notice or selecting a preset
+ * Offers the session switcher and a first-use notice for imported tasks. Closing the notice or selecting a preset
  * dismisses it browser-wide. Typing through it hides it only for that Session until reload.
  * @see [Use this package](../../README.md#use-this-package)
  */
@@ -40,25 +40,29 @@ export type AgentPresetComposerSeatProps =
  * Render the composer agent-preset chip.
  * @param props - composed slot props.
  * @returns the chip, its notice until dismissed, and any pending selection refusal, or null for a Session whose log
- * has no started turn, a Session whose preset is fixed, or a view other than the main one.
+ * has no started turn, the preference places it in the header, or the view is not the main one.
  */
 export function AgentPresetComposerSeat({
   sessionId, useSessions, useSessionRetainInfo, load, select, dismissRefusal, dismissComposerNotice, yieldComposerNotice,
-  useAgentPresetSeat, useDeveloperTools, useComposerNoticeDismissed, useComposerNoticeYielded, t,
+  useAgentPresetSeat, useDeveloperTools, usePresetInHeader, useComposerNoticeDismissed, useComposerNoticeYielded, t,
 }: AgentPresetComposerSeatProps) {
+  const inHeader = usePresetInHeader(value => value)
   const developerTools = useDeveloperTools(value => value)
   const noticeDismissed = useComposerNoticeDismissed(value => value)
   const noticeYielded = useComposerNoticeYielded(sessions => sessions.includes(sessionId))
   const state = useAgentPresetSeat(snapshot => snapshot)
   // The chip controller follows the main view's Session, as the new-session chip does.
   const main = useSessionRetainInfo(info => (info?.retainedBy.mainView ?? 0) > 0)
-  const offered = useSessions((sessions) => {
+  const mode = useSessions((sessions) => {
     const values = sessions.byId[sessionId]?.projectionValues
     // `sessionListMetadata.blank`, not the summary's `blank`: it changes with `agentPresetSelectable`, in the frame
     // of the Session's first `turn/start`. The summary's `blank` clears earlier, when this page's first prompt is
     // accepted, and a new Session would show the chip until that frame arrives.
-    return values?.sessionListMetadata?.blank === false && values.agentPresetSelectable === true
-  }) && main
+    if (values?.sessionListMetadata?.blank !== false) return undefined
+    if (typeof values.agentPreset === 'string') return 'recorded'
+    return values.agentPresetSelectable === true ? 'imported' : undefined
+  })
+  const offered = main && !inHeader && mode !== undefined
 
   useEffect(() => {
     if (offered) void load()
@@ -66,9 +70,9 @@ export function AgentPresetComposerSeat({
 
   // A pick shows that the user found the menu, so the notice has done its work.
   const pick = useCallback((id: string): Promise<string | undefined> => {
-    dismissComposerNotice()
+    if (mode === 'imported') dismissComposerNotice()
     return select(id)
-  }, [dismissComposerNotice, select])
+  }, [dismissComposerNotice, mode, select])
 
   if (!offered) return null
 
@@ -88,7 +92,7 @@ export function AgentPresetComposerSeat({
       side="top"
       classes={{ trigger: css.seat, icon: css.seatIcon, label: css.seatLabel, chevron: css.chevron }}
       label={name}
-      notice={noticeDismissed || !namesOfferedPresets || noticeYielded
+      notice={mode !== 'imported' || noticeDismissed || !namesOfferedPresets || noticeYielded
         ? undefined
         : {
           title: t('composerNoticeTitle'),

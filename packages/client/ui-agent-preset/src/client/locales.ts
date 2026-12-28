@@ -5,6 +5,9 @@ import { guideEn, guideJa, guideEs, guideFr, guideDe, guideRu, guidePt, guideZh,
 /** Locale keys these surfaces render. */
 export type AgentPresetSettingsKey =
   | PresetGuideKey
+  | 'switcherPosition'
+  | 'showInHeader'
+  | 'showInComposer'
   | 'builtInGroup'
   | 'customGroup'
   | 'moreModes'
@@ -61,6 +64,9 @@ export type AgentPresetSettingsKey =
 
 /** English copy. */
 export const en: Record<AgentPresetSettingsKey, string> = {
+  switcherPosition: 'Agent switcher position',
+  showInHeader: 'Header',
+  showInComposer: 'Composer',
   presetVcCuratorName: 'Visual curator',
   presetVcCuratorDescription: 'Find images online and locally, screen them visually against your criteria and track batch tasks. After confirmation, send approved images for wallpaper cropping.',
   presetVcWallpaperName: 'Wallpaper composer',
@@ -133,6 +139,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
 /** Simplified Chinese copy. */
 export const zh: Record<AgentPresetSettingsKey, string> = {
+  switcherPosition: 'Agent 切换位置',
+  showInHeader: '顶部显示',
+  showInComposer: '对话框显示',
   presetVcCuratorName: '视觉策展助手',
   presetVcCuratorDescription: '联网与本地混合找图、按标准视觉复核筛选与批量任务追踪。确认后可将通过图片转交壁纸裁图。',
   presetVcWallpaperName: '壁纸构图助手',
@@ -208,6 +217,9 @@ export type { PresetDisplaySource, PresetDisplayText } from '@deepseek-ai/dsh-ag
 export const ja = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
+  switcherPosition: 'エージェント切り替えの位置',
+  showInHeader: 'ヘッダー',
+  showInComposer: '入力欄',
   ...guideJa,
   presetRedteamName: 'レッドチームモード',
   presetRedteamDescription: '許可されたセキュリティテスト向けに、ファイル検索、ターミナルツール、レッドチームスキルを提供します。',
@@ -270,6 +282,9 @@ export const ja = {
 export const es = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
+  switcherPosition: 'Posición del selector de agente',
+  showInHeader: 'Encabezado',
+  showInComposer: 'Cuadro de texto',
   ...guideEs,
   presetRedteamName: 'Modo de equipo rojo',
   presetRedteamDescription: 'Para pruebas de seguridad autorizadas, con búsqueda de archivos, herramientas de terminal y habilidades de equipo rojo.',
@@ -344,6 +359,9 @@ export const es = {
 export const fr = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
+  switcherPosition: 'Position du sélecteur d’agent',
+  showInHeader: 'En-tête',
+  showInComposer: 'Zone de saisie',
   ...guideFr,
   presetRedteamName: 'Mode équipe rouge',
   presetRedteamDescription: 'Pour les tests de sécurité autorisés, avec recherche de fichiers, outils de terminal et compétences d’équipe rouge.',
@@ -418,6 +436,9 @@ export const fr = {
 export const de = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
+  switcherPosition: 'Position der Agentenauswahl',
+  showInHeader: 'Kopfzeile',
+  showInComposer: 'Eingabefeld',
   ...guideDe,
   presetRedteamName: 'Red-Team-Modus',
   presetRedteamDescription: 'Für autorisierte Sicherheitstests mit Dateisuche, Terminalwerkzeugen und Red-Team-Fähigkeiten.',
@@ -492,6 +513,9 @@ export const de = {
 export const ru = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
+  switcherPosition: 'Переключатель агента',
+  showInHeader: 'Вверху',
+  showInComposer: 'В поле ввода',
   ...guideRu,
   presetRedteamName: 'Режим красной команды',
   presetRedteamDescription: 'Для авторизованного тестирования безопасности с поиском файлов, инструментами терминала и навыками красной команды.',
@@ -566,6 +590,9 @@ export const ru = {
 export const pt = {
   // Local extension copy falls back to English until this locale supplies it.
   ...en,
+  switcherPosition: 'Posição do seletor de agente',
+  showInHeader: 'Cabeçalho',
+  showInComposer: 'Caixa de texto',
   ...guidePt,
   presetRedteamName: 'Modo de equipe vermelha',
   presetRedteamDescription: 'Para testes de segurança autorizados, com pesquisa de arquivos, ferramentas de terminal e habilidades de equipe vermelha.',

@@ -24,6 +24,7 @@ function view(
   outerClose?: () => void,
   enabled = true,
 ) {
+  const inHeader = createSnapshotStore(false)
   const developerTools = createSnapshotStore(enabled)
   const store = createSnapshotStore<AgentPresetSectionState>({
     status: 'ready',
@@ -57,6 +58,8 @@ function view(
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
     ...responsiveHooks(), ...themeHooks(),
+    usePresetInHeader: bindSnapshotSelector(inHeader),
+    setPresetInHeader: (value) => { inHeader.set(value) },
     useAgentPresetSection: bindSnapshotSelector(store),
     useDeveloperTools: bindSnapshotSelector(developerTools),
     t: key => translations.get(key) ?? key,
@@ -79,6 +82,18 @@ function rowFor(id: string): HTMLElement {
 function openDetail(id: string): void {
   fireEvent.click(within(rowFor(id)).getByRole('button'))
 }
+
+it('moves the switcher independently of the new task default', () => {
+  const { makeDefault } = view()
+  const header = screen.getByRole('radio', { name: 'Header' })
+  const composer = screen.getByRole('radio', { name: 'Composer' })
+  expect(composer.matches(':checked')).toBe(true)
+  fireEvent.click(header)
+  expect(header.matches(':checked')).toBe(true)
+  fireEvent.click(composer)
+  expect(composer.matches(':checked')).toBe(true)
+  expect(makeDefault).not.toHaveBeenCalled()
+})
 
 it('keeps the heading and four skeleton items until the initial roster arrives', () => {
   const { store } = view({ status: 'idle', rows: [] })
@@ -200,7 +215,7 @@ it('renders distinct fixed Humation avatars for shipped presets and shared custo
     expect(art.querySelector('[data-agent-avatar]')).toBeTruthy()
   }
   expect(screen.queryByRole('img')).toBeNull()
-  expect(screen.queryByRole('radio')).toBeNull()
+  expect(document.querySelector('[data-agent-preset-id] input[type="radio"], [data-agent-preset-id] [role="radio"]')).toBeNull()
   expect(within(rowFor('standard')).getByText(en.defaultBadge)).toBeTruthy()
 })
 

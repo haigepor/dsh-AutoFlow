@@ -234,6 +234,7 @@ describe('web e2e: agent-preset selection', () => {
     fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'dsh-web-e2e-refusing-')))
     await seedRefusingPreset(fixtureRoot)
     scaffold = await launchWebScaffold({
+      extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml',
       agentPresets: { default: 'standard', definitions: [{ id: REFUSING_ID, name: 'Refusing mode', description: 'Refuses to start.', plugins: [{ name: pathToFileURL(join(fixtureRoot, REFUSING_ID, 'refuses.mjs')).href }] }] },
     })
     // A resumed session runs what it was created with; seeding one that
@@ -463,6 +464,15 @@ describe('web e2e: agent-preset selection', () => {
     await page.locator('[role="treeitem"]').last().click()
     await page.getByText('Seeded turn.').waitFor({ timeout: 15_000 })
 
+    await page.getByRole('button', { name: 'Agent preset: Minimal mode' }).waitFor()
+    await openSettings(page, 'en')
+    const settings = page.locator('[data-settings-page]')
+    await settings.getByRole('button', { name: 'Agent presets' }).click()
+    await settings.getByRole('radio', { name: 'Header', exact: true }).check()
+    await page.keyboard.press('Escape')
+    await page.locator('[class*="titleRow"]').getByText('Minimal mode', { exact: true }).waitFor()
+    expect(await page.getByRole('button', { name: /^Agent preset: / }).count()).toBe(0)
+    await page.getByRole('button', { name: 'Expand view tabs', exact: true }).click()
     const snapshot = await captureStableAria(page, '[class*="titleRow"]', scaffold.workspaceCwd)
 
     await compareOrRefreshGolden(HEADER_EXPECTED, snapshot, MODE)
@@ -482,7 +492,7 @@ describe('web e2e: agent-preset selection', () => {
 const COMPOSER_NOTICE_TITLE = 'You can switch modes before starting the conversation'
 
 it('shows the composer preset notice in each Session that can still choose, until it is closed once', async () => {
-  const scaffold = await launchWebScaffold({ agentPresets: { default: 'standard' } })
+  const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml', agentPresets: { default: 'standard' } })
   let browser: Browser | undefined
   try {
     await seedSession(scaffold, seedLog(false), 'agent-preset-notice-first-web-e2e')
@@ -548,8 +558,8 @@ it('shows the composer preset notice in each Session that can still choose, unti
   }
 }, 120_000)
 
-it('offers a started Session that records no preset its choice in the composer until a turn starts under one', async () => {
-  const scaffold = await launchWebScaffold({ agentPresets: { default: 'standard' } })
+it('keeps the composer switcher available after a turn records the imported Session’s preset', async () => {
+  const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml', agentPresets: { default: 'standard' } })
   let browser: Browser | undefined
   try {
     // Turns written without a roster, as an importer or an SDK profile stores them.
@@ -606,9 +616,12 @@ it('offers a started Session that records no preset its choice in the composer u
     await scaffold.ctx.sessions.flush(agent.session)
     await page.getByText('Continued without a model call.', { exact: true }).waitFor({ timeout: 15_000 })
 
-    await titleRow.getByText('Standard mode', { exact: true }).waitFor({ timeout: 15_000 })
-    expect(await page.getByRole('button', { name: /^Agent preset: / }).count()).toBe(0)
-    await expect(presets.select(agent, 'minimal')).rejects.toMatchObject({ code: 'agent-preset/locked' })
+    await chip('Standard mode').click()
+    await page.getByRole('menuitem', { name: 'More modes', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Minimal mode/ }).click()
+    await chip('Minimal mode').waitFor({ timeout: 15_000 })
+    expect(presets.presetForSession(agent.session)).toBe('minimal')
+    expect(await titleRow.getByText('Minimal mode', { exact: true }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   } finally {
@@ -620,7 +633,7 @@ it('offers a started Session that records no preset its choice in the composer u
   }
 }, 120_000)
 
-it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a new Session sends its first prompt', async () => {
+it.skipIf(MODE === 'record')('shows the switcher without an import notice after the first prompt', async () => {
   const replayDir = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-preset-first-prompt-'))
   const replayOverride = join(replayDir, 'replay.override.json')
   const doc: ReplayOverrideDoc = [{
@@ -635,6 +648,7 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
   }]
   await writeFile(replayOverride, JSON.stringify(doc))
   const scaffold = await launchWebScaffold({
+    extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml',
     agentPresets: { default: 'standard' }, replayFixture: join(replayDir, 'override-only.jsonl'), replayOverride,
   })
   let browser: Browser | undefined
@@ -647,12 +661,10 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
     await connectFreshWorkspace(page, scaffold.workspaceCwd, 'agent-preset-first-prompt')
     const composer = page.locator('[data-composer-input][contenteditable="true"]').last()
 
-    // A new Session records its preset and can change it until its first turn starts, and the page stops
-    // treating the Session as blank once the prompt is accepted. The chip must stay out in between, so every
-    // element added under the composer card is checked, however briefly it is attached.
+    // A fresh Session must not flash the imported-task notice during its first turn.
     await page.evaluate(() => {
       const seen: string[] = []
-      const selector = 'button[aria-label^="Agent preset: "], [role="note"]'
+      const selector = '[role="note"]'
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.addedNodes) {
@@ -672,9 +684,8 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
 
     const added = await page.evaluate(() => (window as Window & { composerPresetElementsAdded?: string[] }).composerPresetElementsAdded)
     expect(added).toEqual([])
-    // The preset is fixed from that turn on, and only the header names it.
-    await page.locator('[class*="titleRow"]').getByText('Standard mode', { exact: true }).waitFor({ timeout: 15_000 })
-    expect(await page.getByRole('button', { name: /^Agent preset: / }).count()).toBe(0)
+    await page.getByRole('button', { name: 'Agent preset: Standard mode' }).waitFor({ timeout: 15_000 })
+    expect(await page.locator('[class*="titleRow"]').getByText('Standard mode', { exact: true }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   } finally {
@@ -691,7 +702,7 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
 }, 120_000)
 
 it.each([false, true])('starts Creator from Plugins with Coding Tools=%s without changing drafts or defaults', async (developerTools) => {
-  const scaffold = await launchWebScaffold({ developerTools, agentPresets: { default: 'standard' } })
+  const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml', developerTools, agentPresets: { default: 'standard' } })
   let browser: Browser | undefined
   try {
     browser = await chromium.launch()

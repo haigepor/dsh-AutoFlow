@@ -1,0 +1,8 @@
+{
+  "id": "agent-switcher-location",
+  "category": "features",
+  "text": {
+    "en": "Choose whether the agent switcher appears in the header or in the composer under Settings → Agent presets.",
+    "zh-CN": "在「设置 → Agent 预设」中选择将 Agent 切换入口显示在顶部或对话框内。"
+  }
+}

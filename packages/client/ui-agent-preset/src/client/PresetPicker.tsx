@@ -13,7 +13,7 @@ import {
 import { ComposerPresetNotice, type ComposerPresetNoticeProps } from './ComposerPresetNotice.tsx'
 import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
-import { requiresCodingTools } from './settings-store.ts'
+import { showsPresetInCatalog } from './settings-store.ts'
 import { PresetMenu } from './PresetMenu.tsx'
 import css from './PresetPicker.module.css'
 
@@ -83,7 +83,7 @@ export function PresetPicker({
   }, [state.error])
 
   const options = useMemo(
-    () => state.options.filter(option => developerTools || !requiresCodingTools(option)),
+    () => state.options.filter(option => showsPresetInCatalog(option, developerTools)),
     [state.options, developerTools],
   )
 

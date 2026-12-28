@@ -2,12 +2,6 @@
  * The agent-preset chip on the new-session screen, beside the workspace
  * picker.
  *
- * It lives here rather than in the composer because the choice is only
- * available before a conversation starts: once a turn has run, the session's
- * history was produced under that preset's tools and the host refuses to swap
- * them. A control that spends most of its life disabled belongs on the screen
- * where it still works.
- *
  * The chip shows the staged choice, which starts as the deployment default.
  * Picking stages; the choice reaches a session when one becomes current.
  */
@@ -62,6 +56,8 @@ export interface AgentPresetSeatInjected {
   hooks: {
     /** Shared Developer tools preference; off hides the PTC and Minimal menu choices. */
     developerTools: ObservableSnapshot<boolean>
+    /** Position of the switcher in started conversations on this client. */
+    presetInHeader: ObservableSnapshot<boolean>
     /** Seat snapshot bound by the renderer as useAgentPresetSeat. */
     agentPresetSeat: SnapshotStore<AgentPresetSeatState>
   }

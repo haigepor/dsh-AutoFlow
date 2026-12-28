@@ -37,15 +37,21 @@ export type AgentPresetLabelProps =
  * @returns the preset menu, or null when the Session records no preset.
  */
 export function AgentPresetLabel({
-  sessionId, useSessions, useAgentPresetSeat, useDeveloperTools, load, select, dismissRefusal, readLabel, t,
+  sessionId, useSessions, usePresetInHeader, useAgentPresetSeat, useDeveloperTools, load, select, dismissRefusal, readLabel, t,
 }: AgentPresetLabelProps) {
-  const preset = useSessions((state) => {
-    const values = state.byId[sessionId]?.projectionValues
-    if (typeof values?.agentPreset !== 'string') return undefined
-    // The composer chip names a started Session's preset while it can still change.
-    return values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true ? undefined : values.agentPreset
-  })
+  const inHeader = usePresetInHeader(value => value)
   const state = useAgentPresetSeat(value => value)
+  const rosterFailed = typeof state.error === 'string' && state.options.length === 0
+  const choice = useSessions((snapshot) => {
+    const values = snapshot.byId[sessionId]?.projectionValues
+    if (values?.sessionListMetadata?.blank === false) {
+      if (!inHeader && !rosterFailed) return undefined
+      if (values.agentPreset == null && values.agentPresetSelectable === true) return null
+    }
+    return values?.agentPreset ?? undefined
+  })
+  // Imported tasks may have a composed preset but no recorded choice yet.
+  const preset = choice === null ? state.current || undefined : choice
   const developerTools = useDeveloperTools(value => value)
   const options = state.options.filter(option => showsPresetInCatalog(option, developerTools))
   const [open, setOpen] = useState(false)
@@ -56,14 +62,13 @@ export function AgentPresetLabel({
     void select(id)
   }, [select])
   const dismiss = useCallback(() => { dismissRefusal(state.error) }, [dismissRefusal, state.error])
-  const rosterFailed = typeof state.error === 'string' && state.options.length === 0
   const [sessionLabel, setSessionLabel] = useState<{ preset: string; source: PresetDisplaySource | null }>()
 
   useEffect(() => {
     // Deployments that compose no presets never label anything, so the roster
     // is only worth a request once a session reports one.
-    if (preset !== undefined) void load()
-  }, [preset, load])
+    if (choice !== undefined && (inHeader || !rosterFailed)) void load()
+  }, [choice, inHeader, load, rosterFailed])
 
   useEffect(() => {
     if (preset === undefined || !rosterFailed) return

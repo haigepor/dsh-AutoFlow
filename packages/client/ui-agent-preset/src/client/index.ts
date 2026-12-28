@@ -1,7 +1,7 @@
 /**
  * Agent-preset surface plugin, browser half — three surfaces over one roster:
  * a chip on the new-session screen for the session about to start, a
- * switcher in the session header, and a settings section that lists
+ * switcher in the composer or session header, and a settings section that lists
  * the roster (selection, the new-task default, a read-only view of each
  * declared composition, and the way into Creator mode).
  *
@@ -16,6 +16,7 @@
  */
 
 // Type-only: pulls the Session Controller service merge (ctx.sessions).
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
@@ -141,6 +142,7 @@ export function apply(ctx: ClientContext): void {
     },
   })
   const section = new AgentPresetSectionController(ctx)
+  const presetInHeader = createSnapshotStore(false, { persist: { name: 'dsh.agent-preset.show-in-header' } })
   const composerNoticeDismissed = createComposerNoticeStore()
   const composerNoticeYielded = createComposerNoticeYieldStore()
   // Turning Developer tools off clears the shared stage before any apply can compose it.
@@ -221,7 +223,7 @@ export function apply(ctx: ClientContext): void {
       const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
       const seat = binding === undefined ? unboundSeat : seatFor(binding)
       return {
-        hooks: { agentPresetSeat: seat.store, developerTools: ctx.configForms.developerTools.enabled },
+        hooks: { agentPresetSeat: seat.store, presetInHeader, developerTools: ctx.configForms.developerTools.enabled },
         load: () => seat.load(),
         select: async (id: string) => {
           const state = seat.store.getSnapshot()
@@ -328,7 +330,8 @@ export function apply(ctx: ClientContext): void {
   }
 
   const sectionInjected = (): AgentPresetSectionInjected => ({
-    hooks: { agentPresetSection: section.store, developerTools: ctx.configForms.developerTools.enabled },
+    setPresetInHeader: (value) => { presetInHeader.set(value) },
+    hooks: { agentPresetSection: section.store, presetInHeader, developerTools: ctx.configForms.developerTools.enabled },
     load: () => section.load(),
     view: (id: string) => section.view(id),
     closeView: () => { section.closeView() },

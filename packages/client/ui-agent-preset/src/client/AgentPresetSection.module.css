@@ -24,6 +24,55 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.positionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: var(--dsh-settings-content-max-width, 900px);
+  margin: 4px auto;
+  font-size: 14px;
+}
+
+.positions {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.position {
+  position: relative;
+  flex: 1 0 auto;
+  text-align: center;
+  padding: 4px 12px;
+  border-radius: inherit;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.position input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.position:has(:checked) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: 0 1px 3px var(--dsw-alias-border-l2);
+}
+
+.position:has(:focus-visible) {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+}
+
 /* Groups */
 .group {
   display: flex;

@@ -1,6 +1,6 @@
 /** Preset selection settings: borderless two-column roster, fixed Humation avatars, Creator entry, and in-page details. */
 import type { ReactNode } from 'react'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Button, IconChevronRightOutlineRegular, IconPlusOutlineRegular, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -19,9 +19,13 @@ export interface AgentPresetSectionInjected {
     agentPresetSection: SnapshotStore<AgentPresetSectionState>
     /** Shared Coding Tools preference; off hides the built-in PTC and Minimal presets. */
     developerTools: ObservableSnapshot<boolean>
+    /** Position of the switcher in started conversations on this client. */
+    presetInHeader: ObservableSnapshot<boolean>
   }
   /** Stage the `cordis` preset and start a Creator-mode task; absent without a conversation flow. */
   startCreatorDraft?: () => void
+  /** Move the switcher without changing the active or default preset. */
+  setPresetInHeader: (value: boolean) => void
   load: () => Promise<void>
   /** Open one preset's declared composition in the read-only viewer. */
   view: (id: string) => Promise<void>
@@ -61,11 +65,13 @@ function PresetDescription({ text }: { text: string }): ReactNode {
  */
 export function AgentPresetSection({
   useAgentPresetSection, load, view, closeView, makeDefault, startCreatorDraft,
-  close: closeSettings, useDeveloperTools, t,
+  close: closeSettings, useDeveloperTools, usePresetInHeader, setPresetInHeader, t,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
   const loading = state.status === 'idle' || state.status === 'loading'
   const initialLoading = loading && state.rows.length === 0
+  const positionId = useId()
+  const inHeader = usePresetInHeader(value => value)
   const developerTools = useDeveloperTools(enabled => enabled)
   const [detailId, setDetailId] = useState<string | null>(null)
   const returnFocusId = useRef<string | null>(null)
@@ -101,11 +107,15 @@ export function AgentPresetSection({
     ? undefined
     : state.rows.find(row => row.id === detailId && showsPresetInCatalog(row, developerTools))
 
-  const closeDetail = (): void => {
+  const closeDetail = useCallback(() => {
     returnFocusId.current = detailId
     setDetailId(null)
     closeView()
-  }
+  }, [closeView, detailId])
+  const chooseDefault = useCallback(() => {
+    if (detailId !== null) void makeDefault(detailId)
+  }, [detailId, makeDefault])
+  const retry = useCallback(() => { void load() }, [load])
 
   if (detailRow !== undefined) {
     const builtIn = isBuiltInPreset(detailRow)
@@ -120,7 +130,7 @@ export function AgentPresetSection({
           viewed={state.view}
           error={state.error}
           onBack={closeDetail}
-          onMakeDefault={() => { void makeDefault(detailRow.id) }}
+          onMakeDefault={chooseDefault}
           onViewYaml={view}
           {...creator === undefined ? {} : {
             onEnterCreator: () => {
@@ -170,10 +180,22 @@ export function AgentPresetSection({
       <header className={css.pageHeader} data-settings-page-header>
         <h1 className={css.title}>{t('nav')}</h1>
       </header>
+      <div className={css.positionRow}>
+        <span id={positionId}>{t('switcherPosition')}</span>
+        <div className={css.positions} role="radiogroup" aria-labelledby={positionId}>
+          {(['header', 'composer'] as const).map(position => (
+            <label key={position} className={css.position}>
+              <input type="radio" name={positionId} value={position}
+                checked={inHeader === (position === 'header')} onChange={() => { setPresetInHeader(position === 'header') }} />
+              {t(position === 'header' ? 'showInHeader' : 'showInComposer')}
+            </label>
+          ))}
+        </div>
+      </div>
       {state.error === null ? null : (
         <div className={css.loadError}>
           <p className={css.error} role="alert">{state.error}</p>
-          {state.status !== 'error' ? null : <Button variant="outline" onClick={() => { void load() }}>{t('retryLoad')}</Button>}
+          {state.status !== 'error' ? null : <Button variant="outline" onClick={retry}>{t('retryLoad')}</Button>}
         </div>
       )}
       {initialLoading ? (
