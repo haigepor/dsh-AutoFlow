@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "version": "0.4.0-rc.1.20261228.1",
+  "items": [
+    {
+      "id": "agent-switcher-location",
+      "category": "features",
+      "text": {
+        "en": "Choose whether the agent switcher appears in the header or in the composer under Settings → Agent presets.",
+        "zh-CN": "在「设置 → Agent 预设」中选择将 Agent 切换入口显示在顶部或对话框内。"
+      }
+    },
+    {
+      "id": "archive-batch-job-labels",
+      "category": "fixes",
+      "text": {
+        "en": "Batch archiving updates the list for each conversation that was archived. Background tasks show their descriptions when available.",
+        "zh-CN": "批量归档后只更新已成功归档的会话。后台任务有描述时优先显示描述。"
+      }
+    },
+    {
+      "id": "archive-delete-confirmed",
+      "category": "fixes",
+      "text": {
+        "en": "Deleting an archived conversation keeps the list entry if storage cannot remove the record.",
+        "zh-CN": "永久删除已归档会话时，如果存储未能删除记录，列表仍保留该会话。"
+      }
+    },
+    {
+      "id": "chat-turn-rail-gutter",
+      "category": "fixes",
+      "text": {
+        "en": "The turn navigator stays visible in multi-turn conversations down to a chat width of 360px. Dragging the column outward no longer makes it narrower.",
+        "zh-CN": "多轮会话区缩窄至 360px 时仍显示时间线，向外拖动正文边缘时不再反向收窄。"
+      }
+    },
+    {
+      "id": "composer-corner",
+      "category": "improvements",
+      "text": {
+        "en": "Optimize a draft with the wand in the upper-right corner of the composer. The rewrite uses recent corrections. Click the progress ring to cancel or the check mark to restore your draft.",
+        "zh-CN": "点击输入框右上角的魔杖，结合最近的对话和更正优化草稿。点击进度环可取消，点击对勾可恢复原文。"
+      }
+    },
+    {
+      "id": "computer-use-opt-in",
+      "category": "fixes",
+      "text": {
+        "en": "Computer use starts disabled for new profiles. Existing choices survive an upgrade.",
+        "zh-CN": "新档案默认关闭自动电脑操作，升级保留已有的开关选择。"
+      }
+    },
+    {
+      "id": "desktop-policy-platform-selection",
+      "category": "fixes",
+      "text": {
+        "en": "Update checks only use the minimum version for your operating system and processor.",
+        "zh-CN": "检查更新时只采用与当前操作系统和处理器架构匹配的最低版本要求。"
+      }
+    },
+    {
+      "id": "desktop-zoom-fine-steps",
+      "category": "improvements",
+      "text": {
+        "en": "Zoom from 75% to 130% in five-point steps using the keyboard, wheel or zoom controls.",
+        "zh-CN": "在 75% 至 130% 之间，用快捷键、滚轮或缩放按钮每次微调 5 个百分点。"
+      }
+    },
+    {
+      "id": "next-prompt-topic-resume",
+      "category": "improvements",
+      "text": {
+        "en": "Next-message suggestions follow changes of topic and revised requirements. When you return to a task, the draft can pick up its next unfinished step. Suggestions also work after you retract and edit a message.",
+        "zh-CN": "下一句提示会参考最新要求和当前话题。回到之前的任务时，可接着提示尚未完成的步骤。撤回消息并重新编辑后也能继续获得提示。"
+      }
+    },
+    {
+      "id": "plugin-profile-version-selection",
+      "category": "fixes",
+      "text": {
+        "en": "When a plugin installed in your profile is incompatible, its details show which bundled version is in use and which version was skipped.",
+        "zh-CN": "档案中的插件不兼容时，详情页分别显示实际采用的随包版本和跳过的旧版本。"
+      }
+    },
+    {
+      "id": "settings-search-team-models",
+      "category": "improvements",
+      "text": {
+        "en": "Search Settings for the default Team mode or auxiliary models to jump to their controls.",
+        "zh-CN": "在设置中搜索团队模式默认值或辅助模型，可直接跳到对应选项。"
+      }
+    }
+  ]
+}
