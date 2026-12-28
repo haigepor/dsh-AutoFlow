@@ -2,6 +2,7 @@
 import type { DesktopFileDrag, FileDragHandle, FileDragRequestId } from '@deepseek-ai/dsh-util-file-drag'
 import { JSDOM } from 'jsdom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { MANDATORY_OVERLAY_ARGUMENT } from '../src/mandatory-update-ipc.ts'
 import { installMandatoryUpdateOverlay } from '../src/preload-mandatory-overlay.ts'
 import { installWorkspaceCaption } from '../src/preload-caption.ts'
 import { DESKTOP_IPC, type DshDesktopProductApi } from '../src/ipc.ts'
@@ -182,14 +183,16 @@ it('moves welcome-entry focus to the document without changing keyboard tab orde
   } finally { dom.window.close() }
 })
 
-it.each(['win32', 'darwin'] as const)('installs the embedded mandatory UI only in the Windows app document (%s)', async (platform) => {
-  vi.stubGlobal('process', { ...process, platform })
+it.each([
+  ['win32', true], ['win32', false], ['darwin', true],
+] as const)('installs the overlay only in a Windows app with policy IPC (%s, configured=%s)', async (platform, configured) => {
+  vi.stubGlobal('process', { ...process, platform, argv: configured ? [MANDATORY_OVERLAY_ARGUMENT] : [] })
   for (const url of ['dsh-app://app/', 'dsh-app://shell/mandatory-update.html', 'https://example.com/']) {
     vi.resetModules()
     vi.mocked(installMandatoryUpdateOverlay).mockClear()
     vi.stubGlobal('location', new URL(url))
     await import('../src/preload-app.ts')
-    expect(installMandatoryUpdateOverlay).toHaveBeenCalledTimes(platform === 'win32' && url === 'dsh-app://app/' ? 1 : 0)
+    expect(installMandatoryUpdateOverlay).toHaveBeenCalledTimes(configured && platform === 'win32' && url === 'dsh-app://app/' ? 1 : 0)
   }
 })
 

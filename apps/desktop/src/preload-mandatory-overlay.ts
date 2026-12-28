@@ -71,7 +71,7 @@ export function installMandatoryUpdateOverlay(): void {
   void ipcRenderer.invoke(MANDATORY_IPC.status).then((initial: MandatoryUpdateView) => {
     if (!disposed && state === undefined) { state = initial; render() }
   }, () => {
-    // Development may omit policy configuration; a later main-frame load still resynchronizes configured policy.
+    // A later main-frame load resynchronizes the policy if this request races teardown.
   })
   window.addEventListener('keydown', blockBackgroundKey, true)
   window.addEventListener('DOMContentLoaded', render, { once: true })
