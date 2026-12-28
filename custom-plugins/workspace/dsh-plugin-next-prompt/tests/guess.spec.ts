@@ -75,6 +75,7 @@ describe('tailOf', () => {
           { type: 'tool-call', id: 'c2' as ToolCallId, name: 'bash', arguments: JSON.stringify({ command: 'pnpm test' }) },
         ],
       }),
+      createToolResultMessage({ callId: 'c1' as ToolCallId, content: [{ type: 'text', text: 'edited' }] }),
       createToolResultMessage({ callId: 'c2' as ToolCallId, isError: true, content: [{ type: 'text', text: 'A'.repeat(5000) }] }),
       message('assistant', '已调整超时配置，但单测还报 1 个 mock 错误。要我顺手修掉单测吗？'),
     ]
@@ -120,6 +121,20 @@ describe('tailOf', () => {
       }), createToolResultMessage({ callId: id, content: [{ type: 'text', text }] }))
     }
     expect(summarizeLatestTurnActivity(messages)).toContain('npm test -- --runInBand [returned] | npm test [exit code: 1]')
+  })
+
+  it('counts only confirmed mutations when edit results arrive out of order', () => {
+    const ids = ['pending', 'ok', 'failed'] as const
+    const summary = summarizeLatestTurnActivity([
+      createAssistantMessage({ source, content: ids.map(id => ({
+        type: 'tool-call', name: 'apply_patch', id: id as ToolCallId,
+        arguments: JSON.stringify({ input: '*** Update File: ' + id + '.ts\n*** Add File: ' + id + '.css\n' }),
+      })) }),
+      createToolResultMessage({ callId: 'failed' as ToolCallId, isError: true, content: [] }),
+      createToolResultMessage({ callId: 'ok' as ToolCallId, content: [] }),
+    ])
+    expect(summary).toContain('Modified files: ok.css, ok.ts')
+    expect(summary).not.toMatch(/pending\.|failed\./u)
   })
 
   it('preserves both head and tail of an oversized final assistant reply', () => {

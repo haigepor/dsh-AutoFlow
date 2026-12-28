@@ -35,7 +35,9 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+import type {} from '@deepseek-ai/dsh-llm/types'
+
+declare module '@deepseek-ai/dsh-llm/types' {
   interface LlmRequestPurposeMap {
     /** One auxiliary completion that names the user's likely next message. */
     'next-prompt': true
@@ -75,7 +77,12 @@ export const Config: z<Config> = z.object({
 /** Shared writing constraints for the in-turn tool and the independent predictor. */
 const USER_VOICE = 'Write one natural message in the user’s language and tone. Start with the request, not a claim that the user approved, tested or verified something. Name the object, action and essential constraints. For complex tasks, aim for 25–75 Chinese characters or 12–35 English words. Keep simple replies short.'
 
-const CODING_STAGES = 'For coding tasks, distinguish a proposal, an actual edit and a verified result. Predict only the next requested stage, keeping separate review or test steps separate. Carry forward file scope, interface requirements and prohibitions such as no commit. Reuse a known test command or name the checks to run; never invent a command.'
+const CODING_STAGES = [
+  'Predict ONE immediate stage only. Several files can belong to one change. A roadmap is not permission to bundle stages. Keep scope and prohibitions, including no commits.',
+  'After analysis: if implementation is clearly intended, request the specific change only. Do not add a test run, even if a failing reproduction command is visible. If analysis was the whole goal or a choice is pending, return no suggestion.',
+  'After edits: suggest the pending check only, using the known test command when available. A failure before the edits is not a post-edit verdict. Never add a speculative fix.',
+  'After verification: for an unresolved failure, target that failure alone. For a pass, stop unless the user explicitly left a separate step pending. Do not volunteer cleanup, commits or deployment.',
+].join(' ')
 
 /** Instructions for the independent prediction request. */
 export const SYSTEM_PROMPT = [
@@ -83,6 +90,7 @@ export const SYSTEM_PROMPT = [
   'Infer their goal from recent requests, corrections and intended use. The latest correction wins. Preserve limits such as read-only or no merge.',
   'Check the entire last assistant reply against that goal, including lists, numbers and the conclusion. Earlier tool errors may have been resolved. An excerpt is not evidence that something is missing.',
   CODING_STAGES,
+  'Examples: fix intended, plan ready → 按方案只改计价和汇总模块，保持原接口，不改测试。 Patch applied, verification pending → 运行现有订单测试，列出折扣和退款边界的结果。 All requested checks passed → NONE.',
   'Commands are listed newest first. A tool returning, starting a background job or failing to start a test is not a test verdict. If a later run verified the same checks, do not ask to fix a superseded failure. If a real check still fails, target that failure before new work.',
   'Prefer an explicitly deferred step, an unresolved blocker, or the next use of an existing result supported by the user’s stated purpose. Answer a choice only if the user already indicated a preference.',
   'Never repeat completed work, invent an omission, assume consent, or introduce unrelated improvements. Do not suggest committing, publishing, deleting or changing permissions without an explicit user request.',

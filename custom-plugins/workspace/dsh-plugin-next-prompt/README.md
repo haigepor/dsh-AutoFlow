@@ -88,7 +88,7 @@ The record lives outside `SessionEventMap` on purpose: a guess is display data a
 
 The request includes the original task and latest correction, recent dialog, a tool summary and an answer excerpt. Earlier dialog excludes tool narration and explicit commentary. The predictor has no tools. It names the action, object and relevant constraints in the user’s voice and language, or returns `NONE`.
 
-For coding tasks, predictions distinguish planning, editing and verification. Recent commands appear newest first with exit or interruption markers when available. A returned command or a background launch alone does not establish that tests passed. The summary excludes raw tool output.
+For coding tasks, the draft suggests one stage at a time. A plan can lead to an edit across several files without adding a test run. Only successful edits appear as modified files. Once the edits land, the draft can suggest the pending check. Recent commands appear newest first with exit or interruption markers when available. A returned command or a background launch alone does not establish that tests passed. The summary excludes raw tool output.
 
 #### Token effect
 

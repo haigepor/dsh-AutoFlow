@@ -57,6 +57,7 @@ function commandStatus(message: ToolResultMessage): string {
 /** Latest relevant tools only. Never retain raw tool results or the full patch. */
 export class TurnActivity {
   private readonly files = new Set<string>()
+  private readonly pendingEdits = new Map<ToolCallId, string[]>()
   private readonly commands = new Map<ToolCallId, string>()
   private readonly todos: string[] = []
   private count = 0
@@ -79,12 +80,13 @@ export class TurnActivity {
     if (!args) return
     if (name === 'edit' || name === 'write' || name === 'apply_patch') {
       const path = args.path ?? args.file_path ?? args.Path
-      if (typeof path === 'string') this.file(path)
+      const targets = typeof path === 'string' ? [path] : []
       if (name === 'apply_patch' && typeof args.input === 'string') {
         for (const match of args.input.matchAll(/^\*\*\* (?:Update File|Add File|Delete File|Move to): (.+)$/gm)) {
-          this.file(match[1]!)
+          targets.push(match[1]!)
         }
       }
+      if (targets.length) this.pendingEdits.set(id, targets.slice(-6))
     } else if (name === 'todo_write' && Array.isArray(args.todos)) {
       this.todos.length = 0
       for (const item of args.todos) {
@@ -103,6 +105,11 @@ export class TurnActivity {
 
   /** @param message - tool outcome, including any terminal shell status. */
   result(message: ToolResultMessage): void {
+    const targets = this.pendingEdits.get(message.toolCallId)
+    if (targets) {
+      this.pendingEdits.delete(message.toolCallId)
+      if (!message.isError) for (const path of targets) this.file(path)
+    }
     if (message.isError) this.errors += 1
     const command = this.commands.get(message.toolCallId)
     if (command) this.commands.set(message.toolCallId, command + ' [' + commandStatus(message) + ']')

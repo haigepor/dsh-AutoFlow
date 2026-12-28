@@ -4,8 +4,9 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { MutableSessionEventSource, type AssistantLiveChunkEvent, type SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
-import { ToolCallId, type LlmAttemptId, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ToolCallId, LlmAttemptId, StreamChunk } from '@deepseek-ai/dsh-llm/types'
+import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import {
   followGuess, guessFromArguments, guessFromEntries, guessFromPayload, guessFromRecord,
 } from '../src/client/guess.ts'
@@ -24,7 +25,7 @@ function logged(type: string, data: unknown, seq = 1, ignorable = false): Sessio
 }
 
 function call(name: string, message: string, turn = 1, seq = 1): SessionEventLikeEntry {
-  return logged('tool/call', { turn, step: 1, callId: ToolCallId(`call-${seq}`), name, arguments: JSON.stringify({ message }) }, seq)
+  return logged('tool/call', { turn, step: 1, callId: brandString<ToolCallId>(`call-${seq}`), name, arguments: JSON.stringify({ message }) }, seq)
 }
 
 function turnStart(turn: number, seq: number): SessionEventLikeEntry {
@@ -46,6 +47,24 @@ function chunk(seq: number): SessionEventLikeEntry {
 }
 
 describe('guessFromPayload and guessFromArguments', () => {
+  it.each([
+    '按最小方案修改 src/shipping.mjs，不改测试，也不提交，然后重新运行 node --test shipping.test.mjs 验证。',
+    '先分析差异，再修改两个模块。',
+    '运行测试，失败时先停下，然后提交。',
+    'Fix the boundary and run the tests.',
+  ])('keeps a second stage out of the draft from either writer: %s', (message) => {
+    expect(guessFromEntries([turnStart(1, 1), call(SUGGEST_TOOL_NAME, message, 1, 2)])).toBeUndefined()
+    expect(guessFromEntries([turnStart(1, 1), guessRecord(message, 2)])).toBeUndefined()
+  })
+
+  it.each([
+    '按方案修改 src/a.ts 和 src/b.ts，不要运行测试，不提交。',
+    '运行现有测试，验证修改结果，不要改文件。',
+    'Edit both modules and preserve the public API. Do not run tests.',
+  ])('preserves one stage and its restrictions: %s', (message) => {
+    expect(guessFromPayload({ message })).toBe(message)
+  })
+
   it('reads the message a writer submits', () => {
     expect(guessFromPayload({ message: 'run the suite' })).toBe('run the suite')
     expect(guessFromArguments(JSON.stringify({ message: 'run the suite' }))).toBe('run the suite')

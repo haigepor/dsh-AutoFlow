@@ -14,6 +14,22 @@ interface GuessPayload {
   readonly message?: unknown
 }
 
+// Both writers can supply a fluent but premature second instruction. Reject the
+// whole draft rather than trimming off a trailing constraint like "don't push".
+function combinesStages(line: string): boolean {
+  const clauses = line.split(/[,，;；。!！]|然后|接着|再(?=跑|用|执行|验证|提交|修|改)|并(?:且)?(?=运行|执行|验证|修复|提交)|\b(?:and|then)\b/iu)
+  const stages = new Set<string>()
+  for (const clause of clauses) {
+    const action = clause.trim().replace(/^(?:请|现在|先|再|只|please\s+)+/iu, '')
+    if (/^(?:不|别|勿|无需|禁止|暂不|保持|保留|do not\b|don't\b|without\b|no\b)/iu.test(action)) continue
+    if (/^(?:分析|给出方案|排查|analyze\b|investigate\b)/iu.test(action)) stages.add('analysis')
+    if (/^(?:(?:按|根据)[^，。]{0,18}?)?(?:修改|改动|改成|改一下|改\s|修复|修正|实施|实现|编辑|更新代码|fix\b|edit\b|implement\b|patch\b)/iu.test(action)) stages.add('edit')
+    if (/^(?:(?:重新|仅)?(?:跑|运行|执行)(?:一下)?[^，。]*(?:测|验证|验收|检查|test|check|build|vitest|pytest)|复验|验证|验收|verify\b|retest\b|run\b.*\b(?:tests?|check|build|vitest|pytest)\b)/iu.test(action)) stages.add('verify')
+    if (/^(?:提交|推送|发布|部署|合并到|(?:git\s+)?(?:commit|push|deploy|publish|merge)\b)/iu.test(action)) stages.add('publish')
+  }
+  return stages.size > 1
+}
+
 /**
  * The envelope fields one committed event needs to read as a plugin record.
  * The browser bundle cannot call the Host's `pluginRecordOf` (a cross-plugin
@@ -42,8 +58,8 @@ function recordOf(event: CommittedRecordLike): { readonly type: string; readonly
 export function guessFromPayload(payload: GuessPayload | undefined): string | undefined {
   if (payload === undefined || typeof payload.message !== 'string') return undefined
   const line = payload.message.split('\n').map(part => part.trim()).find(part => part !== '')
-  if (line === undefined) return undefined
-  const capped = [...line].slice(0, SUGGESTION_CHARS).join('')
+  if (line === undefined || combinesStages(line)) return undefined
+  const capped = Array.from(line).slice(0, SUGGESTION_CHARS).join('')
   return capped === '' ? undefined : capped
 }
 
@@ -69,7 +85,7 @@ export function guessFromArguments(raw: string): string | undefined {
  */
 export function guessFromRecord(data: unknown): string | undefined {
   if (typeof data !== 'object' || data === null) return undefined
-  return guessFromPayload(data as GuessPayload)
+  return guessFromPayload(data)
 }
 
 /**
