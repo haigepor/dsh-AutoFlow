@@ -2,7 +2,13 @@
 
 [English](autoflow-upstream-integration.md) | 中文
 
-`dsh-v0.4.0-alpha.2` 候选版位于 `codex/integrate-dsh-v0.4.0-alpha.2`。`main-new` 仍使用 rc.1。[文件清单](autoflow-local-change-manifest.json)记录合并提交和恢复引用；[维护对照地图](cookbook/maintaining-autoflow-fork.zh.md)定位需要保护的定制实现。
+`main-new` 已集成 [dsh-v0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)。[文件清单](autoflow-local-change-manifest.json)记录合并提交和恢复引用；[维护对照地图](cookbook/maintaining-autoflow-fork.zh.md)定位需要保护的定制实现。
+
+## `dsh-v0.4.0-rc.1` 合入 main-new（2026-12-28）
+
+从 alpha.2 起，官方新增 53 个提交。官方修改的 831 条路径中，171 条也有本地提交。合并官方代码时解决了 29 条路径冲突。第二次合并纳入 alpha.2 工作树中尚未提交的启动、会话和下一句提示优化，保留 rc.1 适配后的输入框布局、侧栏选择器和工作区样式。
+
+桌面端在准备参数一致时复用已验证的运行时。如果替换和回退都失败，错误信息会指出旧运行时的保留目录。若要撤销升级，请按清单中的回退引用恢复代码，同时恢复升级前的用户档案。
 
 ## `dsh-v0.4.0-alpha.2` 独立分支集成（2026-12-27）
 

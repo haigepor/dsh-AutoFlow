@@ -2,7 +2,13 @@
 
 English | [中文](autoflow-upstream-integration.zh.md)
 
-The `dsh-v0.4.0-alpha.2` candidate is on `codex/integrate-dsh-v0.4.0-alpha.2`. `main-new` remains on rc.1. The [manifest](autoflow-local-change-manifest.json) records the merge and recovery refs. See the [maintenance map](cookbook/maintaining-autoflow-fork.md) for the custom implementations to protect.
+`main-new` includes [dsh-v0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1). The [manifest](autoflow-local-change-manifest.json) lists the merge and recovery refs. See the [maintenance map](cookbook/maintaining-autoflow-fork.md) for the custom implementations to protect.
+
+## `dsh-v0.4.0-rc.1` on main-new (2026-12-28)
+
+From alpha.2, the official branch added 53 commits. Of 831 upstream paths, 171 also changed in local commits. The upstream merge resolved 29 path conflicts. The second merge brought in the outstanding startup, conversation and next-prompt changes from the alpha.2 worktree. It kept the rc.1 composer layout, sidebar selectors and workspace styles.
+
+Desktop reuses a verified runtime when its inputs match. If replacement and rollback both fail, the error identifies the directory containing the previous runtime. To revert the upgrade, restore the pre-upgrade profile alongside the code at the manifest’s rollback ref.
 
 ## `dsh-v0.4.0-alpha.2` on the integration branch (2026-12-27)
 
