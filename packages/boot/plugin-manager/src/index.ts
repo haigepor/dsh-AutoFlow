@@ -67,6 +67,8 @@ export { InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin, type Parsed
 export interface Config {
   /** Client deadline for waiting for a replacement Web Host to become ready. */
   restartTimeoutMs?: number
+  /** Milliseconds after startup readiness before the first automatic update sweep runs. */
+  initialUpdateDelayMs?: number
   /** Interval between automatic stable-release checks, in milliseconds. */
   updateIntervalMs?: number
   /** Deadline for one complete official update metadata response. */
@@ -421,6 +423,7 @@ export class PluginManager extends TypertRemoteService {
   static inject = ['loader', 'profileContext']
   static Config: z<Config> = z.object({
     restartTimeoutMs: z.number().step(1).min(1000).default(180000),
+    initialUpdateDelayMs: z.number().step(1).min(0).max(MAX_TIMER_DELAY_MS).default(5000),
     updateIntervalMs: z.number().step(1).min(60000).default(3600000),
     updateTimeoutMs: z.number().step(1).min(1000).default(20000),
     updateIndexes: z.dict(z.string()).default({
@@ -602,16 +605,29 @@ export class PluginManager extends TypertRemoteService {
     }, 'plugin-manager: package cancellation')
     ctx.inject(['appReady'], (ready) => {
       ready.effect(() => {
+        let initialTimer: ReturnType<typeof setTimeout> | undefined
         let timer: ReturnType<typeof setInterval> | undefined
         const appReady = ready.get('appReady')
         if (appReady === undefined) throw new Error('Missing application readiness service')
         const remove = appReady.onReady(() => {
           this.applicationReady = true
-          this.sweepUpdates()
+          if (updateConfig.initialUpdateDelayMs === 0) {
+            this.sweepUpdates()
+          } else {
+            initialTimer = setTimeout(() => {
+              initialTimer = undefined
+              this.sweepUpdates()
+            }, updateConfig.initialUpdateDelayMs)
+            initialTimer.unref()
+          }
           timer = setInterval(() => { this.sweepUpdates() }, updateConfig.updateIntervalMs)
           timer.unref()
         })
-        return () => { remove(); if (timer !== undefined) clearInterval(timer) }
+        return () => {
+          remove()
+          if (initialTimer !== undefined) clearTimeout(initialTimer)
+          if (timer !== undefined) clearInterval(timer)
+        }
       }, 'plugin-manager: periodic update checks')
     })
     ctx.effect(() => installPluginReference(

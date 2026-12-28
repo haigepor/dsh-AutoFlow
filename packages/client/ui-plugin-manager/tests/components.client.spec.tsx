@@ -1083,7 +1083,7 @@ describe('PluginManagerPage', () => {
 
   it('asks the store once mounted and renders the loading, unavailable, error, and empty states', () => {
     const { actions, set } = renderTab({ status: 'loading' })
-    expect(actions.ensure).toHaveBeenCalledTimes(2)
+    expect(actions.ensure).toHaveBeenCalledOnce()
     const loading = screen.getByRole('status', { name: en.loading })
     expect(loading.querySelectorAll('li')).toHaveLength(4)
     expect(loading.querySelector('ul')?.getAttribute('aria-hidden')).toBe('true')

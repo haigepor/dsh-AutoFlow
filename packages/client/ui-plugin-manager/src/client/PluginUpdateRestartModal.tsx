@@ -1,5 +1,5 @@
 /** Installed plugin updates apply automatically while their dismissible card reports progress. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Button, IconCloseOutlineRegular, IconInfoOutlineRegular, IconRefreshOutlineRegular, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -18,6 +18,8 @@ export type PluginUpdateRestartFace = Pick<PluginManagerFace, 'ensure' | 'dismis
   restart(signal: AbortSignal, waiting: (value: boolean) => void): Promise<boolean>
 }
 
+const IDLE_UPDATE_CHECK_DELAY_MS = 5_000
+
 /**
  * Apply installed versions after work finishes and report progress outside the Plugins panel.
  * @param props - Shared installed facts, carrier-owned automatic restart and localized copy.
@@ -28,9 +30,26 @@ export function PluginUpdateRestartModal({ usePluginManager, ensure, dismissUpda
   const names = usePluginManager(state => state.updateRestarts ?? [])
   const packages = usePluginManager(state => state.packages)
   const pending = packages.some(hasPendingPluginUpdate)
+  const hasRestarts = names.length > 0
   const [phase, setPhase] = useState<'restarting' | 'waiting' | 'failed'>('restarting')
   const [attempt, setAttempt] = useState(0)
-  useEffect(() => { ensure() }, [ensure])
+  useEffect(() => {
+    if (hasRestarts) { ensure(); return }
+    let idleHandle: number | undefined
+    const timer = setTimeout(() => {
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        idleHandle = window.requestIdleCallback(() => { idleHandle = undefined; ensure() })
+      } else {
+        ensure()
+      }
+    }, IDLE_UPDATE_CHECK_DELAY_MS)
+    return () => {
+      clearTimeout(timer)
+      if (idleHandle !== undefined && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle)
+      }
+    }
+  }, [ensure, hasRestarts])
   useEffect(() => {
     if (!pending) return
     const controller = new AbortController()
@@ -46,7 +65,8 @@ export function PluginUpdateRestartModal({ usePluginManager, ensure, dismissUpda
   }, [pending, restart, attempt])
   const busy = phase === 'restarting' && pending
   const failed = phase === 'failed'
-  const close = (): void => { if (!busy) dismissUpdateRestart() }
+  const close = useCallback(() => { if (!busy) dismissUpdateRestart() }, [busy, dismissUpdateRestart])
+  const retry = useCallback(() => { setAttempt(value => value + 1) }, [])
   return <Modal headless open={names.length > 0} onClose={close} title={t('updatesRestartTitle')} className={clsx(css.dialog)}>
     <div className={css.content}>
       <Button variant="ghost" size="sm" className={css.close} aria-label={t('close')} disabled={busy} onClick={close}>
@@ -79,7 +99,7 @@ export function PluginUpdateRestartModal({ usePluginManager, ensure, dismissUpda
     </div>
     <div className={css.footer}>
       {failed ? <Button variant="primary" icon={<IconRefreshOutlineRegular size={16} />}
-        onClick={() => { setAttempt(value => value + 1) }}>{t('updatesRestartRetry')}</Button> : null}
+        onClick={retry}>{t('updatesRestartRetry')}</Button> : null}
       <Button variant="outline" disabled={busy} onClick={close}>{t('updatesRestartBackground')}</Button>
     </div>
   </Modal>

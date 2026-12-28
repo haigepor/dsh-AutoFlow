@@ -2,13 +2,17 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  closeSync, cpSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync,
+  openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync, writeSync,
+} from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import extractZip from 'extract-zip'
+import { unzipSync } from 'fflate'
 import { x as extractTar } from 'tar'
 import { copyPrimaryRuntime, parsePrimaryRuntime, workspaceDependencyPaths, type PrimaryRuntimeManifest } from '@deepseek-ai/dsh-tool-workspace-dependencies'
 import { acceptsNpmPlatform } from '../npm-platform.ts'
@@ -92,14 +96,29 @@ export async function downloadNodeRuntime(target: PrimaryRuntimeTarget, destinat
   const artifact = lock.targets[target]
   const filename = `node-v${lock.nodeVersion}-${artifact.nodeArchive}`
   const archive = await downloadPrimaryRuntimeAsset(`https://nodejs.org/dist/v${lock.nodeVersion}/${filename}`, artifact.nodeSha256, cache)
+  const rootPrefix = filename.replace(/\.(?:zip|tar\.gz)$/u, '')
+  if (target.startsWith('win-')) {
+    const nodeEntry = `${rootPrefix}/node.exe`
+    const licenseEntry = `${rootPrefix}/LICENSE`
+    const extracted = unzipSync(readFileSync(archive), {
+      filter: file => file.name === nodeEntry || file.name === licenseEntry,
+    })
+    const nodeBytes = extracted[nodeEntry]
+    const licenseBytes = extracted[licenseEntry]
+    if (nodeBytes === undefined || licenseBytes === undefined) {
+      throw new Error(`primary runtime: ${filename} is missing node.exe or LICENSE`)
+    }
+    mkdirSync(join(destination, 'bin'), { recursive: true })
+    writeFileSync(join(destination, 'bin', 'node.exe'), nodeBytes)
+    writeFileSync(join(destination, 'LICENSE'), licenseBytes)
+    return
+  }
   const staging = mkdtempSync(join(tmpdir(), 'dsh-node-'))
   try {
-    if (target.startsWith('win-')) await extractZip(archive, { dir: staging })
-    else await extractTar({ file: archive, cwd: staging })
-    const source = join(staging, filename.replace(/\.(?:zip|tar\.gz)$/u, ''))
+    await extractTar({ file: archive, cwd: staging })
+    const source = join(staging, rootPrefix)
     mkdirSync(join(destination, 'bin'), { recursive: true })
-    cpSync(join(source, ...(target.startsWith('win-') ? ['node.exe'] : ['bin', 'node'])),
-      join(destination, 'bin', target.startsWith('win-') ? 'node.exe' : 'node'))
+    cpSync(join(source, 'bin', 'node'), join(destination, 'bin', 'node'))
     cpSync(join(source, 'LICENSE'), join(destination, 'LICENSE'))
   } finally {
     rmSync(staging, { recursive: true, force: true })
@@ -189,76 +208,330 @@ export interface PreparePrimaryRuntimeOptions {
   readonly pnpmArchive?: RuntimeNpmArchive
   /** Omit Node.js and pnpm for carriers providing only Python. */
   readonly pythonOnly?: boolean
+  /** Reuse an already-materialized primary-runtime when its manifest digest and required files match. */
+  readonly reuse?: boolean
+  /** Ignore reusable prepared output and rebuild from verified archives. */
+  readonly force?: boolean
+}
+
+const SMOKE_STAMP_FILENAME = '.primary-runtime-smoke.json'
+const PREPARE_LOCK_FILENAME = '.primary-runtime.lock'
+
+interface FileFingerprint {
+  readonly size: number
+  readonly mtimeMs: number
+}
+
+interface PrimaryRuntimeSmokeStamp {
+  readonly schemaVersion: 1
+  readonly payloadDigest: string
+  readonly platform: PrimaryRuntimeManifest['platform']
+  readonly arch: PrimaryRuntimeManifest['arch']
+  readonly desktopVersion: string
+  readonly smokeScriptSha256: string
+  readonly python: FileFingerprint
+  readonly node?: FileFingerprint
+  readonly pnpm?: FileFingerprint
+}
+
+function resolveTargetPlatformArch(target: PrimaryRuntimeTarget): { platform: 'darwin' | 'linux' | 'win32'; arch: 'x64' | 'arm64' } {
+  let platform: 'darwin' | 'linux' | 'win32' = 'darwin'
+  if (target.startsWith('win-')) platform = 'win32'
+  else if (target.startsWith('linux-')) platform = 'linux'
+  const [, arch] = target.split('-')
+  if (arch !== 'x64' && arch !== 'arm64') throw new Error(`primary runtime: unsupported architecture for ${target}`)
+  return { platform, arch }
+}
+
+function resolvePnpmVersion(options: Pick<PreparePrimaryRuntimeOptions, 'pnpmArchive' | 'pythonOnly'>): string | undefined {
+  if (options.pythonOnly) return undefined
+  if (options.pnpmArchive !== undefined) return options.pnpmArchive.version
+  const pnpmManifest = createRequire(import.meta.url).resolve('pnpm')
+  return (JSON.parse(readFileSync(pnpmManifest, 'utf8')) as { version: string }).version
+}
+
+function fileFingerprint(path: string): FileFingerprint | undefined {
+  try {
+    const info = statSync(path)
+    if (!info.isFile()) return undefined
+    return { size: info.size, mtimeMs: Math.trunc(info.mtimeMs) }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+function sameFingerprint(left: FileFingerprint | undefined, right: FileFingerprint | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  return left.size === right.size && left.mtimeMs === right.mtimeMs
+}
+
+function smokeScriptDigest(): string {
+  return createHash('sha256').update(readFileSync(join(import.meta.dirname, 'smoke.py'))).digest('hex')
+}
+
+function smokeStampPath(root: string): string {
+  return join(dirname(resolve(root)), SMOKE_STAMP_FILENAME)
+}
+
+function hasValidPosixPythonAliases(pythonPath: string, pythonVersion: string): boolean {
+  const interpreter = `python${pythonVersion.split('.').slice(0, 2).join('.')}`
+  try {
+    for (const name of ['python', 'python3']) {
+      const aliasPath = join(dirname(pythonPath), name)
+      if (!lstatSync(aliasPath).isSymbolicLink() || readlinkSync(aliasPath) !== interpreter) return false
+    }
+    return lstatSync(join(dirname(pythonPath), interpreter)).isFile()
+  } catch (_missingAlias) {
+    // Missing or unreadable interpreter alias fails reuse so the payload rebuilds cleanly.
+    return false
+  }
+}
+
+/**
+ * Check whether an existing prepared primary-runtime matches the requested target, lock, and integrity probes.
+ * @param destination - Existing primary-runtime directory.
+ * @param options - Requested target, carrier version, and component options.
+ * @returns True when the existing payload can be reused without re-extracting archives.
+ */
+export function canReusePreparedPrimaryRuntime(
+  destination: string,
+  options: Pick<PreparePrimaryRuntimeOptions, 'target' | 'version' | 'pnpmArchive' | 'pythonOnly'>,
+): boolean {
+  const manifestPath = join(destination, 'runtime.json')
+  if (!existsSync(manifestPath)) return false
+  let manifest: PrimaryRuntimeManifest
+  try {
+    manifest = parsePrimaryRuntime(JSON.parse(readFileSync(manifestPath, 'utf8')))
+  } catch (_invalidManifest) {
+    // Unparseable or outdated runtime.json forces a clean rebuild.
+    return false
+  }
+  const { platform, arch } = resolveTargetPlatformArch(options.target)
+  const pnpmVersion = resolvePnpmVersion(options)
+  const expectedDigest = primaryRuntimePayloadDigest(options.target, lock, pnpmVersion)
+  if (
+    manifest.platform !== platform
+    || manifest.arch !== arch
+    || manifest.desktopVersion !== options.version
+    || manifest.payloadDigest !== expectedDigest
+    || manifest.python !== lock.pythonVersion
+    || manifest.node !== (pnpmVersion === undefined ? undefined : lock.nodeVersion)
+    || manifest.pnpm !== pnpmVersion
+    || JSON.stringify(manifest.pythonPackages) !== JSON.stringify(lock.pythonPackages)
+  ) {
+    return false
+  }
+  const entries = workspaceDependencyPaths(destination, manifest)
+  if (fileFingerprint(entries.python) === undefined) return false
+  try {
+    if (!statSync(entries.pythonPackages).isDirectory()) return false
+  } catch (_missingPackages) {
+    // Missing site-packages directory triggers a full rebuild.
+    return false
+  }
+  if (manifest.platform !== 'win32' && !hasValidPosixPythonAliases(entries.python, manifest.python)) return false
+  if (entries.node !== undefined && fileFingerprint(entries.node) === undefined) return false
+  if (entries.pnpm !== undefined && fileFingerprint(entries.pnpm) === undefined) return false
+  return true
+}
+
+/**
+ * Check whether the current primary-runtime already passed smoke verification for its exact binaries and smoke script.
+ * @param root - Prepared primary-runtime directory.
+ * @returns True when the sibling verification stamp matches the payload manifest, interpreter stats, and smoke.py hash.
+ */
+export function isPrimaryRuntimeSmokeVerified(root: string): boolean {
+  const stampFile = smokeStampPath(root)
+  if (!existsSync(stampFile)) return false
+  let manifest: PrimaryRuntimeManifest
+  let stamp: Partial<PrimaryRuntimeSmokeStamp>
+  try {
+    manifest = parsePrimaryRuntime(JSON.parse(readFileSync(join(root, 'runtime.json'), 'utf8')))
+    stamp = JSON.parse(readFileSync(stampFile, 'utf8')) as Partial<PrimaryRuntimeSmokeStamp>
+  } catch (_invalidStamp) {
+    // Corrupt manifest or smoke stamp falls back to running full verification.
+    return false
+  }
+  if (
+    stamp.schemaVersion !== 1
+    || manifest.payloadDigest === undefined
+    || stamp.payloadDigest !== manifest.payloadDigest
+    || stamp.platform !== manifest.platform
+    || stamp.arch !== manifest.arch
+    || stamp.desktopVersion !== manifest.desktopVersion
+    || stamp.smokeScriptSha256 !== smokeScriptDigest()
+  ) {
+    return false
+  }
+  const entries = workspaceDependencyPaths(root, manifest)
+  if (!sameFingerprint(stamp.python, fileFingerprint(entries.python))) return false
+  if (entries.node !== undefined && !sameFingerprint(stamp.node, fileFingerprint(entries.node))) return false
+  if (entries.pnpm !== undefined && !sameFingerprint(stamp.pnpm, fileFingerprint(entries.pnpm))) return false
+  return true
+}
+
+/**
+ * Record a sibling verification stamp outside primary-runtime so signed payload contents remain untouched.
+ * @param root - Verified primary-runtime directory.
+ */
+export function recordPrimaryRuntimeSmokeVerified(root: string): void {
+  const manifest = parsePrimaryRuntime(JSON.parse(readFileSync(join(root, 'runtime.json'), 'utf8')))
+  if (manifest.payloadDigest === undefined) return
+  const entries = workspaceDependencyPaths(root, manifest)
+  const python = fileFingerprint(entries.python)
+  if (python === undefined) return
+  const node = entries.node === undefined ? undefined : fileFingerprint(entries.node)
+  const pnpm = entries.pnpm === undefined ? undefined : fileFingerprint(entries.pnpm)
+  const stamp: PrimaryRuntimeSmokeStamp = {
+    schemaVersion: 1,
+    payloadDigest: manifest.payloadDigest,
+    platform: manifest.platform,
+    arch: manifest.arch,
+    desktopVersion: manifest.desktopVersion,
+    smokeScriptSha256: smokeScriptDigest(),
+    python,
+    ...(node === undefined ? {} : { node }),
+    ...(pnpm === undefined ? {} : { pnpm }),
+  }
+  const target = smokeStampPath(root)
+  const temporary = join(dirname(target), `.${randomUUID()}.smoke.tmp`)
+  try {
+    writeFileSync(temporary, `${JSON.stringify(stamp, undefined, 2)}\n`)
+    renameSync(temporary, target)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+async function withPrimaryRuntimeLock<T>(runtimeDir: string, operation: () => Promise<T>): Promise<T> {
+  mkdirSync(runtimeDir, { recursive: true })
+  const lockPath = join(runtimeDir, PREPARE_LOCK_FILENAME)
+  let descriptor: number
+  try {
+    descriptor = openSync(lockPath, 'wx', 0o600)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    const owner = Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10)
+    let active = !Number.isSafeInteger(owner) || owner <= 0
+    if (!active) {
+      try {
+        process.kill(owner, 0)
+        active = true
+      } catch (signalError) {
+        active = (signalError as NodeJS.ErrnoException).code !== 'ESRCH'
+      }
+    }
+    if (active) throw new Error(`primary runtime: another preparation process (${String(owner)}) is active in ${runtimeDir}`)
+    rmSync(lockPath, { force: true })
+    descriptor = openSync(lockPath, 'wx', 0o600)
+  }
+  try {
+    writeSync(descriptor, `${String(process.pid)}\n`)
+    fsyncSync(descriptor)
+    return await operation()
+  } finally {
+    closeSync(descriptor)
+    rmSync(lockPath, { force: true })
+  }
 }
 
 /**
  * Materialize locked interpreters and libraries without executing target code.
  * @param options - Explicit target and carrier-owned output locations.
- * @returns Resolves after the complete payload has been copied to the output directory.
+ * @returns Resolves after the complete payload is present at the output directory.
  */
 export async function preparePrimaryRuntime(options: PreparePrimaryRuntimeOptions): Promise<void> {
   const { target } = options
   const paths = { runtime: resolve(options.output), downloads: resolve(options.cache) }
   mkdirSync(paths.runtime, { recursive: true })
   mkdirSync(paths.downloads, { recursive: true })
-  const staging = mkdtempSync(join(tmpdir(), 'dsh-primary-'))
-  try {
-    const output = join(staging, 'payload')
-    const dependencies = join(output, 'dependencies')
-    mkdirSync(dependencies, { recursive: true })
-    let platform: NodeJS.Platform = 'darwin'
-    if (target.startsWith('win-')) platform = 'win32'
-    else if (target.startsWith('linux-')) platform = 'linux'
-    const [, arch] = target.split('-')
-    if (arch !== 'x64' && arch !== 'arm64') throw new Error(`primary runtime: unsupported architecture for ${target}`)
-    let pnpmVersion: string | undefined
-    if (!options.pythonOnly) {
-      const node = join(dependencies, 'node')
-      await downloadNodeRuntime(target, node, paths.downloads)
-      mkdirSync(join(node, 'node_modules'))
-      writeFileSync(join(node, 'node_modules', 'README.txt'), 'Reserved for bundled Node packages. pnpm uses its default installation directories.\n')
-      if (options.pnpmArchive !== undefined) {
-        pnpmVersion = options.pnpmArchive.version
-        await downloadRuntimeNpmPackage(options.pnpmArchive, join(dependencies, 'pnpm'), paths.downloads)
-      } else {
-        const pnpmManifest = createRequire(import.meta.url).resolve('pnpm')
-        pnpmVersion = (JSON.parse(readFileSync(pnpmManifest, 'utf8')) as { version: string }).version
-        await cp(dirname(pnpmManifest), join(dependencies, 'pnpm'), { recursive: true, dereference: true })
+  const force = options.force === true || process.env.DSH_FORCE_PRIMARY_RUNTIME === '1'
+  const destination = join(paths.runtime, 'primary-runtime')
+  await withPrimaryRuntimeLock(paths.runtime, async () => {
+    if (options.reuse === true && !force && canReusePreparedPrimaryRuntime(destination, options)) {
+      return
+    }
+    rmSync(smokeStampPath(destination), { force: true })
+    const staging = mkdtempSync(join(paths.runtime, '.primary-runtime-staging-'))
+    const previous = join(staging, 'previous')
+    let preservePrevious = false
+    try {
+      const output = join(staging, 'payload')
+      const dependencies = join(output, 'dependencies')
+      mkdirSync(dependencies, { recursive: true })
+      const { platform, arch } = resolveTargetPlatformArch(target)
+      let pnpmVersion: string | undefined
+      if (!options.pythonOnly) {
+        const node = join(dependencies, 'node')
+        await downloadNodeRuntime(target, node, paths.downloads)
+        mkdirSync(join(node, 'node_modules'))
+        writeFileSync(join(node, 'node_modules', 'README.txt'), 'Reserved for bundled Node packages. pnpm uses its default installation directories.\n')
+        if (options.pnpmArchive !== undefined) {
+          pnpmVersion = options.pnpmArchive.version
+          await downloadRuntimeNpmPackage(options.pnpmArchive, join(dependencies, 'pnpm'), paths.downloads)
+        } else {
+          const pnpmManifest = createRequire(import.meta.url).resolve('pnpm')
+          pnpmVersion = (JSON.parse(readFileSync(pnpmManifest, 'utf8')) as { version: string }).version
+          await cp(dirname(pnpmManifest), join(dependencies, 'pnpm'), { recursive: true, dereference: true })
+        }
+        prunePnpmForeignNativePackages(join(dependencies, 'pnpm'), platform, arch)
       }
-      prunePnpmForeignNativePackages(join(dependencies, 'pnpm'), platform, arch)
+      await extractTar({ file: await pythonArchive(target, paths.downloads), cwd: dependencies })
+      const manifest: PrimaryRuntimeManifest = {
+        desktopVersion: options.version,
+        platform,
+        arch,
+        payloadDigest: primaryRuntimePayloadDigest(target, lock, pnpmVersion),
+        python: lock.pythonVersion,
+        ...(pnpmVersion === undefined ? {} : { node: lock.nodeVersion, pnpm: pnpmVersion }),
+        pythonPackages: lock.pythonPackages,
+      }
+      const entries = workspaceDependencyPaths(output, manifest)
+      for (const wheel of [...lock.targets[target].wheels, ...lock.wheels]) {
+        await unpackPrimaryRuntimeWheel(await downloadPrimaryRuntimeAsset(wheel.url, wheel.sha256, paths.downloads), entries.pythonPackages)
+      }
+      prunePrimaryRuntimePythonTests(entries.pythonPackages)
+      writeFileSync(join(output, 'runtime.json'), `${JSON.stringify(manifest, undefined, 2)}\n`)
+      const replacement = platform === 'win32' ? output : join(staging, 'ready')
+      if (platform !== 'win32') await copyPrimaryRuntime(output, replacement, manifest)
+      if (existsSync(destination)) {
+        renameSync(destination, previous)
+        preservePrevious = true
+      }
+      try {
+        renameSync(replacement, destination)
+        preservePrevious = false
+      } catch (error) {
+        if (!preservePrevious) throw error
+        try {
+          if (existsSync(destination)) throw new Error('Runtime destination is occupied')
+          renameSync(previous, destination)
+          preservePrevious = false
+        } catch (restoreError) {
+          throw new AggregateError([error, restoreError], 'Cannot restore the previous runtime; recover it from ' + previous)
+        }
+        throw error
+      }
+    } finally {
+      if (!preservePrevious) rmSync(staging, { recursive: true, force: true })
     }
-    await extractTar({ file: await pythonArchive(target, paths.downloads), cwd: dependencies })
-    const manifest: PrimaryRuntimeManifest = {
-      desktopVersion: options.version,
-      platform,
-      arch,
-      payloadDigest: primaryRuntimePayloadDigest(target, lock, pnpmVersion),
-      python: lock.pythonVersion,
-      ...(pnpmVersion === undefined ? {} : { node: lock.nodeVersion, pnpm: pnpmVersion }),
-      pythonPackages: lock.pythonPackages,
-    }
-    const entries = workspaceDependencyPaths(output, manifest)
-    for (const wheel of [...lock.targets[target].wheels, ...lock.wheels]) {
-      await unpackPrimaryRuntimeWheel(await downloadPrimaryRuntimeAsset(wheel.url, wheel.sha256, paths.downloads), entries.pythonPackages)
-    }
-    prunePrimaryRuntimePythonTests(entries.pythonPackages)
-    writeFileSync(join(output, 'runtime.json'), `${JSON.stringify(manifest, undefined, 2)}\n`)
-    const destination = join(paths.runtime, 'primary-runtime')
-    rmSync(destination, { recursive: true, force: true })
-    await copyPrimaryRuntime(output, destination, manifest)
-  } finally {
-    rmSync(staging, { recursive: true, force: true })
-  }
+  })
 }
 
 /**
  * Execute the native payload's interpreters, package manager and Python libraries.
  * @param root - Final payload directory, including any platform signatures.
  * @param environment - Scrubbed subprocess environment; defaults to excluding credential-shaped names.
+ * @param options - Optional reuse of a matching sibling smoke verification stamp.
  */
-export function smokePrimaryRuntime(root: string, environment: NodeJS.ProcessEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/(?:KEY|SECRET|TOKEN|PASSWORD)/iu.test(name)),
-)): void {
+export function smokePrimaryRuntime(
+  root: string,
+  environment: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/(?:KEY|SECRET|TOKEN|PASSWORD)/iu.test(name)),
+  ),
+  options: { reuseVerified?: boolean } = {},
+): void {
   const manifest = parsePrimaryRuntime(JSON.parse(readFileSync(join(root, 'runtime.json'), 'utf8')))
   if (manifest.platform !== process.platform || manifest.arch !== process.arch) return
   if (Object.keys(manifest.pythonPackages).length === 0) throw new Error('primary runtime: missing Python distribution versions; prepare the payload before running its smoke checks.')
@@ -273,13 +546,17 @@ export function smokePrimaryRuntime(root: string, environment: NodeJS.ProcessEnv
     }
     if (!lstatSync(join(dirname(entries.python), interpreter)).isFile()) throw new Error('primary runtime: versioned Python must be a regular file')
   }
-  const options = { stdio: 'inherit', timeout: 120_000, env: environment } as const
-  execFileSync(entries.python, ['-I', '-B', '-c', 'import decimal, xml.parsers.expat, lzma, uuid, numpy, pandas; assert numpy.arange(4).sum() == 6; assert pandas.DataFrame({"n": [1, 2]}).n.sum() == 3'], options)
+  if (options.reuseVerified === true && process.env.DSH_FORCE_PRIMARY_RUNTIME !== '1' && isPrimaryRuntimeSmokeVerified(root)) {
+    return
+  }
+  const execOptions = { stdio: 'inherit', timeout: 120_000, env: environment } as const
+  execFileSync(entries.python, ['-I', '-B', '-c', 'import decimal, xml.parsers.expat, lzma, uuid, numpy, pandas; assert numpy.arange(4).sum() == 6; assert pandas.DataFrame({"n": [1, 2]}).n.sum() == 3'], execOptions)
   execFileSync(entries.python, ['-I', '-B', join(import.meta.dirname, 'smoke.py'), JSON.stringify(manifest.pythonPackages),
-    manifest.python], options)
-  execFileSync(entries.python, ['-I', '-B', '-m', 'pip', 'check'], options)
-  if (entries.node !== undefined) execFileSync(entries.node, ['-e', `if (process.versions.node !== ${JSON.stringify(manifest.node)}) process.exit(1)`], options)
-  if (entries.pnpm !== undefined && entries.node !== undefined) execFileSync(entries.node, [entries.pnpm, '--version'], options)
+    manifest.python], execOptions)
+  execFileSync(entries.python, ['-I', '-B', '-m', 'pip', 'check'], execOptions)
+  if (entries.node !== undefined) execFileSync(entries.node, ['-e', `if (process.versions.node !== ${JSON.stringify(manifest.node)}) process.exit(1)`], execOptions)
+  if (entries.pnpm !== undefined && entries.node !== undefined) execFileSync(entries.node, [entries.pnpm, '--version'], execOptions)
+  recordPrimaryRuntimeSmokeVerified(root)
 }
 
 if (import.meta.main) {
