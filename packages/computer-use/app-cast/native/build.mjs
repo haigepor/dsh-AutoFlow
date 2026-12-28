@@ -29,8 +29,7 @@ function run(command, commandArgs, cwd = root) {
   if (result.status !== 0) throw new Error('app-cast: ' + command + ' failed (' + (result.signal ?? result.status) + ')')
 }
 
-const compileSdk = process.platform === 'win32' && arch === 'arm64'
-if (!compileSdk && !existsSync(library)) throw new Error('app-cast: SDK static library is missing: ' + library)
+if (process.platform === 'darwin' && !existsSync(library)) throw new Error('app-cast: SDK static library is missing: ' + library)
 const target = process.platform + '-' + arch
 const bin = values['output-directory'] ?? resolve(root, 'bin', target)
 mkdirSync(bin, { recursive: true })
@@ -44,8 +43,8 @@ function record(output) {
 /** Compile the Windows helper with MSVC and return its path. */
 function buildWindows() {
   if (process.env.VSCMD_ARG_TGT_ARCH !== arch) throw new Error('app-cast: run in the MSVC developer environment for ' + arch)
-  // The ARM64 prebuild references STL symbols absent from VS 2022. Compile its SDK sources with the helper.
-  const inputs = compileSdk ? sdk.sources.map(source => resolve(sdkRoot, source)) : [library]
+  // Both Windows prebuilds reference STL symbols absent from VS 2022. Use the helper’s toolchain for the SDK.
+  const inputs = sdk.sources.map(source => resolve(sdkRoot, source))
   const scratch = mkdtempSync(resolve(tmpdir(), 'dsh-app-cast-'))
   const output = resolve(bin, 'dsh-app-cast-helper.exe')
   // C++/WinRT needs standard coroutines on MSVC versions without <experimental/coroutine>.
