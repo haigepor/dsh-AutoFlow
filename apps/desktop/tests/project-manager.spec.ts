@@ -50,8 +50,8 @@ describe('desktop external plugin profile', () => {
     // The product version is what the shipped bundles declare in `engines.dsh`;
     // the shell reports the same release plus its build stamp, which no exact
     // range matches. Keeping them one release apart is what the case exercises.
-    const productVersion = '0.3.0-rc.1'
-    const shellVersion = '0.3.0-rc.1.20261214.1'
+    const productVersion = '0.4.0-rc.1'
+    const shellVersion = '0.4.0-rc.1.20261228.1'
     writePackage(join(manager.runtime.dsh, 'node_modules'), '@deepseek-ai/dsh-app-boot', { version: productVersion })
     for (const source of [new URL('../../../packages/bundle/web-app/', import.meta.url), new URL('../../../custom-plugins/workspace/dsh-boot-animation/', import.meta.url)]) {
       const manifest = JSON.parse(readFileSync(new URL('package.json', source), 'utf8')) as {
@@ -70,6 +70,10 @@ describe('desktop external plugin profile', () => {
       }
     }
     await manager.applyRelease()
+    const path = join(manager.paths.profile, 'package.json')
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
+    manifest.dsh.profile.bundles.push('dsh-boot-animation')
+    writeFileSync(path, JSON.stringify(manifest), 'utf8')
     writeFileSync(join(manager.paths.profile, 'cordis.patch.yml'), '- id: ui-theme\n  config:\n    preference: dark\n', 'utf8')
     const appBootManifest = fileURLToPath(new URL('../../../packages/boot/app-boot/package.json', import.meta.url))
     const reader = vi.spyOn(fs, 'readFileSync').mockImplementation(new Proxy(fs.readFileSync, {
@@ -126,10 +130,13 @@ describe('desktop external plugin profile', () => {
     })
     writeFileSync(join(directory, 'cordis.patch.yml'), '- insert:\n    - id: dsh-boot-animation\n      name: dsh-boot-animation\n', 'utf8')
     await manager.applyRelease()
-    expect(manager.startupPresentation().animationEnabled).toBe(true)
+    expect(manager.startupPresentation().animationEnabled).toBe(false)
     const path = join(manager.paths.profile, 'package.json')
     const manifest = JSON.parse(readFileSync(path, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
-    const bundles = manifest.dsh.profile.bundles
+    const bundles = [...manifest.dsh.profile.bundles, 'dsh-boot-animation']
+    manifest.dsh.profile.bundles = bundles
+    writeFileSync(path, JSON.stringify(manifest), 'utf8')
+    expect(manager.startupPresentation().animationEnabled).toBe(true)
     manifest.dsh.profile.bundles = bundles.filter(name => name !== 'dsh-boot-animation')
     writeFileSync(path, JSON.stringify(manifest), 'utf8')
     expect(manager.startupPresentation().animationEnabled).toBe(false)
@@ -146,7 +153,7 @@ describe('desktop external plugin profile', () => {
     expect(manager.startupPresentation().animationEnabled).toBe(false)
   })
 
-  it('enables the shipped Git, curation, sidebar and startup bundles when initializing a new profile', async () => {
+  it('enables only the sidebar and both prompt plugins alongside the core bundles in a new profile', async () => {
     const { manager } = setup()
     await manager.applyRelease()
     const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8')) as {
@@ -155,10 +162,10 @@ describe('desktop external plugin profile', () => {
     }
     expect(manifest.dsh.profile.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
-      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+      'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
-      'dsh-boot-animation', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-desktop-host',
     ])
     expect(manifest.dependencies).toEqual({})
   })
@@ -302,8 +309,8 @@ describe('desktop external plugin profile', () => {
     const restored = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
     expect(restored.dsh.profile.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
-      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
-      'dsh-boot-animation', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
+      '@deepseek-ai/dsh-desktop-host',
     ])
     for (const name of sidebars) {
       expect(restored.dependencies[name]).toBe('1.0.0')

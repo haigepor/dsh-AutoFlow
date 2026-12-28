@@ -15,12 +15,9 @@ export const PROFILE_TEMPLATES = {
     bundles: [
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
       '@deepseek-ai/dsh-experimental-plugin-market-bundle',
-      'dsh-plugin-afp',
-      'dsh-plugin-visual-curator',
       'dsh-plugin-next-prompt',
       'dsh-plugin-prompt-optimizer',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
-      'dsh-boot-animation',
     ],
   },
   headless: {

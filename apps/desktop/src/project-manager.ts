@@ -34,6 +34,8 @@ const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
+// Older profiles selected curation and animation before the Desktop host.
+const HOST_PREDECESSORS = new Set([...WEB_PROFILE.bundles, 'dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-boot-animation'])
 // 恢复后保留核心应用，但不能重新装载可能导致启动失败的侧栏及其更新器。
 const DESKTOP_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE]
 const RECOVERY_BUNDLES = DESKTOP_BUNDLES.filter(name =>
@@ -271,7 +273,7 @@ export function createPluginProfile(projectDir: string): void {
     next.splice((anchor ?? next.length - 1) + 1, 0, 'dsh-plugin-prompt-optimizer')
   }
   if (addHost) {
-    const index = next.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
+    const index = next.findLastIndex(name => HOST_PREDECESSORS.has(name)) + 1
     next.splice(index, 0, DESKTOP_HOST_PACKAGE)
   }
   writeProfileBundles(projectDir, manifest, next)

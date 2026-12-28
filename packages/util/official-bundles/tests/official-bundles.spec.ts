@@ -59,11 +59,9 @@ describe('Shipped profile templates', () => {
       web: { bundles: [
         '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
         '@deepseek-ai/dsh-experimental-plugin-market-bundle',
-        'dsh-plugin-afp',
-        'dsh-plugin-visual-curator',
         'dsh-plugin-next-prompt',
         'dsh-plugin-prompt-optimizer',
-        'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater', 'dsh-boot-animation',
+        'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
       ] },
       headless: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] },
       sdk: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app'] },
@@ -73,10 +71,16 @@ describe('Shipped profile templates', () => {
     })
   })
 
-  it('keep every template bundle off the plugin manager page and out of the optional list', () => {
-    for (const name of Object.values(PROFILE_TEMPLATES).flatMap(template => template.bundles)) {
-      expect(HIDDEN_BUNDLES.has(name)).toBe(true)
-      expect(OPTIONAL_BUNDLES).not.toContain(name)
+  it('exposes the configurable Web defaults and keeps template bundles out of the optional list', () => {
+    const names = [...new Set(Object.values(PROFILE_TEMPLATES).flatMap(template => template.bundles))]
+    expect(names.filter(name => !HIDDEN_BUNDLES.has(name))).toEqual([
+      '@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+      'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer', 'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
+    ])
+    for (const name of names) expect(OPTIONAL_BUNDLES).not.toContain(name)
+    for (const name of ['dsh-plugin-afp', 'dsh-plugin-visual-curator', 'dsh-boot-animation', 'dsh-plugin-codex-subscription']) {
+      expect(names).not.toContain(name)
+      expect(HIDDEN_BUNDLES.has(name)).toBe(false)
     }
   })
 })

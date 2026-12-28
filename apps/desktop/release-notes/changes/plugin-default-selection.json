@@ -1,0 +1,8 @@
+{
+  "id": "plugin-default-selection",
+  "category": "improvements",
+  "text": {
+    "en": "New profiles start with Better Sidebar, Next Prompt and Prompt Optimizer enabled. Turn on startup animation, AFP, Codex subscription or Visual Curator in Settings → Plugins.",
+    "zh-CN": "新建档案默认开启 Better Sidebar、下一句提示和优化提示词。需要启动动画、AFP 图片策展、Codex 订阅或视觉策展时，可在「设置 → 插件」中开启。"
+  }
+}

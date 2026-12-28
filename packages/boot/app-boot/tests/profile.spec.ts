@@ -479,10 +479,9 @@ describe('loadProfile', () => {
     expect(PROFILE_TEMPLATES.web?.bundles).toContain('@deepseek-ai/dsh-base')
     expect(PROFILE_TEMPLATES.web?.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-forge-bundle',
-      '@deepseek-ai/dsh-experimental-plugin-market-bundle', 'dsh-plugin-afp',
-      'dsh-plugin-visual-curator', 'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+      'dsh-plugin-next-prompt', 'dsh-plugin-prompt-optimizer',
       'dsh-better-sidebar', 'dsh-plugin-better-sidebar-updater',
-      'dsh-boot-animation',
     ])
     expect(PROFILE_TEMPLATES.acp).toEqual({
       bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app'],
