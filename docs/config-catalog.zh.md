@@ -4189,6 +4189,8 @@ export interface PlanModeConfig {
 export interface Config {
   /** Client deadline for waiting for a replacement Web Host to become ready. */
   restartTimeoutMs?: number
+  /** Milliseconds after startup readiness before the first automatic update sweep runs. */
+  initialUpdateDelayMs?: number
   /** Interval between automatic stable-release checks, in milliseconds. */
   updateIntervalMs?: number
   /** Deadline for one complete official update metadata response. */
