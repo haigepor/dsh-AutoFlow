@@ -1390,7 +1390,9 @@ describe('running and lock semantics', () => {
 
     await act(async () => { settle({ kind: 'success' }) })
     expect(view.queryByRole('button', { name: '正在发送消息' })).toBeNull()
-    expect(view.getAllByRole('button', { name: '停止生成' })).toHaveLength(1)
+    const stopping = view.getAllByRole('button', { name: '正在停止生成' })
+    expect(stopping).toHaveLength(1)
+    expect(stopping[0]?.hasAttribute('disabled')).toBe(true)
   })
 
   it('running Send follows the busy-state Steer preference and labels the delivery', () => {
@@ -1615,7 +1617,8 @@ describe('running and lock semantics', () => {
     expect(view.queryByRole('button', { name: '停止生成' })).toBeNull()
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('后续消息', [], 'queue', expect.any(AbortSignal), expect.any(Function))
-    await vi.waitFor(() => { expect(button.getAttribute('aria-label')).toBe('停止生成') })
+    await vi.waitFor(() => { expect(button.getAttribute('aria-label')).toBe('正在停止生成') })
+    expect(button.hasAttribute('disabled')).toBe(true)
   })
 
   it('running continuable subagent Send follows the Steer preference like an ordinary session', () => {
