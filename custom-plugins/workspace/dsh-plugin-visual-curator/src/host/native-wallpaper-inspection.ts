@@ -94,7 +94,7 @@ export async function createWallpaperInspectionSessions(ctx: Context): Promise<W
       agent.ctx.effect(() => agent.ctx.tools.register({
         name: 'structured_output',
         description: 'Submit final inspection evidence matching the required fields.',
-        parameters: task.schema,
+        parameters: { ...task.schema },
         host: 'independent',
         output: {
           schema: {

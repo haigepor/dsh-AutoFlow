@@ -44,11 +44,12 @@ test('the shipped bundle composes two addressable rows without experimental clas
     { id: 'codex-subscription', name: manifest.name }, { id: 'codex-subscription-tools', name: `${manifest.name}/tools` },
   ])
   assert.equal(rows.find(row => row.id === 'codex-subscription-tools')?.disabled, false)
-  assert.ok(!OPTIONAL_BUNDLES.includes(manifest.name))
+  const includesPlugin = (bundles: readonly string[]) => bundles.includes(manifest.name)
+  assert.ok(!includesPlugin(OPTIONAL_BUNDLES))
   const cli = z.object({ dependencies: z.record(z.string(), z.string()) }).parse(JSON.parse(await readFile(new URL('../../../../apps/cli/package.json', import.meta.url), 'utf8')))
   assert.equal(cli.dependencies[manifest.name], 'workspace:*')
-  assert.ok(!DEFAULT_PROFILE_BUNDLES.includes(manifest.name))
-  for (const template of Object.values(PROFILE_TEMPLATES)) assert.ok(!template.bundles.includes(manifest.name))
+  assert.ok(!includesPlugin(DEFAULT_PROFILE_BUNDLES))
+  for (const template of Object.values(PROFILE_TEMPLATES)) assert.ok(!includesPlugin(template.bundles))
   const scratch = await mkdtemp(join(tmpdir(), 'codex-subscription-profile-'))
   try {
     initProfile(scratch, PROFILE_TEMPLATES.web!.bundles)
