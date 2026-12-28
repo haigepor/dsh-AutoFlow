@@ -1,0 +1,8 @@
+{
+  "id": "next-prompt-topic-resume",
+  "category": "improvements",
+  "text": {
+    "en": "Next-message suggestions follow changes of topic and revised requirements. When you return to a task, the draft can pick up its next unfinished step. Suggestions also work after you retract and edit a message.",
+    "zh-CN": "下一句提示会参考最新要求和当前话题。回到之前的任务时，可接着提示尚未完成的步骤。撤回消息并重新编辑后也能继续获得提示。"
+  }
+}

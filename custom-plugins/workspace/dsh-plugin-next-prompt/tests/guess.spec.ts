@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { createAssistantMessage, createSystemMessage, createToolResultMessage, createUserMessage, type Message, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { composeTail } from '../src/host/context.ts'
 import {
   alreadySuggested, assertGuess, GUESS_CHARS, guessFromAnswer, resolveRoute,
   SUGGEST_TOOL_NAME, summarizeLatestTurnActivity, tailOf,
@@ -45,6 +46,8 @@ describe('guessFromAnswer', () => {
   it('strips bullets, labels, and quotes while rejecting low-signal filler and assistant voice', () => {
     expect(guessFromAnswer('- Next prompt: "跑一下测试并检查覆盖率"')).toBe('跑一下测试并检查覆盖率')
     expect(guessFromAnswer('好的！')).toBeUndefined()
+    expect(guessFromAnswer('改动点在 format：将上限改为 39。')).toBeUndefined()
+    expect(guessFromAnswer('next user: 只改 format 的上限，不碰测试。')).toBe('只改 format 的上限，不碰测试。')
     expect(guessFromAnswer('Thanks!')).toBeUndefined()
     expect(guessFromAnswer('需要我帮你运行测试吗？')).toBeUndefined()
     expect(guessFromAnswer('Would you like me to commit these changes?')).toBeUndefined()
@@ -75,7 +78,7 @@ describe('tailOf', () => {
           { type: 'tool-call', id: 'c2' as ToolCallId, name: 'bash', arguments: JSON.stringify({ command: 'pnpm test' }) },
         ],
       }),
-      createToolResultMessage({ callId: 'c1' as ToolCallId, content: [{ type: 'text', text: 'edited' }] }),
+      createToolResultMessage({ callId: 'c1' as ToolCallId, isError: false, content: [{ type: 'text', text: 'edited' }] }),
       createToolResultMessage({ callId: 'c2' as ToolCallId, isError: true, content: [{ type: 'text', text: 'A'.repeat(5000) }] }),
       message('assistant', '已调整超时配置，但单测还报 1 个 mock 错误。要我顺手修掉单测吗？'),
     ]
@@ -118,7 +121,7 @@ describe('tailOf', () => {
       const id = command as ToolCallId
       messages.push(createAssistantMessage({
         source, content: [{ type: 'tool-call', id, name: 'bash', arguments: JSON.stringify({ command }) }],
-      }), createToolResultMessage({ callId: id, content: [{ type: 'text', text }] }))
+      }), createToolResultMessage({ callId: id, isError: false, content: [{ type: 'text', text }] }))
     }
     expect(summarizeLatestTurnActivity(messages)).toContain('npm test -- --runInBand [returned] | npm test [exit code: 1]')
   })
@@ -131,7 +134,7 @@ describe('tailOf', () => {
         arguments: JSON.stringify({ input: '*** Update File: ' + id + '.ts\n*** Add File: ' + id + '.css\n' }),
       })) }),
       createToolResultMessage({ callId: 'failed' as ToolCallId, isError: true, content: [] }),
-      createToolResultMessage({ callId: 'ok' as ToolCallId, content: [] }),
+      createToolResultMessage({ callId: 'ok' as ToolCallId, isError: false, content: [] }),
     ])
     expect(summary).toContain('Modified files: ok.css, ok.ts')
     expect(summary).not.toMatch(/pending\.|failed\./u)
@@ -194,6 +197,38 @@ describe('tailOf', () => {
     expect(tail).toContain('先不要合并')
     expect(tail).toContain('可以先修复导航')
     expect(tail).not.toMatch(/工具进度|临时说明/u)
+  })
+
+  it('keeps a corrected task and its pending command across four turns on another topic', () => {
+    const dialog = [
+      message('user', '购物车先改成免费，最后单独运行 node cart.test.mjs'),
+      message('assistant', '确认要这样显示吗？'),
+      message('user', '纠正：零值显示 0 元，只改实现和断言。'),
+      message('assistant', '已更新购物车，未运行。'),
+    ]
+    for (const request of ['先搁置购物车，只分析角标', '改角标上限', '跑角标测试', '更新角标断言']) {
+      dialog.push(message('user', request), message('assistant', '角标结果：' + '细节'.repeat(3000) + '完成。'))
+    }
+    dialog.push(message('user', '回到购物车，按纠正后的安排继续'), message('assistant', '知道了'))
+    const tail = tailOf(dialog, 6000)
+    expect(tail.length).toBeLessThanOrEqual(6000)
+    expect(tail).toContain('node cart.test.mjs')
+    expect(tail).toContain('纠正：零值显示 0 元')
+    expect(tail).toContain('已更新购物车，未运行。')
+    expect(tail).toContain('先搁置购物车')
+    expect(tail).toContain('[Current turn]\nuser: 回到购物车，按纠正后的安排继续\nassistant: 知道了')
+  })
+
+  it('keeps repeated requests in separate turns and merges only the live suffix', () => {
+    const requests = ['继续', '取消改接口，只改文案', '先确认范围']
+    const tail = composeTail([
+      message('user', '继续'), message('assistant', '计划改接口。'),
+      ...requests.map(text => message('user', text)),
+    ], 600, '', requests, '只改文案。')
+    expect(tail).toBe([
+      'user: 继续', 'assistant: 计划改接口。', '[Current turn]',
+      'user: 继续', 'user: 取消改接口，只改文案', 'user: 先确认范围', 'assistant: 只改文案。',
+    ].join('\n'))
   })
 
   it('skips messages with no readable text', () => {

@@ -2,7 +2,7 @@
 import { setImmediate as nextTick } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage, LlmAdapter, type GenerateOptions, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmAdapter, type GenerateOptions, type LlmModelReasoningInfo, type ReasoningEffortId, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { expect, it, onTestFinished } from 'vitest'
@@ -16,12 +16,13 @@ class Responses extends LlmAdapter {
   readonly answers: (string | Promise<string>)[] = []
   finishSummary: Promise<void> = Promise.resolve()
   phase: 'final_answer' | 'commentary' | undefined = 'final_answer'
+  reasoning?: LlmModelReasoningInfo
   offer = ''
   suffix = ''
   constructor() { super() }
 
   override async resolveModel(provider: string, model: string) {
-    return { provider, id: model, name: model }
+    return { provider, id: model, name: model, ...this.reasoning && { reasoning: this.reasoning } }
   }
 
   override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -52,15 +53,19 @@ class Responses extends LlmAdapter {
   }
 }
 
-async function setup(prewarmMinChars = 32) {
+async function setup(prewarmMinChars = 32, origin?: 'rewind' | 'subagent' | 'side') {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
   const adapter = new Responses()
   ctx.llm.registerAdapter(['local'], adapter)
   await ctx.plugin(plugin, { provider: '', model: '', timeoutMs: 5000, maxOutputTokens: 512, maxInputChars: 600, prewarmMinChars })
-  const loop = await mountAgentLoopTestHarness(ctx)
-  const agent = await loop.create('suggestion' as SessionId, { provider: 'local', model: 'sample' })
+  await mountAgentLoopTestHarness(ctx)
+  const { agent } = await ctx.agents.create({
+    sessionId: 'suggestion' as SessionId,
+    agentOptions: { provider: 'local', model: 'sample' },
+    meta: origin ? { origin, parentSession: 'source' as SessionId } : {},
+  })
   const offers: string[] = []
   const suggestions: unknown[] = []
   ctx.on('session/event', (_, event) => {
@@ -75,6 +80,15 @@ async function setup(prewarmMinChars = 32) {
   return { adapter, agent, offers, suggestions, send }
 }
 
+it.each(['rewind', 'subagent', 'side'] as const)('predicts only for the main composer after a %s fork', async origin => {
+  const { adapter, suggestions, send } = await setup(0, origin)
+  adapter.answers.push('单独检查窄屏')
+  await send('更新图标，之后再看窄屏')
+  await nextTick()
+  expect(adapter.requests).toHaveLength(origin === 'rewind' ? 1 : 0)
+  expect(suggestions).toEqual(origin === 'rewind' ? [{ message: '单独检查窄屏' }] : [])
+})
+
 it('warms before the final reply settles, then publishes once without a second request', async () => {
   const { adapter, agent, suggestions, send } = await setup()
   const gate = Promise.withResolvers<void>()
@@ -85,7 +99,7 @@ it('warms before the final reply settles, then publishes once without a second r
     await nextTick()
     expect(agent.status).toBe('running')
     expect(adapter.requests).toHaveLength(1)
-    expect(adapter.requests[0]?.messages[0]?.content).toEqual([{ type: 'text', text: 'user: 优化图标\nassistant: ' + summary }])
+    expect(adapter.requests[0]?.messages[0]?.content).toEqual([{ type: 'text', text: 'user: 优化图标\nassistant: ' + summary + '\nnext user:' }])
     expect(suggestions).toEqual([])
   } finally {
     gate.resolve()
@@ -94,6 +108,41 @@ it('warms before the final reply settles, then publishes once without a second r
   await nextTick()
   expect(adapter.requests).toHaveLength(1)
   expect(suggestions).toEqual([{ message: '再检查一下浅色主题' }])
+})
+
+it('uses the lightest declared off or low level for the auxiliary completion', async () => {
+  const { adapter, send } = await setup(0)
+  adapter.reasoning = {
+    efforts: [{ id: 'off' as ReasoningEffortId, name: 'Off' }, { id: 'high' as ReasoningEffortId, name: 'High' }],
+    defaultEffort: 'high' as ReasoningEffortId,
+  }
+  await send('先检查样式')
+  await nextTick()
+  expect(adapter.requests[0]?.reasoningEffort).toBe('off')
+  adapter.reasoning = {
+    efforts: [{ id: 'low' as ReasoningEffortId, name: 'Low' }, { id: 'high' as ReasoningEffortId, name: 'High' }],
+    defaultEffort: 'high' as ReasoningEffortId,
+  }
+  await send('再检查交互')
+  await nextTick()
+  expect(adapter.requests[1]?.reasoningEffort).toBe('low')
+  adapter.reasoning = { efforts: [{ id: 'high' as ReasoningEffortId, name: 'High' }] }
+  await send('检查快捷键')
+  await nextTick()
+  expect(adapter.requests).toHaveLength(3)
+  expect(adapter.requests[2]?.reasoningEffort).toBeUndefined()
+})
+
+it('leaves the composer empty when a completion echoes the answer or the request', async () => {
+  const { adapter, suggestions, send } = await setup(0)
+  adapter.replies.push('因为 `n > 49` 不包含 49。', '已验证。')
+  adapter.answers.push('因为 n > 49 不包含 49', '只运行角标测试')
+  await send('为什么不能用大于等于？')
+  await nextTick()
+  await send('只运行角标测试')
+  await nextTick()
+  expect(adapter.requests).toHaveLength(2)
+  expect(suggestions).toEqual([])
 })
 
 it('cancels a late response and lets the next turn request its own suggestion', async () => {
@@ -179,6 +228,31 @@ it('waits for idle on short replies and preserves user input across oversized su
   expect(text).toContain('调整布局，保留筛选')
   expect(text).toContain('还需要检查窄屏吗？')
   expect(suggestions).toEqual([{ message: '检查窄屏' }])
+})
+
+it('cancels a warmed plan and retains a correction followed by a short steer', async () => {
+  const { adapter, agent, suggestions, send } = await setup()
+  const gate = Promise.withResolvers<void>()
+  adapter.finishSummary = gate.promise
+  adapter.answers.push('按原方案改成 99+', '验证 49 和 50 的显示')
+  adapter.replies.push(summary, '已改为 49+。')
+  const idle = send('调整角标到 99+')
+  try {
+    await nextTick()
+    expect(adapter.requests).toHaveLength(1)
+    for (const text of ['改成 49+，不要改购物车', '就这样做']) {
+      agent.steer(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+    }
+    expect(adapter.requests[0]?.signal?.aborted).toBe(true)
+  } finally {
+    gate.resolve()
+    await idle
+  }
+  await nextTick()
+  expect(adapter.requests.at(-1)?.messages[0]?.content).toEqual([{
+    type: 'text', text: 'user: 调整角标到 99+\nuser: 改成 49+，不要改购物车\nuser: 就这样做\nassistant: 已改为 49+。\nnext user:',
+  }])
+  expect(suggestions).toEqual([{ message: '验证 49 和 50 的显示' }])
 })
 
 it('aborts a warmed request immediately when the user cancels the turn', async () => {

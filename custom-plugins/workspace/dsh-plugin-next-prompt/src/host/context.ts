@@ -164,7 +164,7 @@ export function tailOf(messages: readonly Message[], maxChars: number): string {
  * @param messages - derived history, oldest first.
  * @param maxChars - total request budget.
  * @param activity - compact tool evidence.
- * @param requests - live turn's original and most recent instructions, even after compaction.
+ * @param requests - live turn's instructions in order, even after compaction.
  * @param reply - assistant text still being streamed, if any.
  * @returns the context to send, or empty when no dialog is available.
  */
@@ -172,10 +172,13 @@ export function composeTail(messages: readonly Message[], maxChars: number, acti
   const users = [...requests]
   const earlier: string[] = []
   let sawUser = false
-  for (let i = messages.length - 1; i >= 0 && earlier.length < 6; i--) {
+  let live = requests.length
+  // Keep enough exchanges to resume a paused task without letting a long digression fill the input.
+  for (let i = messages.length - 1; i >= 0 && earlier.length < 16; i--) {
     const msg = messages[i]!
     if (msg.role !== 'user' && msg.role !== 'assistant') continue
-    if (msg.role === 'assistant' && !sawUser && reply) continue
+    // A steer can arrive after a provisional answer but before this turn ends.
+    if (msg.role === 'assistant' && ((!sawUser && reply) || (sawUser && live > 0))) continue
     if (msg.role === 'user' && isSyntheticUserMessage(msg)) continue
     // Tool narration must not displace the user's goal or the answer it refers to.
     if (msg.role === 'assistant' && msg.content.some(block => block.type === 'tool-call')) continue
@@ -190,9 +193,17 @@ export function composeTail(messages: readonly Message[], maxChars: number, acti
     if (msg.role === 'user') {
       sawUser = true
       const excerpt = clipHeadTail(text, maxChars)
-      if (!users.length) users.push(excerpt)
-      if (users.includes(excerpt)) continue
+      if (!users.length) {
+        users.push(excerpt)
+        continue
+      }
+      // Only the trailing live messages overlap. An earlier “continue” belongs to its own answer.
+      if (live && requests[live - 1] === excerpt) {
+        live--
+        continue
+      }
     }
+    live = 0
     earlier.push(msg.role + ': ' + clipHeadTail(text, maxChars))
   }
   if (!reply && !users.length) return ''
@@ -203,21 +214,34 @@ export function composeTail(messages: readonly Message[], maxChars: number, acti
   const evidence = activity && maxChars > 400 ? activity.slice(0, Math.floor(maxChars / 4)) + '\n\n' : ''
   const budget = maxChars - evidence.length
   const requestSpace = reply ? Math.floor(budget * 0.4) : budget
-  const perUser = users.length ? Math.floor(requestSpace / users.length) - 'user: \n'.length : 0
-  const lines = perUser > 0 ? users.map(text => 'user: ' + clipHeadTail(text, perUser)) : []
+  // Spend spare space from short instructions on longer ones, newest first.
+  const lines: string[] = []
+  let space = requestSpace
+  for (let i = users.length - 1; i >= 0; i--) {
+    const limit = Math.floor(space / (i + 1)) - 'user: \n'.length
+    if (limit <= 0) break
+    const line = 'user: ' + clipHeadTail(users[i]!, limit)
+    lines.unshift(line)
+    space -= line.length + 1
+  }
+  const separator = '[Current turn]'
   if (reply) {
-    // A short follow-up such as “按上面的方案做” depends on the preceding exchange.
-    const previous = Math.min(Math.floor(budget / 5), earlier.slice(0, 2).join('\n').length)
+    const previous = Math.min(Math.floor(budget / 3), earlier.join('\n').length + (earlier.length ? separator.length + 2 : 0))
     const limit = budget - previous - lines.join('\n').length - (lines.length ? 1 : 0)
     lines.push('assistant: ' + clipHeadTail(reply, limit - 'assistant: '.length))
   }
-  let remaining = budget - lines.join('\n').length
-  for (const [index, line] of earlier.entries()) {
-    if (remaining < 40 && line.length + 1 > remaining) break
-    const reserve = index === 0 && earlier[1] ? Math.min(Math.floor(remaining / 2), earlier[1].length + 1) : 0
-    const part = clipHeadTail(line, remaining - reserve - 1)
-    lines.unshift(part)
+  let remaining = budget - lines.join('\n').length - separator.length - 1
+  // Share the history allowance across messages rather than spending it on the latest reply.
+  // Keep at least one short exchange together when the budget is tight.
+  const slots = Math.min(earlier.length, Math.max(2, Math.floor(remaining / 100)))
+  const history: string[] = []
+  for (let i = 0; i < slots; i++) {
+    const limit = Math.floor(remaining / (slots - i)) - 1
+    if (limit < 40 && earlier[i]!.length > limit) break
+    const part = clipHeadTail(earlier[i]!, limit)
+    history.unshift(part)
     remaining -= part.length + 1
   }
+  if (history.length) lines.unshift(...history, separator)
   return evidence + lines.join('\n')
 }

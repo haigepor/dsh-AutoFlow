@@ -50,7 +50,7 @@ The model can offer a line with `suggest_next_prompt`. Otherwise prediction wait
 
 ### Choosing a model
 
-Settings → **General** → **Interaction and shortcuts** → **Next-message suggestion** shows what the guess runs on and opens a menu of every model in the Host catalog. The first entry, *Follow the Session model*, is the default: each Session guesses on the model it already uses. Any other entry pins one route for the whole deployment by writing `provider` and `model` into this bundle's row, which the Host reads live.
+Settings → **General** → **Interaction and shortcuts** → **Next-message suggestion** shows what the guess runs on and opens a menu of every model in the Host catalog. The default, *Follow the Session model*, uses the current model. To leave room for the draft, the auxiliary request uses the lightest available reasoning level among `off` and `low`, or the provider default if neither is available. This does not change the conversation’s reasoning setting. Any other entry pins one route for the whole deployment by writing `provider` and `model` into this bundle's row, which the Host reads live.
 
 ## Understand the implementation
 
@@ -64,7 +64,7 @@ Settings → **General** → **Interaction and shortcuts** → **Next-message su
 - `cordis.patch.yml` — the one inserted row, `next-prompt`.
 - `index.js` / `client.js` — the built Host and browser entries; `pnpm run build` writes both, `prepack` runs that before packing.
 
-Prewarming skips subagents and text marked as commentary. Candidates stay in memory until publication. A direct tool suggestion takes priority. Cancellation or a new turn discards the old candidate.
+Predictions continue after you retract and edit a message. They skip subagents and side conversations. Prewarming skips commentary. Candidates stay in memory until publication. A direct tool suggestion takes priority. Cancellation or a new turn discards the old candidate.
 
 ### Where the guess is stored
 
@@ -86,7 +86,9 @@ The record lives outside `SessionEventMap` on purpose: a guess is display data a
 
 #### What the model sees
 
-The request includes the original task and latest correction, recent dialog, a tool summary and an answer excerpt. Earlier dialog excludes tool narration and explicit commentary. The predictor has no tools. It names the action, object and relevant constraints in the user’s voice and language, or returns `NONE`.
+If you pause an edit to discuss another file, the suggestion follows the new topic. When you return, it can pick up the remaining step, such as running the original test command with your revised expectations. When you leave a choice open or ask to wait for your decision, the predictor should skip the suggestion.
+
+The request separates the current instructions and reply from earlier dialog. It keeps the original request and recent corrections, shares the remaining space across earlier messages and excludes tool narration and progress notes. The predictor has no tools. It names the action, object and relevant constraints in the user’s voice and language, or returns `NONE`.
 
 For coding tasks, the draft suggests one stage at a time. A plan can lead to an edit across several files without adding a test run. Only successful edits appear as modified files. Once the edits land, the draft can suggest the pending check. Recent commands appear newest first with exit or interruption markers when available. A returned command or a background launch alone does not establish that tests passed. The summary excludes raw tool output.
 
