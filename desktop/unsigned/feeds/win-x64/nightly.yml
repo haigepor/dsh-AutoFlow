@@ -1,123 +1,109 @@
-version: 0.3.0-rc.1.20261222.1
+version: 0.4.0-rc.1.20261228.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261222.1-unsigned/deepseek-harness-0.3.0-rc.1.20261222.1-win-x64-unsigned.exe
-    sha512: sm5g7T6HC/YdprucwK7DEuI1sR/RTn9iejCF48qr1Nk1Y8e7zVkAEV4lRAK58Qu7S54Q4gcZjL2Mic98Q2gW3A==
-    size: 505973667
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.3.0-rc.1.20261222.1-unsigned/deepseek-harness-0.3.0-rc.1.20261222.1-win-x64-unsigned.exe
-sha512: sm5g7T6HC/YdprucwK7DEuI1sR/RTn9iejCF48qr1Nk1Y8e7zVkAEV4lRAK58Qu7S54Q4gcZjL2Mic98Q2gW3A==
-releaseDate: '2026-12-22T06:51:31.376Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.1-unsigned/deepseek-harness-0.4.0-rc.1.20261228.1-win-x64-unsigned.exe
+    sha512: xG61PEfG09+SjtHopaN6b2GZQ8V0nXWESg68dTngX6BR/nBNPVwNVEEmfbvygcF5D6WynBrdY1D4kgfj4joRQQ==
+    size: 507919499
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.1-unsigned/deepseek-harness-0.4.0-rc.1.20261228.1-win-x64-unsigned.exe
+sha512: xG61PEfG09+SjtHopaN6b2GZQ8V0nXWESg68dTngX6BR/nBNPVwNVEEmfbvygcF5D6WynBrdY1D4kgfj4joRQQ==
+releaseDate: '2026-12-28T09:49:09.686Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.3.0-rc.1.20261222.1
+  version: 0.4.0-rc.1.20261228.1
   items:
-    - id: step-title-language
+    - id: agent-switcher-location
       category: features
       text:
-        en: Choose the language for new AI-generated step titles in Settings → General. It defaults to English and is independent of the interface language.
-        zh-CN: 可在「设置 → 通用设置」单独选择 AI 生成步骤标题时使用的语言，默认为英文，不影响界面语言和已有标题。
-    - id: chat-progress-stages
-      category: improvements
-      text:
-        en: Long tasks now show several step groups you can expand independently. Routine updates stay inside the groups, while key results and blockers remain visible.
-        zh-CN: 长任务按阶段显示多个短标题，可分别展开查看。常规调整收进组内，减少重复汇报，关键结果和阻塞仍单独显示。
-    - id: chat-step-carousel
-      category: improvements
-      text:
-        en: New steps slide into the current heading from below. When only the status changes, the title stays in place.
-        zh-CN: 同组的新步骤从下方滑入，图标平滑切换。仅状态变化时，主标题保持不动。
-    - id: chat-final-answer
-      category: improvements
-      text:
-        en: AI replies now lead with the result and highlight unresolved issues. Reports use compact tables for key comparisons without expandable sections.
-        zh-CN: AI 最终答复优先说明结果和未解决的问题，关键数据用简短表格对比，正文直接展示，无需展开。
-    - id: chat-inline-image-results
-      category: improvements
-      text:
-        en: Generated images appear below the step title at their original aspect ratio. Open an image directly or expand the title to review screenshots, references and generation details.
-        zh-CN: 生成的图片按原比例直接显示在步骤标题下方。点击图片可放大，展开标题可查看截图、参考图和生图过程。
-    - id: chat-image-set
-      category: improvements
-      text:
-        en: When a response finishes, its generated images share one preview. Select a thumbnail on the right or use the arrow keys to switch images.
-        zh-CN: 回复完成后，本轮生成的多张图片合为一组。点击右侧缩略图或按方向键即可切换左侧主图。
-    - id: context-budget
-      category: improvements
-      text:
-        en: See when automatic compaction starts and how long the model takes to respond after switching. With a 360K window and 65,536 output tokens, the default threshold is now 76.11%.
-        zh-CN: 上下文面板显示实际压缩阈值，切换模型后可查看首次响应耗时和缓存读取量。360K 窗口预留 65,536 个输出 token 时，默认压缩阈值调整为 76.11%。
-    - id: windows-task-cards
-      category: improvements
-      text:
-        en: With desktop notifications enabled, Windows shows a card for requests and failures while the app is in the background. Open the conversation from the card or hide notification details in General settings.
-        zh-CN: 开启桌面通知后，应用在后台时，Windows 会用卡片提醒待处理事项和异常。可从卡片打开对应会话，也可在通用设置中隐藏通知内容。
-    - id: chat-session-performance
+        en: Choose whether the agent switcher appears in the header or in the composer under Settings → Agent presets.
+        zh-CN: 在「设置 → Agent 预设」中选择将 Agent 切换入口显示在顶部或对话框内。
+    - id: archive-batch-job-labels
       category: fixes
       text:
-        en: Switching back to a conversation reuses unchanged replies. Long conversations load collapsed steps on demand and highlight code in the background while replies stream.
-        zh-CN: 切回会话时复用未变化的内容，长会话按需加载折叠步骤，连续输出时在后台为代码着色，减少页面卡顿。
-    - id: chat-turn-fold-layout
+        en: Batch archiving updates the list for each conversation that was archived. Background tasks show their descriptions when available.
+        zh-CN: 批量归档后只更新已成功归档的会话。后台任务有描述时优先显示描述。
+    - id: archive-delete-confirmed
       category: fixes
       text:
-        en: Completed replies with many step groups now expand and collapse together without a delay between groups.
-        zh-CN: 已完成的回复包含多组步骤时，各组同步展开和收起，减少点击后的停顿。
-    - id: chat-manual-collapse-space
+        en: Deleting an archived conversation keeps the list entry if storage cannot remove the record.
+        zh-CN: 永久删除已归档会话时，如果存储未能删除记录，列表仍保留该会话。
+    - id: chat-turn-rail-gutter
       category: fixes
       text:
-        en: Closing step details at the bottom of a chat now removes the extra space immediately, without scrolling up and back down.
-        zh-CN: 修复在会话底部收起步骤详情后仍留有大片空白、需要上下滚动才能消除的问题。
-    - id: live-step-preview
+        en: The turn navigator stays visible in multi-turn conversations down to a chat width of 360px. Dragging the column outward no longer makes it narrower.
+        zh-CN: 多轮会话区缩窄至 360px 时仍显示时间线，向外拖动正文边缘时不再反向收窄。
+    - id: composer-corner
+      category: improvements
+      text:
+        en: Optimize a draft with the wand in the upper-right corner of the composer. The rewrite uses recent corrections. Click the square in the progress ring to cancel. After a rewrite, hover over the check mark and click the undo arrow to restore your draft.
+        zh-CN: 点击输入框右上角的魔杖，结合最近的对话和更正优化草稿。点击进度环中的方块可取消优化。优化完成后，将鼠标移到对勾上，点击撤销箭头即可恢复原文。
+    - id: computer-use-opt-in
       category: fixes
       text:
-        en: The step disclosure arrow stays beside the status while long live previews scroll smoothly.
-        zh-CN: 实时思考预览更新时，展开箭头固定在步骤状态旁，长文本平滑向左滚动。
-    - id: background-job-badge
+        en: Computer use starts disabled for new profiles. Existing choices survive an upgrade.
+        zh-CN: 新档案默认关闭自动电脑操作，升级保留已有的开关选择。
+    - id: desktop-policy-platform-selection
       category: fixes
       text:
-        en: Finished background jobs no longer add to the Windows taskbar badge.
-        zh-CN: 后台任务结束时不再增加 Windows 任务栏角标。
+        en: Update checks only use the minimum version for your operating system and processor.
+        zh-CN: 检查更新时只采用与当前操作系统和处理器架构匹配的最低版本要求。
+    - id: desktop-zoom-fine-steps
+      category: improvements
+      text:
+        en: Zoom from 75% to 130% in five-point steps using the keyboard, wheel or zoom controls.
+        zh-CN: 在 75% 至 130% 之间，用快捷键、滚轮或缩放按钮每次微调 5 个百分点。
+    - id: next-prompt-topic-resume
+      category: improvements
+      text:
+        en: Next-message suggestions follow changes of topic and revised requirements. When you return to a task, the draft can pick up its next unfinished step. Suggestions also work after you retract and edit a message.
+        zh-CN: 下一句提示会参考最新要求和当前话题。回到之前的任务时，可接着提示尚未完成的步骤。撤回消息并重新编辑后也能继续获得提示。
+    - id: plugin-profile-version-selection
+      category: fixes
+      text:
+        en: When a plugin installed in your profile is incompatible, its details show which bundled version is in use and which version was skipped.
+        zh-CN: 档案中的插件不兼容时，详情页分别显示实际采用的随包版本和跳过的旧版本。
+    - id: settings-search-team-models
+      category: improvements
+      text:
+        en: Search Settings for the default Team mode or auxiliary models to jump to their controls.
+        zh-CN: 在设置中搜索团队模式默认值或辅助模型，可直接跳到对应选项。
 releaseNotes: |-
   ## 新增功能
 
-  - 可在「设置 → 通用设置」单独选择 AI 生成步骤标题时使用的语言，默认为英文，不影响界面语言和已有标题。
+  - 在「设置 → Agent 预设」中选择将 Agent 切换入口显示在顶部或对话框内。
 
   ## 体验优化
 
-  - 长任务按阶段显示多个短标题，可分别展开查看。常规调整收进组内，减少重复汇报，关键结果和阻塞仍单独显示。
-  - 同组的新步骤从下方滑入，图标平滑切换。仅状态变化时，主标题保持不动。
-  - AI 最终答复优先说明结果和未解决的问题，关键数据用简短表格对比，正文直接展示，无需展开。
-  - 生成的图片按原比例直接显示在步骤标题下方。点击图片可放大，展开标题可查看截图、参考图和生图过程。
-  - 回复完成后，本轮生成的多张图片合为一组。点击右侧缩略图或按方向键即可切换左侧主图。
-  - 上下文面板显示实际压缩阈值，切换模型后可查看首次响应耗时和缓存读取量。360K 窗口预留 65,536 个输出 token 时，默认压缩阈值调整为 76.11%。
-  - 开启桌面通知后，应用在后台时，Windows 会用卡片提醒待处理事项和异常。可从卡片打开对应会话，也可在通用设置中隐藏通知内容。
+  - 点击输入框右上角的魔杖，结合最近的对话和更正优化草稿。点击进度环中的方块可取消优化。优化完成后，将鼠标移到对勾上，点击撤销箭头即可恢复原文。
+  - 在 75% 至 130% 之间，用快捷键、滚轮或缩放按钮每次微调 5 个百分点。
+  - 下一句提示会参考最新要求和当前话题。回到之前的任务时，可接着提示尚未完成的步骤。撤回消息并重新编辑后也能继续获得提示。
+  - 在设置中搜索团队模式默认值或辅助模型，可直接跳到对应选项。
 
   ## 问题修复
 
-  - 切回会话时复用未变化的内容，长会话按需加载折叠步骤，连续输出时在后台为代码着色，减少页面卡顿。
-  - 已完成的回复包含多组步骤时，各组同步展开和收起，减少点击后的停顿。
-  - 修复在会话底部收起步骤详情后仍留有大片空白、需要上下滚动才能消除的问题。
-  - 实时思考预览更新时，展开箭头固定在步骤状态旁，长文本平滑向左滚动。
-  - 后台任务结束时不再增加 Windows 任务栏角标。
+  - 批量归档后只更新已成功归档的会话。后台任务有描述时优先显示描述。
+  - 永久删除已归档会话时，如果存储未能删除记录，列表仍保留该会话。
+  - 多轮会话区缩窄至 360px 时仍显示时间线，向外拖动正文边缘时不再反向收窄。
+  - 新档案默认关闭自动电脑操作，升级保留已有的开关选择。
+  - 检查更新时只采用与当前操作系统和处理器架构匹配的最低版本要求。
+  - 档案中的插件不兼容时，详情页分别显示实际采用的随包版本和跳过的旧版本。
 
   ---
 
   ## New features
 
-  - Choose the language for new AI-generated step titles in Settings → General. It defaults to English and is independent of the interface language.
+  - Choose whether the agent switcher appears in the header or in the composer under Settings → Agent presets.
 
   ## Improvements
 
-  - Long tasks now show several step groups you can expand independently. Routine updates stay inside the groups, while key results and blockers remain visible.
-  - New steps slide into the current heading from below. When only the status changes, the title stays in place.
-  - AI replies now lead with the result and highlight unresolved issues. Reports use compact tables for key comparisons without expandable sections.
-  - Generated images appear below the step title at their original aspect ratio. Open an image directly or expand the title to review screenshots, references and generation details.
-  - When a response finishes, its generated images share one preview. Select a thumbnail on the right or use the arrow keys to switch images.
-  - See when automatic compaction starts and how long the model takes to respond after switching. With a 360K window and 65,536 output tokens, the default threshold is now 76.11%.
-  - With desktop notifications enabled, Windows shows a card for requests and failures while the app is in the background. Open the conversation from the card or hide notification details in General settings.
+  - Optimize a draft with the wand in the upper-right corner of the composer. The rewrite uses recent corrections. Click the square in the progress ring to cancel. After a rewrite, hover over the check mark and click the undo arrow to restore your draft.
+  - Zoom from 75% to 130% in five-point steps using the keyboard, wheel or zoom controls.
+  - Next-message suggestions follow changes of topic and revised requirements. When you return to a task, the draft can pick up its next unfinished step. Suggestions also work after you retract and edit a message.
+  - Search Settings for the default Team mode or auxiliary models to jump to their controls.
 
   ## Bug fixes
 
-  - Switching back to a conversation reuses unchanged replies. Long conversations load collapsed steps on demand and highlight code in the background while replies stream.
-  - Completed replies with many step groups now expand and collapse together without a delay between groups.
-  - Closing step details at the bottom of a chat now removes the extra space immediately, without scrolling up and back down.
-  - The step disclosure arrow stays beside the status while long live previews scroll smoothly.
-  - Finished background jobs no longer add to the Windows taskbar badge.
+  - Batch archiving updates the list for each conversation that was archived. Background tasks show their descriptions when available.
+  - Deleting an archived conversation keeps the list entry if storage cannot remove the record.
+  - The turn navigator stays visible in multi-turn conversations down to a chat width of 360px. Dragging the column outward no longer makes it narrower.
+  - Computer use starts disabled for new profiles. Existing choices survive an upgrade.
+  - Update checks only use the minimum version for your operating system and processor.
+  - When a plugin installed in your profile is incompatible, its details show which bundled version is in use and which version was skipped.
