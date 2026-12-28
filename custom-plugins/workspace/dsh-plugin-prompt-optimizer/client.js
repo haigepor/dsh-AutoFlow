@@ -36,109 +36,184 @@ function resolveCopy() {
   if (lang.toLowerCase().startsWith("zh")) {
     return {
       optimize: "\u4F18\u5316\u63D0\u793A\u8BCD\uFF08Alt+Shift+O\uFF09",
-      optimizing: "\u6B63\u5728\u4F18\u5316\u63D0\u793A\u8BCD\u2026\uFF08\u70B9\u51FB\u53D6\u6D88\uFF09",
-      emptyHint: "\u5148\u8F93\u5165\u63D0\u793A\u8BCD\u5185\u5BB9\uFF0C\u518D\u70B9\u51FB\u4E00\u952E\u4F18\u5316",
-      undo: "\u64A4\u9500\u4F18\u5316",
-      failed: "\u63D0\u793A\u8BCD\u4F18\u5316\u5931\u8D25"
+      optimizing: "\u6B63\u5728\u4F18\u5316\uFF0C\u70B9\u51FB\u53D6\u6D88",
+      emptyHint: "\u8F93\u5165\u5185\u5BB9\u540E\u53EF\u4F18\u5316\u63D0\u793A\u8BCD",
+      undo: "\u5DF2\u4F18\u5316\uFF0C\u70B9\u51FB\u64A4\u9500",
+      unchanged: "\u5DF2\u4FDD\u7559\u539F\u6587",
+      restored: "\u5DF2\u6062\u590D\u539F\u6587",
+      cancelled: "\u5DF2\u53D6\u6D88\u4F18\u5316",
+      failed: "\u4F18\u5316\u5931\u8D25\uFF0C\u70B9\u51FB\u91CD\u8BD5"
     };
   }
   return {
     optimize: "Optimize prompt (Alt+Shift+O)",
-    optimizing: "Optimizing prompt\u2026 (click to cancel)",
+    optimizing: "Optimizing\u2026 Click to cancel",
     emptyHint: "Type a draft first to optimize your prompt",
-    undo: "Undo",
-    failed: "Prompt optimization failed"
+    undo: "Optimized. Click to undo",
+    unchanged: "Original draft kept",
+    restored: "Original draft restored",
+    cancelled: "Optimization cancelled",
+    failed: "Optimization failed. Click to retry"
   };
 }
-function WandIcon({ spinning }) {
-  if (spinning) {
-    return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { className: "dsh-po-spin", width: "15", height: "15", viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "8", cy: "8", r: "5.5", stroke: "currentColor", strokeWidth: "1.5", strokeOpacity: "0.28" }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M13.5 8A5.5 5.5 0 0 0 8 2.5", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round" })
-    ] });
-  }
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { width: "15", height: "15", viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M3 13L11.5 4.5", stroke: "currentColor", strokeWidth: "1.4", strokeLinecap: "round" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M9.5 3.5L12.5 6.5", stroke: "currentColor", strokeWidth: "1.4", strokeLinecap: "round" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5 2.25L5.55 3.7L7 4.25L5.55 4.8L5 6.25L4.45 4.8L3 4.25L4.45 3.7L5 2.25Z", fill: "currentColor" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 9.5L12.4 10.6L13.5 11L12.4 11.4L12 12.5L11.6 11.4L10.5 11L11.6 10.6L12 9.5Z", fill: "currentColor" })
+function outline(width, height) {
+  return "M22 .5 H" + (width - 52) + " c12 0 17.5 5 17.5 15.5 a18.5 18.5 0 0 0 18.5 18.5 c10.5 0 15.5 5.5 15.5 17.5 V" + (height - 22) + " a21.5 21.5 0 0 1 -21.5 21.5 H22 a21.5 21.5 0 0 1 -21.5 -21.5 V22 A21.5 21.5 0 0 1 22 .5Z";
+}
+function CornerOutline() {
+  const clip = (0, import_react.useId)();
+  const svg = (0, import_react.useRef)(null);
+  (0, import_react.useLayoutEffect)(() => {
+    const element = svg.current;
+    const card = element?.closest("[data-composer-card]");
+    if (!element || !card) return;
+    const paths = element.querySelectorAll("path");
+    const resize = (width, height) => {
+      const d = outline(width, height);
+      element.setAttribute("height", String(height));
+      for (const path of paths) path.setAttribute("d", d);
+    };
+    resize(card.offsetWidth, card.offsetHeight);
+    card.style.setProperty("--dsh-po-clip", 'url("#' + clip + '")');
+    const observer = new ResizeObserver(([entry]) => {
+      const box = entry.borderBoxSize[0];
+      resize(box.inlineSize, box.blockSize);
+    });
+    observer.observe(card, { box: "border-box" });
+    return () => {
+      observer.disconnect();
+      card.style.removeProperty("--dsh-po-clip");
+    };
+  }, [clip]);
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", { ref: svg, className: "dsh-po-outline", width: "100%", "aria-hidden": "true", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("clipPath", { id: clip, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {}) }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: "none", stroke: "currentColor" })
   ] });
 }
-function PromptOptimizerButton(props) {
-  const { sessionId, useInput, inputActions } = props;
+function ActionIcon({ status, preview }) {
+  const undo = status === "restored" || status === "done" && preview;
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+    "svg",
+    {
+      className: "dsh-po-symbol",
+      width: "17",
+      height: "17",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      strokeWidth: "2",
+      "aria-hidden": true,
+      children: [
+        status === "working" && (preview ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "7", y: "7", width: "10", height: "10", rx: "2", fill: "currentColor", stroke: "none" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+          "path",
+          {
+            className: "dsh-po-star",
+            fill: "currentColor",
+            stroke: "none",
+            d: "M11 3Q12 12 20 13Q12 14 11 23Q10 14 2 13Q10 12 11 3M19 0Q19.5 4 23 5Q19.5 6 19 10Q18.5 6 15 5Q18.5 4 19 0"
+          }
+        )),
+        undo && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M9 4 3 10l6 6M3 10h10a7 7 0 0 1 7 7v2" }),
+        status === "done" && !undo && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { className: "dsh-po-check", pathLength: "1", d: "m4 12 5 5L20 6" }),
+        status === "error" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 5v6h6M4 11a8 8 0 1 1 2 7" }),
+        status === "idle" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m3.5 18.5 12-12 2 2-12 12zM12.5 9.5l2 2", strokeWidth: "1.65" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+            "path",
+            {
+              fill: "currentColor",
+              stroke: "none",
+              d: "M7 1Q7.5 5 11 6Q7.5 6.5 7 11Q6.5 6.5 3 6Q6.5 5 7 1M18 12Q18.5 16 22 17Q18.5 17.5 18 22Q17.5 17.5 14 17Q17.5 16 18 12M20 1l.8 2.2L23 4l-2.2.8L20 7l-.8-2.2L17 4l2.2-.8Z"
+            }
+          )
+        ] })
+      ]
+    }
+  );
+}
+function PromptOptimizerButton({ sessionId, useInput, inputActions }) {
   const draft = useInput((state) => state.draft);
   const phase = useInput((state) => state.phase);
+  const [result, setResult] = (0, import_react.useState)();
   const [busy, setBusy] = (0, import_react.useState)(false);
-  const [previousDraft, setPreviousDraft] = (0, import_react.useState)(null);
-  const [lastOptimized, setLastOptimized] = (0, import_react.useState)(null);
-  const [errorText, setErrorText] = (0, import_react.useState)(null);
-  const abortRef = (0, import_react.useRef)(null);
+  const [notice, setNotice] = (0, import_react.useState)();
+  const [preview, setPreview] = (0, import_react.useState)();
+  const request = (0, import_react.useRef)(null);
   const copy = resolveCopy();
-  (0, import_react.useEffect)(() => () => {
-    abortRef.current?.abort();
-  }, []);
+  const empty = draft.trim() === "";
+  const disabled = phase !== "plain" || empty;
+  const status = busy ? "working" : result?.status ?? (notice === "restored" ? "restored" : "idle");
   (0, import_react.useEffect)(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
+    if (!notice) return;
+    const timer = window.setTimeout(() => {
+      setNotice(void 0);
+    }, 1100);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [notice]);
+  (0, import_react.useLayoutEffect)(() => {
     setBusy(false);
-    setPreviousDraft(null);
-    setLastOptimized(null);
-    setErrorText(null);
-  }, [sessionId]);
-  (0, import_react.useEffect)(() => {
-    if (lastOptimized !== null && draft !== lastOptimized) {
-      setPreviousDraft(null);
-      setLastOptimized(null);
-    }
-  }, [draft, lastOptimized]);
-  const trimmed = draft.trim();
-  const locked = phase !== "plain";
-  const disabled = !busy && (locked || trimmed === "");
-  const handleOptimize = async () => {
-    if (busy) {
-      abortRef.current?.abort();
-      abortRef.current = null;
+    setPreview(void 0);
+    setResult((current) => current?.status === "done" && current.optimized === draft ? current : void 0);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [draft, phase, sessionId]);
+  (0, import_react.useLayoutEffect)(() => {
+    setResult(void 0);
+    setNotice(void 0);
+  }, [sessionId, phase]);
+  const optimize = async () => {
+    if (disabled) return;
+    if (request.current !== null) {
+      request.current.abort();
+      request.current = null;
       setBusy(false);
+      setNotice("cancelled");
       return;
     }
-    if (locked || trimmed === "") return;
-    abortRef.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
-    const original = draft;
+    request.current = controller;
     setBusy(true);
-    setErrorText(null);
+    setResult(void 0);
+    setNotice(void 0);
     try {
       const response = await fetch(new URL("prompt-optimizer/api/optimize", document.baseURI).href, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sessionId, prompt: original }),
+        body: JSON.stringify({ sessionId, prompt: draft }),
         signal: controller.signal
       });
-      const parsed = await response.json().catch(() => null);
-      const optimized = parsed?.ok === true ? parsed.value?.optimized?.trim() : void 0;
-      if (!response.ok || optimized === void 0 || optimized === "") {
-        setErrorText(parsed?.error?.message ?? copy.failed);
+      const parsed = await response.json();
+      if (controller.signal.aborted) return;
+      const optimized = parsed.ok === true ? parsed.value?.optimized?.trim() : void 0;
+      if (!response.ok || !optimized) {
+        setResult({ status: "error", message: parsed.error?.message ?? "" });
         return;
       }
-      setPreviousDraft(original);
-      setLastOptimized(optimized);
+      if (optimized === draft.trim()) {
+        setNotice("unchanged");
+        return;
+      }
       inputActions.setDraft(optimized);
+      setResult({ status: "done", original: draft, optimized });
     } catch (error) {
-      if (error.name === "AbortError") return;
-      setErrorText(error instanceof Error ? error.message : copy.failed);
+      if (!controller.signal.aborted) setResult({ status: "error", message: error instanceof Error ? error.message : "" });
     } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null;
+      if (request.current === controller) {
+        request.current = null;
         setBusy(false);
       }
     }
   };
-  const handleOptimizeRef = (0, import_react.useRef)(handleOptimize);
-  handleOptimizeRef.current = handleOptimize;
+  const handleOptimizeRef = (0, import_react.useRef)(optimize);
+  handleOptimizeRef.current = optimize;
   (0, import_react.useEffect)(() => {
     const onKeyDown = (event) => {
-      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "o") {
+      if (!event.repeat && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "o") {
         event.preventDefault();
         void handleOptimizeRef.current();
       }
@@ -148,34 +223,44 @@ function PromptOptimizerButton(props) {
       window.removeEventListener("keydown", onKeyDown);
     };
   }, []);
-  const handleUndo = () => {
-    if (previousDraft === null) return;
-    const restore = previousDraft;
-    setPreviousDraft(null);
-    setLastOptimized(null);
-    inputActions.setDraft(restore);
+  const activate = () => {
+    setPreview(void 0);
+    if (result?.status === "done" && draft === result.optimized) {
+      inputActions.setDraft(result.original);
+      setResult(void 0);
+      setNotice("restored");
+      return;
+    }
+    void optimize();
   };
-  const tooltipLabel = busy ? copy.optimizing : errorText !== null ? `${copy.failed}: ${errorText}` : trimmed === "" ? copy.emptyHint : copy.optimize;
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { className: "dsh-po-group", children: [
-    previousDraft !== null && !busy && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", className: "dsh-po-undo", onClick: handleUndo, children: copy.undo }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_client.Tooltip, { label: tooltipLabel, side: "top", delayMs: 350, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+  const label = busy ? copy.optimizing : result?.status === "done" ? copy.undo : result?.status === "error" ? [copy.failed, result.message].filter(Boolean).join(" \xB7 ") : notice !== void 0 ? copy[notice] : empty ? copy.emptyHint : copy.optimize;
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CornerOutline, {}),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_client.Tooltip, { label, side: "top", delayMs: 250, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
       "button",
       {
         type: "button",
-        className: `dsh-po-btn${busy ? " dsh-po-btn--busy" : ""}`,
-        "aria-label": copy.optimize,
-        disabled,
-        onClick: () => {
-          void handleOptimize();
+        className: "dsh-po-btn",
+        "data-state": status,
+        "aria-label": label,
+        onPointerEnter: () => {
+          setPreview(status);
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(WandIcon, { spinning: busy })
+        onPointerLeave: () => {
+          setPreview(void 0);
+        },
+        "aria-keyshortcuts": "Alt+Shift+O",
+        disabled,
+        onClick: activate,
+        children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ActionIcon, { status, preview: preview === status })
       }
-    ) })
+    ) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: notice === "unchanged" ? "dsh-po-notice" : "dsh-po-live", role: "status", children: notice !== void 0 ? copy[notice] : status !== "idle" && label })
   ] });
 }
 
 // src/client/styles.css
-var styles_default = ".dsh-po-group {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.dsh-po-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  height: 28px;\n  min-width: 28px;\n  padding: 0 7px;\n  color: var(--dsw-alias-label-secondary);\n  font: var(--dsw-font-xxs-12);\n  background: transparent;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  cursor: pointer;\n  transition: background-color 140ms ease, color 140ms ease;\n}\n\n@media (hover: hover) {\n  .dsh-po-btn:hover:not(:disabled) {\n    color: var(--dsw-alias-label-primary);\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n\n.dsh-po-btn:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n\n.dsh-po-btn:disabled {\n  color: var(--dsw-alias-label-dimmed);\n  cursor: default;\n}\n\n.dsh-po-btn--busy {\n  color: var(--dsw-alias-state-business-primary);\n}\n\n.dsh-po-undo {\n  display: inline-flex;\n  align-items: center;\n  height: 24px;\n  padding: 0 8px;\n  color: var(--dsw-alias-state-business-primary);\n  font: var(--dsw-font-xxxs-11);\n  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent);\n  border-radius: var(--dsh-radius-pill);\n  corner-shape: round;\n  cursor: pointer;\n}\n\n@media (hover: hover) {\n  .dsh-po-undo:hover {\n    background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);\n  }\n}\n\n.dsh-po-undo:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n\n@keyframes dsh-po-spin {\n  to { transform: rotate(360deg); }\n}\n\n.dsh-po-spin {\n  animation: dsh-po-spin 0.8s linear infinite;\n}\n";
+var styles_default = '[data-composer-card]:has(> [data-composer-overlay] .dsh-po-outline) {\n  --dsh-composer-corner-inset: 32px;\n}\n\n[data-composer-card]:has(> [data-composer-overlay] .dsh-po-outline)::before {\n  clip-path: var(--dsh-po-clip);\n}\n\n.dsh-po-outline {\n  position: absolute;\n  inset: 0 0 auto;\n  pointer-events: none;\n  color: var(--dsw-elevation-stroke-color);\n}\n\n.dsh-po-btn {\n  position: absolute;\n  z-index: 1;\n  top: 2px;\n  right: 2px;\n  display: grid;\n  place-items: center;\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  border: 0;\n  border-radius: 50%;\n  corner-shape: round;\n  color: var(--dsw-alias-state-business-primary);\n  background: color-mix(in srgb, currentColor 7%, var(--dsw-alias-bg-layer-2));\n  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 9%, transparent);\n  cursor: pointer;\n  transition: background-color 180ms ease, color 180ms ease;\n}\n\n/* Preserve the original hit area even with the smaller visible control. */\n.dsh-po-btn::before {\n  content: "";\n  position: absolute;\n  inset: -2px;\n  border-radius: inherit;\n  corner-shape: round;\n}\n\n.dsh-po-btn:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n\n.dsh-po-btn:focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: 1px;\n}\n\n.dsh-po-btn[data-state="working"]::after {\n  content: "";\n  position: absolute;\n  inset: 0;\n  border-radius: inherit;\n  corner-shape: round;\n  background: conic-gradient(from 25deg, transparent 12%, currentColor 97%, transparent);\n  mask: radial-gradient(closest-side, transparent calc(100% - 1.8px), black calc(100% - 1.2px));\n}\n\n.dsh-po-btn[data-state="done"] {\n  color: var(--dsw-alias-state-success-primary);\n}\n\n.dsh-po-btn[data-state="error"] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dsh-po-btn:hover:not(:disabled) {\n    background: color-mix(in srgb, currentColor 13%, var(--dsw-alias-bg-layer-2));\n  }\n}\n\n.dsh-po-notice {\n  position: absolute;\n  right: 0;\n  bottom: 6px;\n  padding: 4px 10px;\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-3);\n  box-shadow: var(--dsw-elevation-soft);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n  pointer-events: none;\n}\n\n.dsh-po-live {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n}\n\n@keyframes dsh-po-spin {\n  to { transform: rotate(360deg); }\n}\n\n@keyframes dsh-po-pulse {\n  50% { opacity: 0.72; transform: scale(0.85); }\n}\n\n@keyframes dsh-po-draw {\n  from { stroke-dashoffset: 1; }\n  to { stroke-dashoffset: 0; }\n}\n\n@media (prefers-reduced-motion: no-preference) {\n  .dsh-po-btn[data-state="working"]::after {\n    animation: dsh-po-spin 1.25s linear infinite;\n  }\n\n  .dsh-po-star {\n    transform-origin: center;\n    animation: dsh-po-pulse 1.6s ease-in-out infinite;\n  }\n\n  .dsh-po-check {\n    stroke-dasharray: 1;\n    animation: dsh-po-draw 260ms ease-out;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .dsh-po-btn { transition: none; }\n}\n';
 
 // src/client/index.ts
 var name = "prompt-optimizer";
@@ -198,8 +283,8 @@ function mountStyles() {
 function apply(ctx) {
   ctx.effect(() => mountStyles(), "dsh-plugin-prompt-optimizer: styles");
   ctx.effect(
-    () => ctx.slots.inject("conversation.input.right", () => ctx.slots.register({
-      name: "conversation.input.right",
+    () => ctx.slots.inject("conversation.input.overlay", () => ctx.slots.register({
+      name: "conversation.input.overlay",
       id: "prompt-optimizer",
       order: 10
     }, PromptOptimizerButton)),

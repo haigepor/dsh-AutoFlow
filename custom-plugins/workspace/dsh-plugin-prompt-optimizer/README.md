@@ -2,4 +2,6 @@
 
 English | [中文](README.zh.md)
 
-Adds an **Optimize prompt** button to `conversation.input.right` (immediately to the left of the model selector). Clicking it rewrites the current composer draft via the session's active model route while preserving intent, language, technical constraints, and code/file references, with one-click undo back to the original text.
+Click **Optimize prompt** in the upper-right corner of the composer or press Alt+Shift+O to rewrite the draft with the session’s active model. Click the progress ring to cancel or the check mark to restore the original. Editing the draft cancels a pending rewrite and clears undo.
+
+The optimizer fits recent requests and final replies into 4,000 characters. Short exchanges leave room for older decisions. Long requests keep an excerpt around a correction when possible. When returning to an earlier topic, name the module if the reference could be ambiguous. The current draft determines whether you want analysis, edits or verification. Bare continuations such as “Continue” keep the original draft. If the rewrite is unchanged, the button reports that the draft was kept instead of offering undo.

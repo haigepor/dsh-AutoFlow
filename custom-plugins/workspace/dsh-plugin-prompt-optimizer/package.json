@@ -43,8 +43,8 @@
             "zh": "优化提示词"
           },
           "description": {
-            "en": "Add a one-click rewrite button beside the composer model selector with instant undo.",
-            "zh": "在输入框模型选择器左侧添加一键优化提示词按钮，支持一键撤销还原。"
+            "en": "Add a one-click rewrite button in the upper-right corner of the composer with instant undo.",
+            "zh": "在输入框右上角添加一键优化提示词按钮，支持一键撤销还原。"
           },
           "kind": "ui",
           "defaultEnabled": true

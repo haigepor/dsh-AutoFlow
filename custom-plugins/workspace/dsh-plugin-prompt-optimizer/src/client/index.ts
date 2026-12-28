@@ -1,4 +1,4 @@
-/** Browser entry: mounts the Optimize prompt button in `conversation.input.right`. */
+/** Browser entry: mounts the Optimize prompt button in `conversation.input.overlay`. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -24,12 +24,12 @@ function mountStyles(): () => void {
   return () => { el.remove() }
 }
 
-/** Register the composer toolbar button and its scoped stylesheet. */
+/** Register the composer corner button and its scoped stylesheet. */
 export function apply(ctx: Context): void {
   ctx.effect(() => mountStyles(), 'dsh-plugin-prompt-optimizer: styles')
   ctx.effect(
-    () => ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
-      name: 'conversation.input.right',
+    () => ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+      name: 'conversation.input.overlay',
       id: 'prompt-optimizer',
       order: 10,
     }, PromptOptimizerButton)),
