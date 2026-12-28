@@ -851,9 +851,9 @@ it.each(['windows', 'macos', 'linux'] as const)('zooms the whole product on %s a
   press('Equal')
   press('Numpad0')
   expect(f.contents.setZoomFactor.mock.calls.map(([factor]) => factor)).toEqual([
-    1.1, 1.25, 1.1, 1.25, 1.1, 1, 1.1, 1,
+    1.05, 1.1, 1.05, 1.1, 1.05, 1, 1.05, 1,
   ])
-  expect(f.contents.send.mock.calls).toEqual([1.1, 1.25, 1.1, 1.25, 1.1, 1, 1.1, 1].map(factor => [
+  expect(f.contents.send.mock.calls).toEqual([1.05, 1.1, 1.05, 1.1, 1.05, 1, 1.05, 1].map(factor => [
     DESKTOP_IPC.zoomChanged, { factor, min: 0.5, max: 3 },
   ]))
 })
@@ -861,7 +861,7 @@ it.each(['windows', 'macos', 'linux'] as const)('zooms the whole product on %s a
 it('clamps zoom stops and exposes zoom IPC for the renderer HUD', async () => {
   const f = await fixture('windows')
   expect(await f.call(DESKTOP_IPC.zoomGet)).toEqual({ factor: 1, min: 0.5, max: 3 })
-  expect(await f.call(DESKTOP_IPC.zoomStep, 1)).toEqual({ factor: 1.1, min: 0.5, max: 3 })
+  expect(await f.call(DESKTOP_IPC.zoomStep, 1)).toEqual({ factor: 1.05, min: 0.5, max: 3 })
   expect(await f.call(DESKTOP_IPC.zoomStep, -1)).toEqual({ factor: 1, min: 0.5, max: 3 })
   for (let i = 0; i < 20; i += 1) await f.call(DESKTOP_IPC.zoomStep, -1)
   expect(f.contents.getZoomFactor()).toBe(0.5)
@@ -881,7 +881,7 @@ it('targets the product zoom when an iframe or browser guest has focus', async (
   const input: Input = { type: 'keyDown', code: 'Equal', key: '+', location: 0, modifiers: ['control'],
     control: true, meta: false, alt: false, shift: false, isAutoRepeat: false, isComposing: false }
   f.contents.emit('before-input-event', { preventDefault: vi.fn() }, input)
-  expect(f.contents.getZoomFactor()).toBe(1.1)
+  expect(f.contents.getZoomFactor()).toBe(1.05)
   const frame: FrameFixture = { url: 'https://example.test/', name: '', parent: null }
   const guest = Object.assign(new EventEmitter(), { mainFrame: frame, focusedFrame: frame,
     isDestroyed: () => false, isFocused: () => true, setIgnoreMenuShortcuts: vi.fn(),
@@ -889,7 +889,7 @@ it('targets the product zoom when an iframe or browser guest has focus', async (
   const dispose = f.keyboard.attachGuest(f.window, guest, 'zoom-guest' as DesktopBrowserLeaseId)
   onTestFinished(dispose)
   guest.emit('before-input-event', { preventDefault: vi.fn() }, input)
-  expect(f.contents.getZoomFactor()).toBe(1.25)
+  expect(f.contents.getZoomFactor()).toBe(1.1)
   expect(guest.setZoomFactor).not.toHaveBeenCalled()
   expect(guest.send).not.toHaveBeenCalled()
 })

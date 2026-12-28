@@ -30,13 +30,9 @@ export type DesktopShortcutInput = {
     readonly meta: boolean
     readonly repeat: boolean })
 
-/**
- * Browser-aligned whole-window zoom stops (50%–300%), with gentle 10% steps
- * around 100% (`80% ↔ 90% ↔ 100% ↔ 110% ↔ 125%`) instead of Chromium's coarse
- * `1.2^n` `zoomLevel` jumps (`83% ↔ 100% ↔ 120% ↔ 144%`).
- */
+/** Five percentage points per step near the default; wider steps at the extremes. */
 export const DESKTOP_ZOOM_FACTORS = [
-  0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3,
+  0.5, 0.67, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.4, 1.5, 1.75, 2, 2.5, 3,
 ] as const
 
 /** Lower bound of {@link DESKTOP_ZOOM_FACTORS} (50%). */

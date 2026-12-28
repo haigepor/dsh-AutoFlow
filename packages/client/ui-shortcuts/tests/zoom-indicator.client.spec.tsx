@@ -53,7 +53,7 @@ describe('ZoomIndicator', () => {
 
     // Click zoom in and reset.
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['zoom-in'] })) })
-    expect(screen.getByRole('status').textContent).toContain('125%')
+    expect(screen.getByRole('status').textContent).toContain('115%')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['zoom-reset'] })) })
     expect(screen.getByRole('status').textContent).toContain('100%')
     expect(screen.getByRole<HTMLButtonElement>('button', { name: zh['zoom-reset'] }).disabled).toBe(true)
