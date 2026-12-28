@@ -125,7 +125,9 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+import type {} from '@deepseek-ai/dsh-llm/types'
+
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Plugin-authored task-board updates; ordinary Agent messaging cannot mint this attribution. @persistenceAttribution */
     'visual-curator-batch': { kind: 'visual-curator-batch'; update: Update }

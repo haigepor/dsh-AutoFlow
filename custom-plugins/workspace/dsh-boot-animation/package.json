@@ -4,7 +4,7 @@
   "description": "AutoFlow startup animation with the DeepSeek cyberpunk clip and initial-data readiness",
   "type": "module",
   "engines": {
-    "dsh": "0.4.0-alpha.2"
+    "dsh": "0.4.0-rc.1"
   },
   "license": "BSD-3-Clause",
   "icon": "./assets/plugin-logo-v2.webp",

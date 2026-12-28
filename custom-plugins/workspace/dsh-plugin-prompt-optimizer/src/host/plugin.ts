@@ -8,7 +8,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 
-declare module '@deepseek-ai/dsh-llm' {
+import type {} from '@deepseek-ai/dsh-llm/types'
+
+declare module '@deepseek-ai/dsh-llm/types' {
   interface LlmRequestPurposeMap {
     /** Auxiliary rewrite turning a rough user draft into a clearer prompt. */
     'prompt-optimizer': true

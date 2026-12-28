@@ -79,7 +79,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
  * value DSH's own v3→v4 migration derives for the rows this plugin wrote
  * under 0.1.6, so old and new logs carry one shape.
  */
-declare module '@deepseek-ai/dsh-llm' {
+import type {} from '@deepseek-ai/dsh-llm/types'
+
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Side-chat context injection (boundary prompt + parked in-progress snapshot). */
     'dsh-better-sidebar': { kind: typeof SIDE_INJECTION_SOURCE_KIND }
