@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-github-cli",
   "description": "Experimental GitHub CLI setup and sign-in for the change requests panel",
-  "version": "0.3.0-rc.1",
+  "version": "0.4.0-rc.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
