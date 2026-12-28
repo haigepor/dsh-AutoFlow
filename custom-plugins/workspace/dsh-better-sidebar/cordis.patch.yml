@@ -5,7 +5,7 @@
         customCss: |
           /* AutoFlow 文件变动面板：通过 customCss 设置应用，不绑定 CSS Modules 的哈希。 */
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          div:has(> [role="tablist"] > button[id^="changes-lens-"]) {
+          [data-dsh-changes-header] {
             box-sizing: border-box;
             height: 40px;
             padding: 0 12px;
@@ -13,7 +13,7 @@
           }
 
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          [role="tablist"]:has(> button[id^="changes-lens-"]) {
+          [data-dsh-changes-header] [role="tablist"] {
             --dsh-changes-motion-enabled: 1;
             display: inline-flex;
             align-items: stretch;
@@ -27,7 +27,7 @@
 
           /* 指示条由真实按钮的选中态绘制，保留原控件的键盘与焦点逻辑。 */
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          [role="tablist"]:has(> button[id^="changes-lens-"]) > span[aria-hidden="true"] {
+          [data-dsh-changes-header] [role="tablist"] > span[aria-hidden="true"] {
             display: none;
           }
 
@@ -87,14 +87,14 @@
 
           /* 只匹配切换栏之后的文件操作筛选组，不改变 Git 行操作或其他面板。 */
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]):has(> button[aria-pressed]) {
+          [data-dsh-changes-filters]:has(> button[aria-pressed]) {
             --dsh-changes-motion-enabled: 1;
             gap: 4px;
             padding: 8px 12px;
           }
 
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed] {
+          [data-dsh-changes-filters] > button[aria-pressed] {
             height: 24px;
             gap: 6px;
             padding: 0 8px;
@@ -107,30 +107,30 @@
           }
 
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed]:active:not(:disabled) {
+          [data-dsh-changes-filters] > button[aria-pressed]:active:not(:disabled) {
             transform: scale(.96);
           }
 
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed]:hover:not(:disabled) {
+          [data-dsh-changes-filters] > button[aria-pressed]:hover:not(:disabled) {
             background: var(--dsw-alias-interactive-bg-hover);
             color: var(--dsw-alias-label-primary);
           }
 
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed="true"] {
+          [data-dsh-changes-filters] > button[aria-pressed="true"] {
             background: var(--dsw-alias-interactive-bg-hover-accent);
             color: var(--dsw-alias-label-primary);
           }
 
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed] > span:last-child {
+          [data-dsh-changes-filters] > button[aria-pressed] > span:last-child {
             color: var(--dsw-alias-label-secondary);
             font-variant-numeric: tabular-nums;
           }
 
           :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-          :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed]:focus-visible {
+          [data-dsh-changes-filters] > button[aria-pressed]:focus-visible {
             outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
             outline-offset: 2px;
           }
@@ -141,12 +141,12 @@
             :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
             button[role="tab"][id^="changes-lens-"]::after,
             :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-            :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed] {
+            [data-dsh-changes-filters] > button[aria-pressed] {
               transition: none;
             }
 
             :where([data-dsh-native-tab-host], [data-dsh-better-sidebar])
-            :is([data-dsh-changes-filters], div:has(> [role="tablist"] > button[id^="changes-lens-"]) + div > [role="group"]) > button[aria-pressed]:active:not(:disabled) {
+            [data-dsh-changes-filters] > button[aria-pressed]:active:not(:disabled) {
               transform: none;
             }
           }
