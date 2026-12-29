@@ -43,9 +43,8 @@ export class NextPromptRegistry implements NextPrompts {
     const store = this.stores.get(sessionId)
     const current = store?.getSnapshot()
     if (store === undefined || current === undefined) return null
-    // Taking it is the whole consumption: a later guess for a later turn
-    // publishes again and shows as usual.
-    store.set(undefined)
+    // Keep the current turn's guess in the store: InputBar hides it while the
+    // draft is non-empty, and clearing the draft restores it until turn/start clears it.
     return current.message
   }
 

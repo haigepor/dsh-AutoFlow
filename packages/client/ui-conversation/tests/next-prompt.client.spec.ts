@@ -42,13 +42,15 @@ describe('NextPromptRegistry', () => {
     expect(registry.storeFor(SESSION).getSnapshot()).toBeUndefined()
   })
 
-  it('takes the guess once and answers null afterwards', () => {
+  it('reads the guess without expiring it before the turn clears', () => {
     const registry = new NextPromptRegistry()
     expect(registry.take(SESSION)).toBeNull()
     registry.set(SESSION, { message: 'continue with the migration', turn: 7 })
     expect(registry.take(SESSION)).toBe('continue with the migration')
+    expect(registry.storeFor(SESSION).getSnapshot()).toEqual({ message: 'continue with the migration', turn: 7 })
+    expect(registry.take(SESSION)).toBe('continue with the migration')
+    registry.set(SESSION, undefined)
     expect(registry.take(SESSION)).toBeNull()
-    expect(registry.storeFor(SESSION).getSnapshot()).toBeUndefined()
   })
 })
 
@@ -66,15 +68,22 @@ describe('the empty-box Tab gesture', () => {
     return created
   }
 
-  it('types the guess as draft text and consumes the key', () => {
+  it('types the guess as draft text, passes Tab while non-empty, and restores the guess if the draft is cleared', () => {
     const registry = new NextPromptRegistry()
     const composer = shell(() => registry.take(SESSION))
     registry.set(SESSION, { message: 'run the suite', turn: 2 })
 
     expect(composer.arbitrate('tab', false)).toBe('consumed')
     expect(composer.snapshot.draft).toBe('run the suite')
-    // Taken twice over: the guess is gone, and the draft is no longer empty.
+    // While the draft is non-empty, Tab passes through.
     expect(composer.arbitrate('tab', false)).toBe('pass')
+
+    // Clearing the draft (e.g. Ctrl+A -> Delete) keeps the current turn's guess available for Tab again.
+    composer.setDraft('')
+    expect(composer.snapshot.draft).toBe('')
+    expect(registry.storeFor(SESSION).getSnapshot()).toEqual({ message: 'run the suite', turn: 2 })
+    expect(composer.arbitrate('tab', false)).toBe('consumed')
+    expect(composer.snapshot.draft).toBe('run the suite')
   })
 
   it('passes Tab while composing and while no guess exists', () => {

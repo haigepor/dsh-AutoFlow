@@ -30,9 +30,9 @@ export interface NextPrompts {
    */
   storeFor(sessionId: SessionId): SnapshotStore<NextPrompt | undefined>
   /**
-   * Consume this Session's guess, as the Tab gesture does.
-   * @param sessionId - Session whose guess is taken.
-   * @returns The message the guess held, or null when it held none.
+   * Read this Session's active guess for the Tab gesture without expiring it before the next turn.
+   * @param sessionId - Session whose guess is read.
+   * @returns The message the guess holds, or null when it holds none.
    */
   take(sessionId: SessionId): string | null
   /**

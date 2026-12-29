@@ -79,5 +79,5 @@ None. Nothing it publishes reaches a request header.
 ## Known Limitations and Deferred Work
 
 - **One guess per turn.** A newer guess replaces an older one rather than offering both.
-- **Consumption is client-local.** Tab clears the registry entry; the logged call stays in the history and is read again on a reload, so a reload after taking the line shows it again until the next turn starts.
+- **Suggestions last for one turn.** Tab fills the draft without sending it. Clear the draft to see the same suggestion again until the next turn starts.
 - **Desktop only.** The row and its keycap are hidden on a phone composer, which has no Tab key.

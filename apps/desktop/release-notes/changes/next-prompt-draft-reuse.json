@@ -1,0 +1,8 @@
+{
+  "id": "next-prompt-draft-reuse",
+  "category": "improvements",
+  "text": {
+    "en": "After you press Tab to fill a draft, clearing it brings back the same suggestion until the next turn starts.",
+    "zh-CN": "按 Tab 填入下一句提示后，如果清空草稿，本轮提示会重新出现，可以再次按 Tab 使用。"
+  }
+}
