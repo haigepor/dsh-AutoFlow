@@ -1,40 +1,27 @@
-version: 0.4.0-rc.1.20261228.2
+version: 0.4.0-rc.1.20261229.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.2-unsigned/deepseek-harness-0.4.0-rc.1.20261228.2-win-x64-unsigned.exe
-    sha512: HGYUU13hMgs7H5hUkOD//rY17ohozHMUedrFkhsaFzMGbBfuo9IACLsFbWPodGWl5V7E7LM2B9p/zhamlVGBzw==
-    size: 507919172
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261228.2-unsigned/deepseek-harness-0.4.0-rc.1.20261228.2-win-x64-unsigned.exe
-sha512: HGYUU13hMgs7H5hUkOD//rY17ohozHMUedrFkhsaFzMGbBfuo9IACLsFbWPodGWl5V7E7LM2B9p/zhamlVGBzw==
-releaseDate: '2026-12-28T10:50:06.351Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.1-unsigned/deepseek-harness-0.4.0-rc.1.20261229.1-win-x64-unsigned.exe
+    sha512: yigdXX54k1QCTn6lLU11NIcKP6VFhrTaZmMIDk3VlkRLNAL0Q7Cx5DUy8GdsC3DV3eNI9YYXNvItpANof9i4HQ==
+    size: 507919706
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.1-unsigned/deepseek-harness-0.4.0-rc.1.20261229.1-win-x64-unsigned.exe
+sha512: yigdXX54k1QCTn6lLU11NIcKP6VFhrTaZmMIDk3VlkRLNAL0Q7Cx5DUy8GdsC3DV3eNI9YYXNvItpANof9i4HQ==
+releaseDate: '2026-12-29T02:08:08.712Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.4.0-rc.1.20261228.2
+  version: 0.4.0-rc.1.20261229.1
   items:
-    - id: intel-mac-computer-use-helper
+    - id: optimizer-hint-scroll
       category: fixes
       text:
-        en: The Intel Mac test build includes the notarized Computer Use helper for this version.
-        zh-CN: Intel Mac 测试版现已包含与当前版本匹配、通过公证的 Computer Use 助手。
-    - id: plugin-default-selection
-      category: improvements
-      text:
-        en: New profiles start with Better Sidebar, Next Prompt and Prompt Optimizer enabled. Turn on startup animation, AFP, Codex subscription or Visual Curator in Settings → Plugins.
-        zh-CN: 新建档案默认开启 Better Sidebar、下一句提示和优化提示词。需要启动动画、AFP 图片策展、Codex 订阅或视觉策展时，可在「设置 → 插件」中开启。
+        en: Hovering over or clicking Optimize prompt in an existing conversation no longer makes the composer jump or adds blank space below it.
+        zh-CN: 修复了在已有会话中悬停或点击「优化提示词」时，输入框突然跳动、下方出现大片空白的问题。
 releaseNotes: |-
-  ## 体验优化
-
-  - 新建档案默认开启 Better Sidebar、下一句提示和优化提示词。需要启动动画、AFP 图片策展、Codex 订阅或视觉策展时，可在「设置 → 插件」中开启。
-
   ## 问题修复
 
-  - Intel Mac 测试版现已包含与当前版本匹配、通过公证的 Computer Use 助手。
+  - 修复了在已有会话中悬停或点击「优化提示词」时，输入框突然跳动、下方出现大片空白的问题。
 
   ---
 
-  ## Improvements
-
-  - New profiles start with Better Sidebar, Next Prompt and Prompt Optimizer enabled. Turn on startup animation, AFP, Codex subscription or Visual Curator in Settings → Plugins.
-
   ## Bug fixes
 
-  - The Intel Mac test build includes the notarized Computer Use helper for this version.
+  - Hovering over or clicking Optimize prompt in an existing conversation no longer makes the composer jump or adds blank space below it.
