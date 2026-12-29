@@ -189,7 +189,7 @@
   background: var(--dsw-alias-bg-layer-2);
 }
 
-.content[data-viewport-preset='tablet'] .viewport {
+.content[data-viewport-preset='tablet'] .viewportStage {
   flex: 0 1 768px;
   max-width: 768px;
   overflow: hidden;
@@ -197,7 +197,7 @@
   border-radius: var(--dsw-radius-lg);
 }
 
-.content[data-viewport-preset='mobile'] .viewport {
+.content[data-viewport-preset='mobile'] .viewportStage {
   flex: 0 1 390px;
   max-width: 390px;
   overflow: hidden;
@@ -264,6 +264,14 @@
 .quickChip:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
+}
+
+.viewportStage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 .viewport {
@@ -636,4 +644,84 @@
 .titleIcon {
   flex: 0 0 auto;
   margin-right: 4px;
+}
+
+.titleAgentBadge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-right: 5px;
+}
+
+.titleAgentCursor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  color: #5b9bff;
+  filter: drop-shadow(0 0 4px rgba(91, 155, 255, 0.55));
+  animation: titleCursorPulse 1.8s ease-in-out infinite;
+}
+
+.titleAgentCursorPaused {
+  color: #e5a133;
+  filter: drop-shadow(0 0 3px rgba(229, 161, 51, 0.45));
+  animation: none;
+}
+
+.titleAgentCursorGlyph {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+@keyframes titleCursorPulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.loadingTrack {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(96, 150, 228, 0.14);
+}
+
+.loadingSweep {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    rgba(96, 158, 252, 0) 0%,
+    rgba(130, 190, 255, 0.88) 50%,
+    rgba(96, 158, 252, 0) 100%
+  );
+  animation: loadingSweepSlide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes loadingSweepSlide {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(360%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .titleAgentCursor,
+  .loadingSweep {
+    animation: none;
+  }
 }

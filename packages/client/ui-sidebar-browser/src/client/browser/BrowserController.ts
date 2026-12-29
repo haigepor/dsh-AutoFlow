@@ -3,6 +3,7 @@ import { createSnapshotStore, type BoundActions, type SnapshotStore } from '@dee
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { DesktopBrowserAgentActionKind } from '../../types.ts'
 import {
   formatElementAnnotation,
   type BrowserAnnotationUnavailableReason,
@@ -38,6 +39,7 @@ export interface BrowserControllerOptions {
   readonly actions: BoundActions<BrowserStore>
   readonly createPage: BrowserPageFactory
   readonly openTab: (url: string) => void
+  readonly onAgentActivity?: (tabId: TabId, kind: DesktopBrowserAgentActionKind | undefined) => void
 }
 
 /** Owns input validation and page lifetime without inspecting the carrier type. */
@@ -57,6 +59,7 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     this.actions = options.actions
     this.checkpoint = options.initial
     this.page = options.createPage({
+      tabId: options.tabId,
       initial: options.initial,
       persist: (state) => {
         if (this.disposed) return
@@ -79,6 +82,9 @@ export class BrowserController implements HostObservable<BrowserControllerState>
       const frame = this.page.frame.getSnapshot()
       const changed = frame.target?.url !== current.frame.target?.url
       if (changed && current.annotating) this.page.frame.annotator?.stop()
+      const nextKind = frame.agentAction?.kind === 'idle' ? undefined : frame.agentAction?.kind
+      const prevKind = current.frame.agentAction?.kind === 'idle' ? undefined : current.frame.agentAction?.kind
+      if (nextKind !== prevKind) options.onAgentActivity?.(options.tabId, nextKind)
       this.store.set({ frame, restoreTarget: frame.target === undefined ? currentBrowserTarget(this.checkpoint) : undefined,
         addressFailure: changed ? undefined : current.addressFailure,
         addressRevision: current.addressRevision + Number(changed),
@@ -193,6 +199,12 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     this.store.set({ ...current, annotation: undefined, annotationError: undefined })
   }
 
+  /** Toggle human takeover mode on the backing provider when supported. */
+  setAgentTakeover(active: boolean): void {
+    if (this.disposed) return
+    this.page.frame.setAgentTakeover?.(active)
+  }
+
   /**
    * Redirect future checkpoint writes to a replacement Session binding.
    * @param actions - replacement persistence writer.
@@ -207,6 +219,7 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     if (this.disposal !== undefined) return this.disposal
     this.disposed = true
     this.options.signal.removeEventListener('abort', this.abort)
+    this.options.onAgentActivity?.(this.options.tabId, undefined)
     this.page.frame.annotator?.stop()
     this.unsubscribe()
     this.disposal = this.page.frame.dispose()
@@ -238,6 +251,13 @@ export interface BrowserMountRequest {
   readonly initial: BrowserTabState | undefined
   readonly initialUrl: string | undefined
   readonly openTab: (url: string) => void
+}
+
+/** Title-slot subset sharing live tab Agent activity state immediately on mount. */
+export interface BrowserTitleInjected {
+  readonly keyedHooks: {
+    readonly agentActivity: (key: string) => HostObservable<DesktopBrowserAgentActionKind | undefined>
+  }
 }
 
 /** Plain Slot callbacks and a framework-bound state source, not a desktop protocol. */
@@ -274,6 +294,10 @@ export interface BrowserInjected {
    * @returns true when inserted directly into the composer, false when caller should copy to clipboard.
    */
   insertAnnotation(annotation: BrowserElementAnnotation, note?: string): boolean
+  /** Request cancellation of the currently running Agent turn for this session. */
+  stopAgent?(): void
+  /** Toggle human takeover mode for a tab's active Agent browser session. */
+  setAgentTakeover?(tabId: TabId, active: boolean): void
 }
 
 /** Optional callback injecting one formatted annotation quote directly into the session composer. */
@@ -285,10 +309,12 @@ export type BrowserAnnotationInserter = (text: string, summary: QuoteSummary) =>
  * @param createPage - composition-selected provider.
  * @param isTabOpen - authoritative layout membership, independent of mounted bodies and plugin lifetime.
  * @param insertIntoComposer - optional composer quote inserter for annotated elements.
+ * @param onStopAgent - optional callback cancelling the active Agent turn for this session.
  * @returns tab callbacks.
  */
 export function createBrowserControllers(actions: BoundActions<BrowserStore>, createPage: BrowserPageFactory,
-  isTabOpen: (tabId: TabId) => boolean, insertIntoComposer?: BrowserAnnotationInserter): BrowserInjected {
+  isTabOpen: (tabId: TabId) => boolean, insertIntoComposer?: BrowserAnnotationInserter, onStopAgent?: () => void,
+  onAgentActivity?: (tabId: TabId, kind: DesktopBrowserAgentActionKind | undefined) => void): BrowserInjected {
   let currentActions = actions
   const controllers = new Map<TabId, {
     readonly signal: AbortSignal
@@ -307,7 +333,12 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
           held.signal.removeEventListener('abort', held.forget)
           void held.controller.dispose()
         }
-        const created = new BrowserController({ ...request, actions: currentActions, createPage })
+        const created = new BrowserController({
+          ...request,
+          actions: currentActions,
+          createPage,
+          ...onAgentActivity === undefined ? {} : { onAgentActivity },
+        })
         const forget = (): void => {
           controllers.delete(tabId)
           // Plugin unload also aborts occurrences; only layout removal deletes saved navigation.
@@ -346,5 +377,7 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
       const formatted = formatElementAnnotation(annotation, note)
       return insertIntoComposer(formatted.text, formatted.summary)
     },
+    ...onStopAgent === undefined ? {} : { stopAgent: onStopAgent },
+    setAgentTakeover: (id, active) => { controller(id)?.setAgentTakeover(active) },
   }
 }

@@ -76,7 +76,8 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
-import { createDesktopBrowserChannel } from './browser-control.ts'
+import { createDesktopBrowserChannel, createDesktopBrowserTakeoverGate } from './browser-control.ts'
+import type { DesktopBrowserAgentActionEvent, DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -570,11 +571,27 @@ async function main(): Promise<void> {
     return mainWindow
   }
   const textures = createDesktopSharedTextures(app.getAppPath(), () => mainWindow)
-  const browserControlChannel = createDesktopBrowserChannel(browserGuests, (request) => {
-    if (mainWindow === undefined || mainWindow.isDestroyed()) return false
-    mainWindow.webContents.send(DESKTOP_IPC.browserAgentOpen, request)
-    return true
-  })
+  const emitBrowserAction = (action: DesktopBrowserAgentActionEvent): void => {
+    if (mainWindow === undefined || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send(DESKTOP_IPC.browserAgentAction, action)
+  }
+  const browserTakeoverGate = createDesktopBrowserTakeoverGate(browserGuests, emitBrowserAction)
+  const browserControlChannel = createDesktopBrowserChannel(
+    browserGuests,
+    (request) => {
+      if (mainWindow === undefined || mainWindow.isDestroyed()) return false
+      mainWindow.webContents.send(DESKTOP_IPC.browserAgentOpen, request)
+      return true
+    },
+    {
+      onAgentAction: emitBrowserAction,
+      onAgentFocus: (focus) => {
+        if (mainWindow === undefined || mainWindow.isDestroyed()) return
+        mainWindow.webContents.send(DESKTOP_IPC.browserAgentFocus, focus)
+      },
+      takeoverGate: browserTakeoverGate,
+    },
+  )
   app.on('child-process-gone', (_event, details) => {
     // A new GPU process can composite on another adapter.
     if (details.type === 'GPU') void textures.reset({ gpuProcessGone: true }).catch((error: unknown) => {
@@ -1016,7 +1033,15 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.browserRelease, (event, lease: unknown) => {
     assertProductSender(event)
+    if (typeof lease === 'string') browserTakeoverGate.release(lease as DesktopBrowserLeaseId)
     return browserGuests.release(event.sender, lease)
+  })
+  ipcMain.handle(DESKTOP_IPC.browserAgentTakeover, (event, lease: unknown, active: unknown) => {
+    assertProductSender(event)
+    if (typeof lease !== 'string' || typeof active !== 'boolean') {
+      throw new Error('desktop browser: invalid takeover parameters')
+    }
+    return browserTakeoverGate.setTakeover(lease as DesktopBrowserLeaseId, active)
   })
 
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {

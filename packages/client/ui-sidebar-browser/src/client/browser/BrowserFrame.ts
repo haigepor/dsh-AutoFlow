@@ -1,5 +1,6 @@
 /** Carrier-neutral page navigation and observable state. */
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { DesktopBrowserAgentActionEvent } from '../../types.ts'
 import type { BrowserAnnotator } from './annotate.ts'
 import type { BrowserTarget } from './url.ts'
 
@@ -19,6 +20,8 @@ export interface BrowserFrameState {
   readonly error: BrowserLoadError | undefined
   /** Undefined when this provider does not expose a sandbox control. */
   readonly sandboxEnabled: boolean | undefined
+  /** Latest lease-scoped agent visual action cue, or undefined when idle. */
+  readonly agentAction?: DesktopBrowserAgentActionEvent | undefined
 }
 
 /** Optional iframe policy control, not an Electron process-sandbox switch. */
@@ -39,6 +42,8 @@ export interface BrowserFrame extends HostObservable<BrowserFrameState> {
   goForward(): void
   /** Reload the current address without creating a new history entry. */
   reload(): void
+  /** Toggle human takeover mode for this frame's guest lease when supported. */
+  setAgentTakeover?(active: boolean): void
   /** @returns after the page, listeners and pending initialization have been released; repeated calls join disposal. */
   dispose(): Promise<void>
 }

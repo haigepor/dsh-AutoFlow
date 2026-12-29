@@ -280,4 +280,293 @@ describe('BrowserBody', () => {
     expect(mounted.store.getSnapshot().byTab[TAB]?.entries.at(-1)?.url).toBe('https://latest.example/path')
   })
 
+  it('renders the host-side agent cursor, target highlight, drag trace, and status pill while operating', async () => {
+    const state = createSnapshotStore<BrowserFrameState>(emptyBrowserFrame())
+    const mounted = mountBrowser(undefined, {
+      createPage: () => ({
+        presentation: { mount: () => () => {} },
+        frame: {
+          getSnapshot: () => state.getSnapshot(),
+          subscribe: listener => state.subscribe(listener),
+          loadUrl: vi.fn(),
+          goBack: vi.fn(),
+          goForward: vi.fn(),
+          reload: vi.fn(),
+          dispose: async () => {},
+        },
+      }),
+    })
+
+    expect(mounted.view.container.querySelector('[data-agent-browser-overlay]')).toBeNull()
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 1,
+          kind: 'click',
+          startedAt: Date.now(),
+          fromX: 40,
+          fromY: 40,
+          x: 200,
+          y: 120,
+          travelMs: 180,
+          rect: { x: 160, y: 100, width: 80, height: 40 },
+          viewport: { width: 800, height: 600 },
+          label: '登录',
+        },
+      })
+    })
+    const clickOverlay = mounted.view.container.querySelector('[data-agent-browser-overlay="click"]')
+    expect(clickOverlay).not.toBeNull()
+    expect(clickOverlay?.querySelector('[data-agent-cursor="click"]')).not.toBeNull()
+    expect(clickOverlay?.textContent).toContain('点击 登录')
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 2,
+          kind: 'drag',
+          startedAt: Date.now(),
+          fromX: 200,
+          fromY: 120,
+          x: 100,
+          y: 100,
+          toX: 300,
+          toY: 100,
+          travelMs: 160,
+          dragMs: 240,
+          viewport: { width: 800, height: 600 },
+        },
+      })
+    })
+    const dragOverlay = mounted.view.container.querySelector('[data-agent-browser-overlay="drag"]')
+    expect(dragOverlay?.querySelector('svg line')).not.toBeNull()
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        loading: true,
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 3,
+          kind: 'loading',
+          startedAt: Date.now(),
+        },
+      })
+    })
+    expect(mounted.view.container.querySelector('[data-agent-browser-overlay="loading"]')).not.toBeNull()
+    expect(mounted.view.container.querySelector('[data-agent-progress="true"]')).not.toBeNull()
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        loading: false,
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 4,
+          kind: 'thinking',
+          startedAt: Date.now(),
+          x: 300,
+          y: 100,
+          viewport: { width: 800, height: 600 },
+        },
+      })
+    })
+    const thinkingOverlay = mounted.view.container.querySelector('[data-agent-browser-overlay="thinking"]')
+    expect(thinkingOverlay?.querySelector('[data-agent-dots="active"]')).not.toBeNull()
+    expect(thinkingOverlay?.querySelector('[data-pill-side="right"]')).not.toBeNull()
+    expect(thinkingOverlay?.textContent).toContain(zh['agent.thinking'])
+
+    // Verify smart-flip to the left side when cursor is on the right half + live elapsed seconds counter
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 41,
+          kind: 'thinking',
+          startedAt: Date.now() - 11_000,
+          x: 620,
+          y: 120,
+          viewport: { width: 800, height: 600 },
+        },
+      })
+    })
+    const rightSideThinking = mounted.view.container.querySelector('[data-agent-browser-overlay="thinking"]')
+    expect(rightSideThinking?.querySelector('[data-pill-side="left"]')).not.toBeNull()
+    expect(rightSideThinking?.textContent).toContain('11 秒')
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 5,
+          kind: 'paused',
+          startedAt: Date.now(),
+          x: 300,
+          y: 100,
+          viewport: { width: 800, height: 600 },
+        },
+      })
+    })
+    const pausedOverlay = mounted.view.container.querySelector('[data-agent-browser-overlay="paused"]')
+    expect(pausedOverlay?.querySelector('[data-agent-dots="paused"]')).not.toBeNull()
+    expect(pausedOverlay?.textContent).toContain(zh['agent.paused'])
+
+    act(() => {
+      state.set({ ...state.getSnapshot(), agentAction: undefined })
+    })
+    expect(mounted.view.container.querySelector('[data-agent-browser-overlay]')?.getAttribute('data-leaving')).toBe('true')
+    await waitFor(() => {
+      expect(mounted.view.container.querySelector('[data-agent-browser-overlay]')).toBeNull()
+    })
+  })
+
+  it('keeps the cursor node mounted across action transitions, sanitizes selector labels, handles stop pending state, and supports takeover', () => {
+    const state = createSnapshotStore<BrowserFrameState>({
+      ...emptyBrowserFrame(),
+      target: { kind: 'https', url: 'https://example.com/', title: 'Example' },
+      address: 'observed',
+    })
+    const onStop = vi.fn()
+    const onTakeOver = vi.fn()
+    const store = createBrowserStore().create(`browser-body-test-${String(++mountSequence)}`)
+    const lifetime = new AbortController()
+    lifetimes.add(lifetime)
+    const injected = createBrowserControllers(store.actions, () => ({
+      presentation: { mount: () => () => {} },
+      frame: {
+        getSnapshot: () => state.getSnapshot(),
+        subscribe: listener => state.subscribe(listener),
+        loadUrl: vi.fn(),
+        goBack: vi.fn(),
+        goForward: vi.fn(),
+        reload: vi.fn(),
+        setAgentTakeover: onTakeOver,
+        dispose: async () => {},
+      },
+    }), () => true, undefined, onStop)
+    controllers.push(injected)
+    const { keyedHooks, ...commands } = injected
+    const tabActions = { bindCommands: vi.fn(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn() }
+    const props: Pick<BrowserBodyProps, 'sessionId' | 'useTabInfo' | 'useStore' | 'actions' | 't' | 'useBrowserState'>
+      & Omit<BrowserInjected, 'keyedHooks'> = {
+        sessionId: SESSION,
+        useTabInfo: () => ({
+          sidebar: { expanded: true, fullscreen: false }, panel: { id: 'pane' as PaneId, isFloating: false },
+          tab: {
+            id: TAB, kind: 'browser', title: 'Browser', contentId: 'sidebar://browser/1', visible: true,
+            navigation: { address: 'sidebar://browser/1', params: undefined, revision: 0 },
+            signal: lifetime.signal,
+            actions: tabActions,
+          },
+        }),
+        useStore: hookOf(store),
+        actions: store.actions,
+        t: (key, params) => {
+          const template = messages[key] ?? key
+          return params === undefined ? template : template.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name]))
+        },
+        ...commands,
+        useBrowserState: (key: string) => {
+          const obs = keyedHooks.browserState(key) ?? absentState
+          return useSyncExternalStore(obs.subscribe, obs.getSnapshot)
+        },
+      }
+    const view = render(<BrowserBody {...props as BrowserBodyProps} />)
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        loading: true,
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 1,
+          kind: 'click',
+          startedAt: Date.now(),
+          x: 220,
+          y: 120,
+          viewport: { width: 400, height: 600 },
+          label: '#btn-submit',
+        },
+      })
+    })
+    // Loaded page should not be obscured by full-screen placeholder while navigating.
+    expect(view.queryByText(zh.loading)).toBeNull()
+    // Narrow sidebar flips pill to left side to avoid right-edge clipping, and suppresses raw CSS selector label.
+    const cursorNodeBefore = view.container.querySelector('[data-agent-cursor]')
+    expect(cursorNodeBefore).not.toBeNull()
+    expect(view.container.querySelector('[data-pill-side="left"]')).not.toBeNull()
+    expect(view.container.textContent).not.toContain('#btn-submit')
+    expect(view.container.textContent).toContain(zh['agent.clicking'])
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        loading: false,
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 2,
+          kind: 'thinking',
+          startedAt: Date.now(),
+          x: 220,
+          y: 120,
+          viewport: { width: 400, height: 600 },
+        },
+      })
+    })
+    // Cursor container remains continuously mounted across action transitions (zero remount flicker).
+    expect(view.container.querySelector('[data-agent-cursor]')).toBe(cursorNodeBefore)
+
+    // When cursor works near the bottom-left corner, controls auto-dodge to bottom-right.
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 21,
+          kind: 'click',
+          startedAt: Date.now(),
+          x: 90,
+          y: 540,
+          viewport: { width: 400, height: 600 },
+          label: '选项 A',
+        },
+      })
+    })
+    expect(view.container.querySelector('[data-controls-dock="right"]')).not.toBeNull()
+
+    // Take Over button triggers takeover callback and hides cursor while in takeover mode.
+    fireEvent.click(view.getByRole('button', { name: zh['agent.takeOver'] }))
+    expect(onTakeOver).toHaveBeenCalledWith(true)
+
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 3,
+          kind: 'takeover',
+          startedAt: Date.now(),
+        },
+      })
+    })
+    expect(view.container.querySelector('[data-agent-browser-overlay="takeover"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-agent-cursor]')).toBeNull()
+    expect(view.container.textContent).toContain(zh['agent.takeoverActive'])
+    fireEvent.click(view.getByRole('button', { name: zh['agent.resumeAgent'] }))
+    expect(onTakeOver).toHaveBeenCalledWith(false)
+
+    // Clicking Stop transitions immediately into pending disabled state to prevent double-clicks.
+    const stopBtn = view.getByRole('button', { name: zh['agent.stop'] })
+    fireEvent.click(stopBtn)
+    expect(onStop).toHaveBeenCalledOnce()
+    expect(view.getByRole('button', { name: zh['agent.stopping'] })).toHaveProperty('disabled', true)
+  })
+
 })

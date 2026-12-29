@@ -1,0 +1,483 @@
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: overlayIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.overlay[data-leaving] {
+  opacity: 0;
+}
+
+@keyframes overlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Subtle top shimmer bar shown only while a document is actively loading. */
+.progressTrack {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(96, 150, 228, 0.14);
+}
+
+.progressSweep {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    rgba(96, 158, 252, 0) 0%,
+    rgba(130, 190, 255, 0.90) 50%,
+    rgba(96, 158, 252, 0) 100%
+  );
+  animation: progressSlide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes progressSlide {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(360%); }
+}
+
+/* Delicate target highlight box that settles gently after an interaction. */
+.highlight {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid rgba(102, 162, 252, 0.72);
+  background: rgba(68, 132, 236, 0.08);
+  border-radius: 6px;
+  animation:
+    highlightIn 180ms cubic-bezier(0.2, 0, 0.2, 1) forwards,
+    highlightSettle 750ms ease-out 650ms forwards;
+}
+
+.highlightHover {
+  border-style: dashed;
+  background: rgba(68, 132, 236, 0.05);
+}
+
+.highlightFill {
+  border-color: rgba(114, 176, 255, 0.86);
+  box-shadow: 0 0 0 3px rgba(68, 132, 236, 0.14);
+}
+
+@keyframes highlightIn {
+  from {
+    opacity: 0;
+    transform: scale(1.025);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes highlightSettle {
+  from { opacity: 1; }
+  to { opacity: 0.28; }
+}
+
+.motion,
+.cursorTrack,
+.rippleLayer,
+.trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cursorTrack {
+  --down: 75ms;
+  --contact: calc(var(--press) + var(--down));
+  --lift: calc(var(--contact) + var(--hold));
+  --release: var(--lift);
+  --lift-duration: 60ms;
+  --press-again: calc(var(--lift) + var(--lift-duration));
+  --second-down: 58.5ms;
+  --second: calc(var(--press-again) + var(--second-down));
+
+  transform: var(--at);
+  transition: transform var(--glide, 180ms) cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.rippleLayer {
+  --down: 75ms;
+  --contact: calc(var(--press) + var(--down));
+  --second: calc(var(--contact) + 180ms);
+
+  transform: var(--ripple-at);
+}
+
+/* Soft radial blue-indigo spotlight aura beneath the pointer. */
+.spotlight {
+  position: absolute;
+  top: -34px;
+  left: -34px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: radial-gradient(
+    circle,
+    rgba(116, 144, 255, 0.28) 0%,
+    rgba(78, 108, 224, 0.12) 42%,
+    rgba(78, 108, 224, 0) 72%
+  );
+  animation: spotlightPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes spotlightPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.tip {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  display: block;
+  width: 22px;
+  height: 22px;
+  transform-origin: 2px 2px;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.44));
+}
+
+.tipGlyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tip[data-pressed] {
+  animation: press var(--down) ease-out var(--press) forwards, release 170ms ease-out var(--release) forwards;
+}
+
+.tip[data-double] {
+  animation:
+    press var(--down) ease-out var(--press) forwards,
+    release var(--lift-duration) ease-out var(--lift) forwards,
+    press var(--second-down) ease-out var(--press-again) forwards,
+    release 170ms ease-out calc(var(--second) + var(--hold)) forwards;
+}
+
+@keyframes press {
+  to { transform: scale(0.84); }
+}
+
+@keyframes release {
+  from { transform: scale(0.84); }
+  to { transform: scale(1); }
+}
+
+/* Cursor-attached 2x2 dot matrix + smart-flip pure-white capsule, kept clear of the 22x22 pointer glyph. */
+.cueAnchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transform: translate(22px, 14px);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cueAnchorLeft {
+  flex-direction: row-reverse;
+  transform: translate(calc(-100% - 10px), 14px);
+}
+
+.cueAnchorDown {
+  transform: translate(22px, 20px);
+}
+
+.cueAnchorLeftDown {
+  flex-direction: row-reverse;
+  transform: translate(calc(-100% - 10px), 20px);
+}
+
+.cueAnchorUp {
+  transform: translate(22px, -28px);
+}
+
+.cueAnchorLeftUp {
+  flex-direction: row-reverse;
+  transform: translate(calc(-100% - 10px), -28px);
+}
+
+.dotGrid {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, 5px);
+  grid-template-rows: repeat(2, 5px);
+  gap: 3px;
+  padding: 3px;
+  background: rgba(16, 20, 29, 0.44);
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  background: rgba(248, 250, 253, 0.98);
+  border-radius: 50%;
+  corner-shape: round;
+  box-shadow:
+    0 0 0 0.75px rgba(15, 20, 30, 0.62),
+    0 1px 2px rgba(0, 0, 0, 0.48);
+  animation: dotMatrix 960ms ease-in-out infinite;
+}
+
+.dot2 {
+  animation-delay: 240ms;
+}
+
+.dot3 {
+  animation-delay: 720ms;
+}
+
+.dot4 {
+  animation-delay: 480ms;
+}
+
+.dotPaused {
+  opacity: 0.6;
+  animation: none;
+}
+
+@keyframes dotMatrix {
+  0%, 100% {
+    opacity: 0.34;
+    transform: scale(0.86);
+  }
+  38% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.floatingPill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  max-width: min(244px, 60vw);
+  padding: 0 11px;
+  overflow: hidden;
+  color: #1f2430;
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgba(248, 250, 253, 0.97);
+  border-radius: var(--dsh-radius-pill, 9999px);
+  corner-shape: round;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(0, 0, 0, 0.08);
+}
+
+.ripple {
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  box-sizing: border-box;
+  border: 2px solid rgba(104, 166, 255, 0.86);
+  border-radius: 50%;
+  corner-shape: round;
+  opacity: 0;
+  animation: ripple 640ms ease-out var(--contact);
+}
+
+.rippleSecond {
+  animation-delay: var(--second);
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.18);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.1);
+    opacity: 0;
+  }
+}
+
+.trace {
+  stroke: rgba(114, 168, 255, 0.84);
+  stroke-width: 1.75;
+  stroke-dasharray: 5 4;
+  opacity: 0.92;
+}
+
+.traceEnd {
+  fill: rgba(114, 168, 255, 0.26);
+  stroke: rgba(140, 192, 255, 0.92);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+}
+
+/* Bottom-left floating action group: Stop + optional human Take Over / Hand Back. */
+.controls {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.controlsRight {
+  right: 16px;
+  left: auto;
+}
+
+.controlIcon {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+}
+
+.stopButton,
+.takeoverButton,
+.resumeButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px;
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  border: 0;
+  border-radius: var(--dsh-radius-pill, 9999px);
+  corner-shape: round;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.stopButton {
+  color: #ffffff;
+  background: #e0524d;
+  box-shadow:
+    0 4px 14px rgba(224, 82, 77, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.takeoverButton {
+  color: #f3f6fc;
+  background: rgba(21, 25, 34, 0.96);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.42),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.resumeButton {
+  color: #ffffff;
+  background: #2f6feb;
+  box-shadow:
+    0 4px 14px rgba(47, 111, 235, 0.42),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.takeoverNotice {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  color: #f3f6fc;
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  background: rgba(21, 25, 34, 0.96);
+  backdrop-filter: blur(10px);
+  border-radius: var(--dsh-radius-pill, 9999px);
+  corner-shape: round;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.38),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+@media (hover: hover) {
+  .stopButton:hover:not(:disabled) {
+    background: #d0443f;
+    box-shadow: 0 6px 16px rgba(208, 68, 63, 0.48);
+  }
+
+  .takeoverButton:hover:not(:disabled) {
+    background: rgba(31, 37, 50, 0.98);
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.48),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+  }
+
+  .resumeButton:hover:not(:disabled) {
+    background: #2560d8;
+    box-shadow: 0 6px 16px rgba(37, 96, 216, 0.5);
+  }
+}
+
+.stopButton:active:not(:disabled),
+.takeoverButton:active:not(:disabled),
+.resumeButton:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.stopButton:disabled,
+.takeoverButton:disabled,
+.resumeButton:disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+
+.stopButton:focus-visible,
+.takeoverButton:focus-visible,
+.resumeButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
+}
+
+.stopSquare {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  background: #ffffff;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .progressSweep,
+  .highlight,
+  .cursorTrack,
+  .cueAnchor,
+  .spotlight,
+  .tip,
+  .dot,
+  .ripple {
+    animation: none;
+    transition: none;
+  }
+}

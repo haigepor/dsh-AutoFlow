@@ -4,6 +4,14 @@ import { app, session, type BrowserWindow, type Session, type WebContents } from
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
 
+/** Structured guest event notice captured during agent interactions (e.g. target=_blank or blocked download). */
+export interface BrowserGuestNotice {
+  readonly kind: 'new-tab' | 'download-blocked'
+  readonly timestamp: number
+  readonly url?: string
+  readonly filename?: string
+}
+
 interface GuestLease {
   readonly owner: WebContents
   readonly partition: string
@@ -12,6 +20,7 @@ interface GuestLease {
   attachedAt: number
   guest?: WebContents
   releaseInput?: () => void
+  readonly notices: BrowserGuestNotice[]
 }
 
 /** One active attached Sidebar Browser guest resolved by session or fallback recency. */
@@ -56,12 +65,13 @@ export class DesktopBrowserGuests {
       ...resolvedSessionId === undefined ? {} : { sessionId: resolvedSessionId },
       attached: false,
       attachedAt: 0,
+      notices: [],
     })
     return { lease, partition }
   }
 
   /**
-   * Look up the most recently attached live guest for a session, falling back to any live guest.
+   * Prefer this session's live guest. Only a guest without an owner session can serve as a fallback.
    * @param sessionId - optional conversation session identity.
    * @returns the active guest entry, or undefined when no Sidebar Browser tab is open.
    */
@@ -75,7 +85,8 @@ export class DesktopBrowserGuests {
           sessionMatch = { lease, entry }
         }
       }
-      if (anyMatch === undefined || entry.attachedAt >= anyMatch.entry.attachedAt) {
+      if ((sessionId === undefined || entry.sessionId === undefined)
+          && (anyMatch === undefined || entry.attachedAt >= anyMatch.entry.attachedAt)) {
         anyMatch = { lease, entry }
       }
     }
@@ -108,6 +119,63 @@ export class DesktopBrowserGuests {
       })
     }
     return rows.sort((a, b) => b.attachedAt - a.attachedAt).map(row => row.item)
+  }
+
+  /**
+   * Promote an existing live guest to the active target for subsequent agent commands.
+   * @param lease - lease identity returned by `listGuests`.
+   * @returns the promoted guest entry, or undefined if not found or already destroyed.
+   */
+  selectGuest(lease: DesktopBrowserLeaseId): ActiveBrowserGuest | undefined {
+    const entry = this.leases.get(lease)
+    if (entry === undefined || entry.guest === undefined || entry.guest.isDestroyed()) return undefined
+    entry.attachedAt = Date.now()
+    return {
+      lease,
+      ...entry.sessionId === undefined ? {} : { sessionId: entry.sessionId },
+      guest: entry.guest,
+    }
+  }
+
+  /**
+   * Look up a specific live guest by lease identity without changing recency order.
+   * @param lease - lease identity issued by `acquire`.
+   * @returns the live guest entry, or undefined if not attached or already destroyed.
+   */
+  getGuest(lease: DesktopBrowserLeaseId): ActiveBrowserGuest | undefined {
+    const entry = this.leases.get(lease)
+    if (entry === undefined || entry.guest === undefined || entry.guest.isDestroyed()) return undefined
+    return {
+      lease,
+      ...entry.sessionId === undefined ? {} : { sessionId: entry.sessionId },
+      guest: entry.guest,
+    }
+  }
+
+  /**
+   * Drain recorded guest notices (popups, blocked downloads) captured on or after `since`.
+   * @param lease - lease identity.
+   * @param since - epoch timestamp floor in milliseconds.
+   * @returns notices captured since `since`.
+   */
+  consumeNotices(lease: DesktopBrowserLeaseId, since: number): BrowserGuestNotice[] {
+    const entry = this.leases.get(lease)
+    if (entry === undefined || entry.notices.length === 0) return []
+    const matched = entry.notices.filter(item => item.timestamp >= since)
+    entry.notices.length = 0
+    return matched
+  }
+
+  /**
+   * Close a live Sidebar Browser guest by lease identity.
+   * @param lease - lease identity returned by `listGuests`.
+   * @returns true when a live guest was found and closed.
+   */
+  async closeGuest(lease: DesktopBrowserLeaseId): Promise<boolean> {
+    const entry = this.leases.get(lease)
+    if (entry === undefined) return false
+    await this.release(entry.owner, lease)
+    return true
   }
 
   /**
@@ -231,7 +299,9 @@ export class DesktopBrowserGuests {
         const lease = attachedLease === undefined ? undefined : this.leases.get(attachedLease)
         if (attachedLease !== undefined && lease?.guest === guest && lease.owner === owner && !owner.isDestroyed()
           && postBody === undefined && this.allowedNavigation(url)) {
-          const request: DesktopBrowserOpenRequest = { lease: attachedLease, url: new URL(url).href }
+          const href = new URL(url).href
+          this.pushNotice(lease, { kind: 'new-tab', timestamp: Date.now(), url: href })
+          const request: DesktopBrowserOpenRequest = { lease: attachedLease, url: href }
           owner.send(DESKTOP_IPC.browserOpenRequested, request)
         }
         return { action: 'deny' }
@@ -262,7 +332,20 @@ export class DesktopBrowserGuests {
     browserSession.setPermissionCheckHandler(() => false)
     browserSession.setDevicePermissionHandler(() => false)
     browserSession.setDisplayMediaRequestHandler((_request, callback) => { callback({}) })
-    browserSession.on('will-download', (event) => { event.preventDefault() })
+    browserSession.on('will-download', (event, item, webContents) => {
+      for (const entry of this.leases.values()) {
+        if (entry.guest === webContents) {
+          this.pushNotice(entry, {
+            kind: 'download-blocked',
+            timestamp: Date.now(),
+            filename: item.getFilename(),
+            url: item.getURL(),
+          })
+          break
+        }
+      }
+      event.preventDefault()
+    })
     browserSession.webRequest.onBeforeRequest((details, callback) => {
       const url = new URL(details.url)
       const network = ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)
@@ -270,6 +353,11 @@ export class DesktopBrowserGuests {
         ? url.username !== '' || url.password !== '' || this.isApplicationHost(url)
         : !['about:', 'data:', 'blob:'].includes(url.protocol) })
     })
+  }
+
+  private pushNotice(lease: GuestLease, notice: BrowserGuestNotice): void {
+    lease.notices.push(notice)
+    if (lease.notices.length > 20) lease.notices.splice(0, lease.notices.length - 20)
   }
 
   private allowedNavigation(value: string): boolean {

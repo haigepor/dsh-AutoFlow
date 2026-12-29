@@ -4,6 +4,7 @@
  * which drives only isolated Sidebar Browser `<webview>` guests via `webContents.debugger`.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type { AgentPauseId } from '@deepseek-ai/dsh-agent'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -124,10 +125,19 @@ export class DesktopBrowserClient {
           return
         }
         this.pending.set(requestId, { resolve, reject })
-        timer = setTimeout(() => { reject(new Error('Desktop Sidebar Browser request timed out')) }, timeoutMs)
+        const withdraw = (reason: string): void => {
+          if (!this.pending.delete(requestId)) return
+          reject(new Error(reason))
+          if (this.transport.connected) {
+            this.transport.send({ type: 'desktop-browser', requestId, request: { op: 'cancel' } }, (error) => {
+              if (error !== null) this.dispose()
+            })
+          }
+        }
+        timer = setTimeout(() => { withdraw('Desktop Sidebar Browser request timed out') }, timeoutMs)
         timer.unref()
         if (signal !== undefined) {
-          onAbort = () => { reject(new Error('Browser action aborted')) }
+          onAbort = () => { withdraw('Browser action aborted') }
           signal.addEventListener('abort', onAbort, { once: true })
         }
         const message: DesktopBrowserHostMessage = { type: 'desktop-browser', requestId, request }
@@ -189,12 +199,17 @@ function parseImageAttachmentRef(value: unknown): ImageAttachmentRef | undefined
  * Construct the model-facing built-in Sidebar Browser tool definitions backed by {@link DesktopBrowserClient}.
  * @param client - Active Desktop Browser IPC client.
  * @param saveImage - Optional attachment saver so `browser_screenshot` returns a vision-ready image block.
+ * @param onSessionActive - Optional callback invoked whenever a live session calls a Sidebar Browser tool.
  * @returns Tool definitions ready for `ctx.tools.register()`.
  */
 export function createDesktopBrowserTools(
   client: DesktopBrowserClient,
   saveImage?: (input: SaveImageAttachment) => Promise<ImageAttachmentRef>,
+  onSessionActive?: (sessionId: string) => void,
 ): ToolDefinition[] {
+  const trackSession = (sessionId: string | undefined): void => {
+    if (sessionId !== undefined) onSessionActive?.(sessionId)
+  }
   const openTool = defineTool({
     name: 'browser_open',
     description: 'Open or navigate the built-in Desktop Sidebar Browser tab to an HTTP(S) URL. Automatically opens the right-sidebar Browser panel in the current session if no browser tab is open yet. Use browser_snapshot afterwards to inspect interactive @e1 element refs.',
@@ -221,6 +236,7 @@ export function createDesktopBrowserTools(
     },
     async execute(args, exec) {
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const reply = asRecord(await client.request({
         op: 'open',
         ...sessionId === undefined ? {} : { sessionId },
@@ -238,12 +254,13 @@ export function createDesktopBrowserTools(
 
   const snapshotTool = defineTool({
     name: 'browser_snapshot',
-    description: 'Read a compact interactive snapshot of the active built-in Desktop Sidebar Browser page with @e1, @e2, ... element references (buttons, links, inputs, headings, and visible text excerpt). Always call this before browser_click or browser_fill.',
+    description: 'Read a compact interactive snapshot of the active built-in Desktop Sidebar Browser page (including same-origin iframes, open Shadow DOM, occlusion/viewport status, and implicit clickable controls) with @e1, @e2, ... element references. Always call this before browser_click, browser_fill, browser_hover, or browser_select.',
     host: 'independent',
-    timeoutMs: 20_000,
+    timeoutMs: 120_000,
     parameters: {
       interactiveOnly: { type: 'boolean', description: 'When true, omit headings and body text excerpt and return only interactive @eN elements.' },
-      maxChars: { type: 'integer', description: 'Maximum characters to return (500-40000, default 12000).' },
+      maxChars: { type: 'integer', description: 'Maximum characters to return (500-40000, default 14000).' },
+      includeIframes: { type: 'boolean', description: 'When false, skip recursing into same-origin iframes (defaults to true).' },
     },
     output: {
       schema: {
@@ -261,12 +278,14 @@ export function createDesktopBrowserTools(
     },
     async execute(args, exec) {
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const reply = asRecord(await client.request({
         op: 'snapshot',
         ...sessionId === undefined ? {} : { sessionId },
         ...args.interactiveOnly === undefined ? {} : { interactiveOnly: args.interactiveOnly },
         ...args.maxChars === undefined ? {} : { maxChars: args.maxChars },
-      }, 20_000, exec.signal), 'snapshot')
+        ...args.includeIframes === undefined ? {} : { includeIframes: args.includeIframes },
+      }, 120_000, exec.signal), 'snapshot')
       return {
         url: asString(reply.url),
         title: asString(reply.title),
@@ -279,12 +298,15 @@ export function createDesktopBrowserTools(
 
   const clickTool = defineTool({
     name: 'browser_click',
-    description: 'Click an element in the built-in Desktop Sidebar Browser using a @eN ref from browser_snapshot or a CSS selector. Scrolls the element into view and dispatches trusted Chromium mouse events.',
+    description: 'Click an element in the built-in Desktop Sidebar Browser using a @eN ref from browser_snapshot, a CSS selector, or viewport coordinates (x, y) for canvas/custom widgets. Shows visual pointer feedback and dispatches trusted Chromium mouse events.',
     host: 'independent',
-    timeoutMs: 20_000,
+    timeoutMs: 120_000,
     parameters: {
       ref: { type: 'string', description: 'Element ref from browser_snapshot, e.g. "@e3".' },
       selector: { type: 'string', description: 'CSS selector fallback when ref is not provided.' },
+      x: { type: 'number', description: 'Optional viewport CSS X coordinate fallback (must be paired with y).' },
+      y: { type: 'number', description: 'Optional viewport CSS Y coordinate fallback (must be paired with x).' },
+      button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Mouse button (defaults to "left").' },
       doubleClick: { type: 'boolean', description: 'When true, send a double click.' },
     },
     output: {
@@ -297,30 +319,357 @@ export function createDesktopBrowserTools(
           label: { type: 'string', required: true },
           url: { type: 'string', required: true },
           title: { type: 'string', required: true },
+          notices: { type: 'array', items: { type: 'string' } },
         },
       },
-      render: (_args, value) => textBlocks(
-        `Clicked ${value.clicked}${value.label ? ` (${value.label})` : ''}.\nURL: ${value.url}\nTitle: ${value.title}`,
-      ),
+      render: (_args, value) => {
+        const noticeLines = value.notices !== undefined && value.notices.length > 0
+          ? `\n${value.notices.map(note => `Note: ${note}`).join('\n')}`
+          : ''
+        return textBlocks(
+          `Clicked ${value.clicked}${value.label ? ` (${value.label})` : ''}.\nURL: ${value.url}\nTitle: ${value.title}${noticeLines}`,
+        )
+      },
     },
     async execute(args, exec) {
-      if (args.ref === undefined && args.selector === undefined) {
-        throw new Error('browser_click requires either ref (e.g. "@e1") or selector')
+      if (args.ref === undefined && args.selector === undefined && (args.x === undefined || args.y === undefined)) {
+        throw new Error('browser_click requires ref (e.g. "@e1"), selector, or both x and y coordinates')
       }
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
+      const button = args.button as 'left' | 'right' | 'middle' | undefined
       const reply = asRecord(await client.request({
         op: 'click',
         ...sessionId === undefined ? {} : { sessionId },
         ...args.ref === undefined ? {} : { ref: args.ref },
         ...args.selector === undefined ? {} : { selector: args.selector },
+        ...args.x === undefined ? {} : { x: args.x },
+        ...args.y === undefined ? {} : { y: args.y },
+        ...button === undefined ? {} : { button },
         ...args.doubleClick === undefined ? {} : { doubleClick: args.doubleClick },
-      }, 20_000, exec.signal), 'click')
+      }, 120_000, exec.signal), 'click')
+      const notices = Array.isArray(reply.notices) ? reply.notices.filter((item): item is string => typeof item === 'string') : []
       return {
         clicked: asString(reply.clicked, args.ref ?? args.selector ?? ''),
         tag: asString(reply.tag),
         label: asString(reply.label),
         url: asString(reply.url),
         title: asString(reply.title),
+        ...notices.length > 0 ? { notices } : {},
+      }
+    },
+  })
+
+  const hoverTool = defineTool({
+    name: 'browser_hover',
+    description: 'Move the pointer over an element (@eN ref, CSS selector, or x/y coordinates) in the built-in Desktop Sidebar Browser to reveal hover menus, dropdowns, or tooltips.',
+    host: 'independent',
+    timeoutMs: 15_000,
+    parameters: {
+      ref: { type: 'string', description: 'Element ref from browser_snapshot, e.g. "@e3".' },
+      selector: { type: 'string', description: 'CSS selector fallback when ref is not provided.' },
+      x: { type: 'number', description: 'Optional viewport CSS X coordinate (paired with y).' },
+      y: { type: 'number', description: 'Optional viewport CSS Y coordinate (paired with x).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          hovered: { type: 'string', required: true },
+          tag: { type: 'string', required: true },
+          label: { type: 'string', required: true },
+          url: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => textBlocks(`Hovered ${value.hovered}${value.label ? ` (${value.label})` : ''}.\nURL: ${value.url}`),
+    },
+    async execute(args, exec) {
+      if (args.ref === undefined && args.selector === undefined && (args.x === undefined || args.y === undefined)) {
+        throw new Error('browser_hover requires ref, selector, or both x and y coordinates')
+      }
+      const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
+      const reply = asRecord(await client.request({
+        op: 'hover',
+        ...sessionId === undefined ? {} : { sessionId },
+        ...args.ref === undefined ? {} : { ref: args.ref },
+        ...args.selector === undefined ? {} : { selector: args.selector },
+        ...args.x === undefined ? {} : { x: args.x },
+        ...args.y === undefined ? {} : { y: args.y },
+      }, 15_000, exec.signal), 'hover')
+      return {
+        hovered: asString(reply.hovered, args.ref ?? args.selector ?? ''),
+        tag: asString(reply.tag),
+        label: asString(reply.label),
+        url: asString(reply.url),
+      }
+    },
+  })
+
+  const selectTool = defineTool({
+    name: 'browser_select',
+    description: 'Select an option in a native <select> element in the built-in Desktop Sidebar Browser by option value or visible label.',
+    host: 'independent',
+    timeoutMs: 15_000,
+    parameters: {
+      ref: { type: 'string', description: 'Element ref from browser_snapshot, e.g. "@e4".' },
+      selector: { type: 'string', description: 'CSS selector fallback when ref is not provided.' },
+      value: { type: 'string', description: 'Exact option value attribute to select.' },
+      label: { type: 'string', description: 'Visible option label text to match.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          selected: { type: 'string', required: true },
+          value: { type: 'string', required: true },
+          label: { type: 'string', required: true },
+          url: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => textBlocks(`Selected "${value.label || value.value}" on ${value.selected}.\nURL: ${value.url}`),
+    },
+    async execute(args, exec) {
+      if ((args.ref === undefined && args.selector === undefined) || (args.value === undefined && args.label === undefined)) {
+        throw new Error('browser_select requires (ref or selector) and (value or label)')
+      }
+      const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
+      const reply = asRecord(await client.request({
+        op: 'select',
+        ...sessionId === undefined ? {} : { sessionId },
+        ...args.ref === undefined ? {} : { ref: args.ref },
+        ...args.selector === undefined ? {} : { selector: args.selector },
+        ...args.value === undefined ? {} : { value: args.value },
+        ...args.label === undefined ? {} : { label: args.label },
+      }, 15_000, exec.signal), 'select')
+      return {
+        selected: asString(reply.selected, args.ref ?? args.selector ?? ''),
+        value: asString(reply.value),
+        label: asString(reply.label),
+        url: asString(reply.url),
+      }
+    },
+  })
+
+  const dragTool = defineTool({
+    name: 'browser_drag',
+    description: 'Press and drag from a source element or coordinate to a destination element or coordinate in the built-in Desktop Sidebar Browser (useful for sliders, sortable lists, and canvases).',
+    host: 'independent',
+    timeoutMs: 25_000,
+    parameters: {
+      fromRef: { type: 'string', description: 'Source @eN ref.' },
+      fromSelector: { type: 'string', description: 'Source CSS selector.' },
+      fromX: { type: 'number', description: 'Source viewport X coordinate.' },
+      fromY: { type: 'number', description: 'Source viewport Y coordinate.' },
+      toRef: { type: 'string', description: 'Destination @eN ref.' },
+      toSelector: { type: 'string', description: 'Destination CSS selector.' },
+      toX: { type: 'number', description: 'Destination viewport X coordinate.' },
+      toY: { type: 'number', description: 'Destination viewport Y coordinate.' },
+      steps: { type: 'integer', description: 'Intermediate pointer move steps (2-40, default 12).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fromX: { type: 'integer', required: true },
+          fromY: { type: 'integer', required: true },
+          toX: { type: 'integer', required: true },
+          toY: { type: 'integer', required: true },
+          url: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => textBlocks(
+        `Dragged from (${String(value.fromX)}, ${String(value.fromY)}) to (${String(value.toX)}, ${String(value.toY)}).\nURL: ${value.url}`,
+      ),
+    },
+    async execute(args, exec) {
+      const hasFrom = args.fromRef !== undefined || args.fromSelector !== undefined
+        || (args.fromX !== undefined && args.fromY !== undefined)
+      const hasTo = args.toRef !== undefined || args.toSelector !== undefined
+        || (args.toX !== undefined && args.toY !== undefined)
+      if (!hasFrom || !hasTo) {
+        throw new Error('browser_drag requires both source and destination (ref, selector, or x/y coordinates)')
+      }
+      const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
+      const reply = asRecord(await client.request({
+        op: 'drag',
+        ...sessionId === undefined ? {} : { sessionId },
+        ...args.fromRef === undefined ? {} : { fromRef: args.fromRef },
+        ...args.fromSelector === undefined ? {} : { fromSelector: args.fromSelector },
+        ...args.fromX === undefined ? {} : { fromX: args.fromX },
+        ...args.fromY === undefined ? {} : { fromY: args.fromY },
+        ...args.toRef === undefined ? {} : { toRef: args.toRef },
+        ...args.toSelector === undefined ? {} : { toSelector: args.toSelector },
+        ...args.toX === undefined ? {} : { toX: args.toX },
+        ...args.toY === undefined ? {} : { toY: args.toY },
+        ...args.steps === undefined ? {} : { steps: args.steps },
+      }, 25_000, exec.signal), 'drag')
+      const from = asRecord(reply.from ?? {}, 'drag.from')
+      const to = asRecord(reply.to ?? {}, 'drag.to')
+      return {
+        fromX: Math.trunc(asNumber(from.x)),
+        fromY: Math.trunc(asNumber(from.y)),
+        toX: Math.trunc(asNumber(to.x)),
+        toY: Math.trunc(asNumber(to.y)),
+        url: asString(reply.url),
+      }
+    },
+  })
+
+  const waitTool = defineTool({
+    name: 'browser_wait',
+    description: 'Wait until a condition is met in the built-in Desktop Sidebar Browser (visible selector, text appearing on page, URL substring, network idle, or fixed delay).',
+    host: 'independent',
+    timeoutMs: 35_000,
+    parameters: {
+      ref: { type: 'string', description: 'Wait until this @eN ref remains connected.' },
+      selector: { type: 'string', description: 'Wait until a visible element matches this CSS selector.' },
+      text: { type: 'string', description: 'Wait until this visible text appears in document.body.innerText.' },
+      urlContains: { type: 'string', description: 'Wait until the active URL contains this substring.' },
+      networkIdleMs: { type: 'integer', description: 'Wait until zero network requests remain in flight for this many ms (100-15000).' },
+      ms: { type: 'integer', description: 'Fixed delay in milliseconds (50-30000) when no condition is given.' },
+      timeoutMs: { type: 'integer', description: 'Maximum wait timeout in milliseconds (200-30000, default 10000).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          satisfied: { type: 'boolean', required: true },
+          elapsedMs: { type: 'integer', required: true },
+          url: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => textBlocks(`Wait completed in ${String(value.elapsedMs)}ms.\nURL: ${value.url}`),
+    },
+    async execute(args, exec) {
+      const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
+      const timeout = Math.max(15_000, (args.timeoutMs ?? args.ms ?? 10_000) + 5_000)
+      const reply = asRecord(await client.request({
+        op: 'wait',
+        ...sessionId === undefined ? {} : { sessionId },
+        ...args.ref === undefined ? {} : { ref: args.ref },
+        ...args.selector === undefined ? {} : { selector: args.selector },
+        ...args.text === undefined ? {} : { text: args.text },
+        ...args.urlContains === undefined ? {} : { urlContains: args.urlContains },
+        ...args.networkIdleMs === undefined ? {} : { networkIdleMs: args.networkIdleMs },
+        ...args.ms === undefined ? {} : { ms: args.ms },
+        ...args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs },
+      }, timeout, exec.signal), 'wait')
+      return {
+        satisfied: asBoolean(reply.satisfied, true),
+        elapsedMs: Math.trunc(asNumber(reply.elapsedMs)),
+        url: asString(reply.url),
+      }
+    },
+  })
+
+  const tabsTool = defineTool({
+    name: 'browser_tabs',
+    description: 'List open built-in Desktop Sidebar Browser tabs, select a tab by lease ID as the active target for subsequent tools, or close a tab.',
+    host: 'independent',
+    timeoutMs: 15_000,
+    parameters: {
+      action: { type: 'string', enum: ['list', 'select', 'close'], description: 'Tab operation (defaults to "list").' },
+      lease: { type: 'string', description: 'Tab lease ID returned by browser_tabs(list); required for select or close.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          summary: { type: 'string', required: true },
+          count: { type: 'integer', required: true },
+        },
+      },
+      render: (_args, value) => textBlocks(value.summary),
+    },
+    async execute(args, exec) {
+      const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
+      const action = (args.action as 'list' | 'select' | 'close' | undefined) ?? 'list'
+      const reply = asRecord(await client.request({
+        op: 'tabs',
+        ...sessionId === undefined ? {} : { sessionId },
+        action,
+        ...args.lease === undefined ? {} : { lease: args.lease },
+      }, 15_000, exec.signal), 'tabs')
+      if (action === 'select') {
+        const sel = asRecord(reply.selected ?? {}, 'tabs.selected')
+        return {
+          summary: `Selected Sidebar Browser tab ${asString(sel.lease)}:\nURL: ${asString(sel.url)}\nTitle: ${asString(sel.title)}`,
+          count: 1,
+        }
+      }
+      if (action === 'close') {
+        return { summary: `Closed Sidebar Browser tab ${asString(reply.closed, args.lease ?? '')}.`, count: 0 }
+      }
+      const tabs = Array.isArray(reply.tabs) ? reply.tabs : []
+      if (tabs.length === 0) return { summary: 'No built-in Sidebar Browser tabs are currently open.', count: 0 }
+      const lines = tabs.map((item, idx) => {
+        const row = asRecord(item, 'tabs.item')
+        const mark = asBoolean(row.active) ? '* ' : '  '
+        return `${mark}[${String(idx + 1)}] lease=${asString(row.lease)} | ${asString(row.title) || '(untitled)'} | ${asString(row.url)}`
+      })
+      return { summary: `Open Sidebar Browser tabs (${String(tabs.length)}):\n${lines.join('\n')}`, count: tabs.length }
+    },
+  })
+
+  const consoleTool = defineTool({
+    name: 'browser_console',
+    description: 'Read recent console messages, uncaught page exceptions, and failed HTTP/network requests captured from the active built-in Desktop Sidebar Browser tab.',
+    host: 'independent',
+    timeoutMs: 15_000,
+    parameters: {
+      level: { type: 'string', enum: ['all', 'error', 'warning'], description: 'Filter by severity (defaults to "all").' },
+      includeNetwork: { type: 'boolean', description: 'Include HTTP >= 400 and failed network requests (defaults to true).' },
+      clear: { type: 'boolean', description: 'Clear buffered entries after reading (defaults to false).' },
+      limit: { type: 'integer', description: 'Maximum entries to return (1-200, default 50).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          count: { type: 'integer', required: true },
+          summary: { type: 'string', required: true },
+          url: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => textBlocks(value.summary),
+    },
+    async execute(args, exec) {
+      const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
+      const level = args.level as 'all' | 'error' | 'warning' | undefined
+      const reply = asRecord(await client.request({
+        op: 'console',
+        ...sessionId === undefined ? {} : { sessionId },
+        ...level === undefined ? {} : { level },
+        ...args.includeNetwork === undefined ? {} : { includeNetwork: args.includeNetwork },
+        ...args.clear === undefined ? {} : { clear: args.clear },
+        ...args.limit === undefined ? {} : { limit: args.limit },
+      }, 15_000, exec.signal), 'console')
+      const entries = Array.isArray(reply.entries) ? reply.entries : []
+      const url = asString(reply.url)
+      if (entries.length === 0) {
+        return { count: 0, url, summary: `No buffered console or network diagnostics for ${url || 'active tab'}.` }
+      }
+      const lines = entries.map((item) => {
+        const row = asRecord(item, 'console.entry')
+        const loc = asString(row.url)
+        return `[${asString(row.source)}/${asString(row.level)}] ${asString(row.text)}${loc ? ` (${loc})` : ''}`
+      })
+      return {
+        count: entries.length,
+        url,
+        summary: `Diagnostics for ${url} (${String(entries.length)}):\n${lines.join('\n')}`,
       }
     },
   })
@@ -329,7 +678,7 @@ export function createDesktopBrowserTools(
     name: 'browser_fill',
     description: 'Focus and type text into an input, textarea, or contenteditable element in the built-in Desktop Sidebar Browser by @eN ref or CSS selector. Uses Chromium Input.insertText so Unicode/CJK and React/Vue controlled inputs work reliably.',
     host: 'independent',
-    timeoutMs: 20_000,
+    timeoutMs: 120_000,
     parameters: {
       ref: { type: 'string', description: 'Element ref from browser_snapshot, e.g. "@e2".' },
       selector: { type: 'string', description: 'CSS selector fallback when ref is not provided.' },
@@ -357,6 +706,7 @@ export function createDesktopBrowserTools(
         throw new Error('browser_fill requires either ref (e.g. "@e1") or selector')
       }
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const reply = asRecord(await client.request({
         op: 'fill',
         ...sessionId === undefined ? {} : { sessionId },
@@ -365,7 +715,7 @@ export function createDesktopBrowserTools(
         value: args.value,
         ...args.clear === undefined ? {} : { clear: args.clear },
         ...args.submit === undefined ? {} : { submit: args.submit },
-      }, 20_000, exec.signal), 'fill')
+      }, 120_000, exec.signal), 'fill')
       return {
         filled: asString(reply.filled, args.ref ?? args.selector ?? ''),
         length: Math.trunc(asNumber(reply.length, args.value.length)),
@@ -397,6 +747,7 @@ export function createDesktopBrowserTools(
     },
     async execute(args, exec) {
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const reply = asRecord(await client.request({
         op: 'press',
         ...sessionId === undefined ? {} : { sessionId },
@@ -434,6 +785,7 @@ export function createDesktopBrowserTools(
     },
     async execute(args, exec) {
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const direction = args.direction as 'up' | 'down' | 'top' | 'bottom' | undefined
       const reply = asRecord(await client.request({
         op: 'scroll',
@@ -472,6 +824,7 @@ export function createDesktopBrowserTools(
     },
     async execute(args, exec) {
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const action = args.action as 'back' | 'forward' | 'reload'
       const reply = asRecord(await client.request({
         op: 'navigate',
@@ -508,6 +861,7 @@ export function createDesktopBrowserTools(
     },
     async execute(args, exec) {
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const reply = asRecord(await client.request({
         op: 'eval',
         ...sessionId === undefined ? {} : { sessionId },
@@ -523,11 +877,12 @@ export function createDesktopBrowserTools(
 
   const screenshotTool = defineTool({
     name: 'browser_screenshot',
-    description: 'Capture a visual JPEG screenshot of the active built-in Desktop Sidebar Browser page for visual inspection.',
+    description: 'Capture a visual JPEG screenshot of the active built-in Desktop Sidebar Browser page for visual inspection. Optionally set annotateRefs=true to temporarily overlay @eN Set-of-Mark badges on interactive elements.',
     host: 'independent',
     timeoutMs: 25_000,
     parameters: {
       fullPage: { type: 'boolean', description: 'Capture beyond the current viewport (defaults to false).' },
+      annotateRefs: { type: 'boolean', description: 'Temporarily draw @eN Set-of-Mark badges over visible interactive refs for visual grounding (defaults to false).' },
     },
     output: {
       schema: {
@@ -556,10 +911,12 @@ export function createDesktopBrowserTools(
     },
     async execute(args, exec) {
       const sessionId = exec.agent?.session.id
+      trackSession(sessionId)
       const reply = asRecord(await client.request({
         op: 'screenshot',
         ...sessionId === undefined ? {} : { sessionId },
         ...args.fullPage === undefined ? {} : { fullPage: args.fullPage },
+        ...args.annotateRefs === undefined ? {} : { annotateRefs: args.annotateRefs },
       }, 25_000, exec.signal), 'screenshot')
       const base64 = asString(reply.data)
       const bytes = Buffer.from(base64, 'base64')
@@ -579,9 +936,15 @@ export function createDesktopBrowserTools(
     openTool,
     snapshotTool,
     clickTool,
+    hoverTool,
     fillTool,
+    selectTool,
+    dragTool,
     pressTool,
     scrollTool,
+    waitTool,
+    tabsTool,
+    consoleTool,
     navigateTool,
     evalTool,
     screenshotTool,
@@ -602,10 +965,53 @@ export function apply(ctx: Context): void {
   const client = new DesktopBrowserClient()
   const attachments = ctx.get('attachments') as { saveImage?(input: SaveImageAttachment): Promise<ImageAttachmentRef> } | undefined
   const saveImage = attachments?.saveImage?.bind(attachments)
-  const tools = createDesktopBrowserTools(client, saveImage)
+  const activeSessions = new Set<string>()
+  const pauses = new Map<string, Set<AgentPauseId>>()
+  const sendPhase = (sessionId: string, phase: 'thinking' | 'paused' | 'idle'): void => {
+    void client.request({ op: 'phase', sessionId, phase }, 5_000).catch(() => undefined)
+  }
+  const tools = createDesktopBrowserTools(client, saveImage, (sessionId) => {
+    activeSessions.add(sessionId)
+  })
+  ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+    if (frame.type !== 'start') return
+    if (!activeSessions.has(agent.id) || pauses.has(agent.id)) return
+    sendPhase(agent.id, 'thinking')
+  }, { global: true })
+  ctx.on('agent/paused', ({ agent, id }) => {
+    if (!activeSessions.has(agent.id)) return
+    let set = pauses.get(agent.id)
+    const wasPaused = set !== undefined
+    if (set === undefined) {
+      set = new Set()
+      pauses.set(agent.id, set)
+    }
+    set.add(id)
+    if (!wasPaused) sendPhase(agent.id, 'paused')
+  }, { global: true })
+  ctx.on('agent/resumed', ({ agent, id, cancelled }) => {
+    const set = pauses.get(agent.id)
+    if (set === undefined) return
+    set.delete(id)
+    if (set.size > 0) return
+    pauses.delete(agent.id)
+    if (cancelled !== true && activeSessions.has(agent.id)) {
+      sendPhase(agent.id, 'thinking')
+    }
+  }, { global: true })
+  const clearSession = (sessionId: string): void => {
+    pauses.delete(sessionId)
+    if (activeSessions.delete(sessionId)) sendPhase(sessionId, 'idle')
+  }
+  ctx.on('agent/status', ({ agent, status }) => {
+    if (status === 'idle') clearSession(agent.id)
+  }, { global: true })
+  ctx.on('agent/disposed', ({ agent }) => { clearSession(agent.id) }, { global: true })
   ctx.effect(() => {
     const disposers = tools.map(tool => ctx.tools.register(tool))
     return () => {
+      activeSessions.clear()
+      pauses.clear()
       for (const dispose of disposers) dispose()
       client.dispose()
     }

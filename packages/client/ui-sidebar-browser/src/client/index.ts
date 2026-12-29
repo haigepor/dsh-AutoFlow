@@ -1,4 +1,5 @@
 /** Register the HTTP(S) Browser tab type in the right Sidebar. */
+import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -8,12 +9,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { BrowserBody, type BrowserBodyProps } from './view/BrowserBody.tsx'
 import { BrowserTitle } from './view/BrowserTitle.tsx'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createBrowserControllers } from './browser/BrowserController.ts'
-import type { BrowserAnnotationInserter, BrowserInjected } from './browser/BrowserController.ts'
+import type { BrowserAnnotationInserter, BrowserInjected, BrowserTitleInjected } from './browser/BrowserController.ts'
 import { createIframePage } from './pages.ts'
 import { createElectronPage } from './electron/pages.ts'
-import type { DesktopBrowserBridge } from '../types.ts'
+import type { DesktopBrowserAgentActionKind, DesktopBrowserBridge, DesktopBrowserLeaseId } from '../types.ts'
 import { browserWorkspace } from './electron/workspace.ts'
 import type { BrowserPageFactory } from './browser/BrowserPage.ts'
 import { BROWSER_ID, browserDefinition } from './definition.tsx'
@@ -30,7 +32,7 @@ export type {
   BrowserElementAnnotation,
   FormattedElementAnnotation,
 } from './browser/annotate.ts'
-export type { BrowserAnnotationInserter, BrowserControllerState, BrowserInjected, BrowserMountRequest } from './browser/BrowserController.ts'
+export type { BrowserAnnotationInserter, BrowserControllerState, BrowserInjected, BrowserMountRequest, BrowserTitleInjected } from './browser/BrowserController.ts'
 export type { BrowserFrame, BrowserFrameState, BrowserLoadError, BrowserSandboxControl } from './browser/BrowserFrame.ts'
 export type { BrowserPage, BrowserPageFactory, BrowserPageOptions } from './browser/BrowserPage.ts'
 export type { BrowserPresentation } from './view/BrowserPresentation.ts'
@@ -95,11 +97,50 @@ export function apply(ctx: Context): void {
       if (inserted) input.focus?.()
       return inserted
     }
+  const stopAgentFor = (sessionId: BrowserBodyProps['sessionId']): (() => void) => () => {
+    const sessions = ctx.get('sessions') as {
+      binding?(id: string): { readonly session?: { cancel?(): Promise<unknown> } } | undefined
+    } | undefined
+    void sessions?.binding?.(sessionId)?.session?.cancel?.()?.catch((_error: unknown) => {
+      // Cancellation rejection is surfaced by the session controller.
+    })
+  }
+  const controllers = new Map<BrowserBodyProps['sessionId'], BrowserInjected>()
+  const activityByTab = new Map<TabId, SnapshotStore<DesktopBrowserAgentActionKind | undefined>>()
+  const activityStoreFor = (tabId: TabId): SnapshotStore<DesktopBrowserAgentActionKind | undefined> => {
+    let entry = activityByTab.get(tabId)
+    if (entry === undefined) {
+      entry = createSnapshotStore<DesktopBrowserAgentActionKind | undefined>(undefined)
+      activityByTab.set(tabId, entry)
+    }
+    return entry
+  }
+  const setTabActivity = (tabId: TabId, kind: DesktopBrowserAgentActionKind | undefined): void => {
+    const entry = activityStoreFor(tabId)
+    if (entry.getSnapshot() !== kind) entry.set(kind)
+  }
+  const leaseToTab = new Map<DesktopBrowserLeaseId, TabId>()
+  const tabToLease = new Map<TabId, DesktopBrowserLeaseId>()
+  const bindLease = (tabId: TabId | undefined, lease: DesktopBrowserLeaseId | undefined): void => {
+    if (tabId === undefined) return
+    const previous = tabToLease.get(tabId)
+    if (previous !== undefined && previous !== lease && leaseToTab.get(previous) === tabId) {
+      leaseToTab.delete(previous)
+    }
+    if (lease === undefined) {
+      tabToLease.delete(tabId)
+    } else {
+      tabToLease.set(tabId, lease)
+      leaseToTab.set(lease, tabId)
+    }
+  }
   const installFrames = (scope: Context, factory: (sessionId: BrowserBodyProps['sessionId']) => BrowserPageFactory): void => {
-    const controllers = new Map<BrowserBodyProps['sessionId'], BrowserInjected>()
     scope.effect(() => async () => {
       const pending = [...controllers.values()].map(controller => controller.dispose())
       controllers.clear()
+      activityByTab.clear()
+      leaseToTab.clear()
+      tabToLease.clear()
       await Promise.all(pending)
     }, 'ui-sidebar-browser.frames')
     scope.effect(() => scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
@@ -112,7 +153,7 @@ export function apply(ctx: Context): void {
         }
         const controller = createBrowserControllers(actions, factory(sessionId), tabId =>
           openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId),
-        insertAnnotationFor(sessionId))
+        insertAnnotationFor(sessionId), stopAgentFor(sessionId), setTabActivity)
         controllers.set(sessionId, controller)
         return controller
       },
@@ -121,7 +162,8 @@ export function apply(ctx: Context): void {
   if (desktop === undefined) installFrames(ctx, () => createIframePage)
   else ctx.inject(['workspaces'], (scope) => {
     installFrames(scope, sessionId => options => createElectronPage(options, desktop,
-      signal => browserWorkspace(scope.workspaces.list, sessionId, signal), sessionId))
+      signal => browserWorkspace(scope.workspaces.list, sessionId, signal), sessionId,
+      (lease) => { bindLease(options.tabId, lease) }))
     const onAgentOpen = desktop.onAgentOpen?.bind(desktop)
     if (onAgentOpen !== undefined) {
       scope.effect(() => onAgentOpen((request) => {
@@ -136,8 +178,22 @@ export function apply(ctx: Context): void {
         }
       }), 'ui-sidebar-browser.agent-open')
     }
+    const onAgentFocus = desktop.onAgentFocus?.bind(desktop)
+    if (onAgentFocus !== undefined) {
+      scope.effect(() => onAgentFocus((request) => {
+        const tabId = leaseToTab.get(request.lease)
+        if (tabId !== undefined) {
+          scope.sidebarRight.focus(tabId, { reveal: true })
+        }
+      }), 'ui-sidebar-browser.agent-focus')
+    }
   })
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-    name: 'sidebar.right.pane.tab.title', key: BROWSER_ID, store,
+    name: 'sidebar.right.pane.tab.title', key: BROWSER_ID, locale: namespace, store,
+    inject: (): BrowserTitleInjected => ({
+      keyedHooks: {
+        agentActivity: key => activityStoreFor(key as TabId),
+      },
+    }),
   }, BrowserTitle)), 'ui-sidebar-browser.title')
 }

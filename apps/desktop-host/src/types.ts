@@ -49,20 +49,59 @@ export interface SharedTextureMainReply {
 export type DesktopBrowserHostRequest =
   | { op: 'status'; sessionId?: string | undefined }
   | { op: 'open'; sessionId?: string | undefined; url: string; newTab?: boolean | undefined; timeoutMs?: number | undefined }
-  | { op: 'snapshot'; sessionId?: string | undefined; interactiveOnly?: boolean | undefined; maxChars?: number | undefined }
-  | { op: 'click'; sessionId?: string | undefined; ref?: string | undefined; selector?: string | undefined; doubleClick?: boolean | undefined }
+  | { op: 'snapshot'; sessionId?: string | undefined; interactiveOnly?: boolean | undefined; maxChars?: number | undefined; includeIframes?: boolean | undefined }
+  | {
+    op: 'click'
+    sessionId?: string | undefined
+    ref?: string | undefined
+    selector?: string | undefined
+    x?: number | undefined
+    y?: number | undefined
+    button?: 'left' | 'right' | 'middle' | undefined
+    doubleClick?: boolean | undefined
+  }
+  | { op: 'hover'; sessionId?: string | undefined; ref?: string | undefined; selector?: string | undefined; x?: number | undefined; y?: number | undefined }
   | { op: 'fill'; sessionId?: string | undefined; ref?: string | undefined; selector?: string | undefined; value: string; clear?: boolean | undefined; submit?: boolean | undefined }
+  | { op: 'select'; sessionId?: string | undefined; ref?: string | undefined; selector?: string | undefined; value?: string | undefined; label?: string | undefined }
+  | {
+    op: 'drag'
+    sessionId?: string | undefined
+    fromRef?: string | undefined
+    fromSelector?: string | undefined
+    fromX?: number | undefined
+    fromY?: number | undefined
+    toRef?: string | undefined
+    toSelector?: string | undefined
+    toX?: number | undefined
+    toY?: number | undefined
+    steps?: number | undefined
+  }
   | { op: 'press'; sessionId?: string | undefined; key: string }
   | { op: 'scroll'; sessionId?: string | undefined; direction?: 'up' | 'down' | 'top' | 'bottom' | undefined; amount?: number | undefined; ref?: string | undefined }
+  | {
+    op: 'wait'
+    sessionId?: string | undefined
+    ref?: string | undefined
+    selector?: string | undefined
+    text?: string | undefined
+    urlContains?: string | undefined
+    networkIdleMs?: number | undefined
+    ms?: number | undefined
+    timeoutMs?: number | undefined
+  }
+  | { op: 'tabs'; sessionId?: string | undefined; action?: 'list' | 'select' | 'close' | undefined; lease?: string | undefined }
+  | { op: 'console'; sessionId?: string | undefined; level?: 'all' | 'error' | 'warning' | undefined; includeNetwork?: boolean | undefined; clear?: boolean | undefined; limit?: number | undefined }
   | { op: 'navigate'; sessionId?: string | undefined; action: 'back' | 'forward' | 'reload' }
   | { op: 'eval'; sessionId?: string | undefined; expression: string }
-  | { op: 'screenshot'; sessionId?: string | undefined; fullPage?: boolean | undefined }
+  | { op: 'screenshot'; sessionId?: string | undefined; fullPage?: boolean | undefined; annotateRefs?: boolean | undefined }
+  | { op: 'phase'; sessionId?: string | undefined; phase: 'thinking' | 'paused' | 'idle' }
 
 /** Host → Main envelope on the Desktop Host child-process channel for Sidebar Browser control. */
 export interface DesktopBrowserHostMessage {
   type: 'desktop-browser'
   requestId: number
-  request: DesktopBrowserHostRequest
+  /** Cancellation withdraws a queued request by its original id; it is not a browser tool. */
+  request: DesktopBrowserHostRequest | { op: 'cancel' }
 }
 
 /** Main → Host reply for Sidebar Browser control; exactly one of `value` and `error` is present. */

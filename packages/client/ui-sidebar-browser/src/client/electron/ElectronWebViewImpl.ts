@@ -56,7 +56,8 @@ export class ElectronWebViewImpl implements BrowserFrame {
   constructor(private readonly options: BrowserPageOptions, private readonly bridge: DesktopBrowserBridge,
     private readonly workspace: (signal: AbortSignal) => Promise<string>,
     private readonly presentation: ElectronWebviewPresentation,
-    private readonly sessionId?: string) {
+    private readonly sessionId?: string,
+    private readonly onLeaseChange?: (lease: DesktopBrowserLeaseId | undefined) => void) {
     this.checkpoint = currentBrowserTarget(options.initial)
     this.store = createSnapshotStore(emptyBrowserFrame())
   }
@@ -125,6 +126,15 @@ export class ElectronWebViewImpl implements BrowserFrame {
     } else this.navigate('reload')
   }
 
+  /** Toggle human takeover mode for this guest's active lease. */
+  setAgentTakeover(active: boolean): void {
+    const lease = this.lease
+    if (lease === undefined || this.lifetime.signal.aborted) return
+    void this.bridge.setAgentTakeover?.(lease, active).catch((error: unknown) => {
+      console.error('Desktop browser takeover toggle failed', error)
+    })
+  }
+
   /** @returns after pending initialization and the owned guest have been released. */
   dispose(): Promise<void> {
     if (this.disposal !== undefined) return this.disposal
@@ -164,9 +174,9 @@ export class ElectronWebViewImpl implements BrowserFrame {
     const reservation = this.sessionId === undefined
       ? await this.bridge.acquire(this.workspaceKey)
       : await this.bridge.acquire(this.workspaceKey, this.sessionId)
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while acquire is pending.
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease
+    this.onLeaseChange?.(reservation.lease)
     this.guestLifetime = new AbortController()
     const signal = AbortSignal.any([attachmentSignal, this.guestLifetime.signal])
     const element = this.presentation.createElement(reservation)
@@ -175,6 +185,12 @@ export class ElectronWebViewImpl implements BrowserFrame {
       if (this.element === element && !signal.aborted) this.options.openRequested(url)
     })
     signal.addEventListener('abort', unsubscribeOpen, { once: true })
+    const unsubscribeAction = this.bridge.onAgentAction?.(reservation.lease, (action) => {
+      if (this.element !== element || signal.aborted) return
+      const current = this.store.getSnapshot()
+      this.store.set({ ...current, agentAction: action.kind === 'idle' ? undefined : action })
+    })
+    if (unsubscribeAction !== undefined) signal.addEventListener('abort', unsubscribeAction, { once: true })
     element.addEventListener('dom-ready', () => {
       this.ready = true
       this.observe(this.store.getSnapshot().address !== 'requested')
@@ -276,8 +292,11 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.element = undefined
     this.ready = false
     this.firstDocument = true
+    const current = this.store.getSnapshot()
+    if (current.agentAction !== undefined) this.store.set({ ...current, agentAction: undefined })
     const lease = this.lease
     this.lease = undefined
+    if (lease !== undefined) this.onLeaseChange?.(undefined)
     return lease === undefined ? Promise.resolve() : this.release(lease)
   }
 

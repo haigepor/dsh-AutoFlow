@@ -20,6 +20,7 @@ import { formatElementAnnotation } from '../browser/annotate.ts'
 import { emptyBrowserFrame } from '../browser/BrowserFrame.ts'
 import { currentBrowserTarget } from '../browser/BrowserPersistence.ts'
 import type { BrowserStore } from '../browser/store.ts'
+import { BrowserAgentOverlay } from './BrowserAgentOverlay.tsx'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
@@ -153,7 +154,7 @@ function useBrowserDraft(url: string | undefined, revision: number): readonly [s
 export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const {
     mount, loadUrl, restore, goBack, goForward, reload, setSandbox,
-    setAnnotating, clearAnnotation, insertAnnotation,
+    setAnnotating, clearAnnotation, insertAnnotation, stopAgent, setAgentTakeover,
     useBrowserState, useStore, useTabInfo, t,
   } = props
   const { tab } = useTabInfo()
@@ -268,6 +269,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   }, [annotation])
 
   const restoreTab = useCallback((): void => { restore(tab.id) }, [restore, tab.id])
+  const takeOver = useCallback((active: boolean): void => { setAgentTakeover?.(tab.id, active) }, [setAgentTakeover, tab.id])
 
   return (
     <div className={css.root}>
@@ -379,7 +381,21 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         : t('load.failed')}</div>}
       {failure !== undefined && <div className={css.failure} role="alert">{t(`error.${failure}`)}</div>}
       <div ref={contentRef} className={css.content} aria-busy={frame.loading} data-viewport-preset={viewportPreset}>
-        <div ref={viewportRef} id={viewportId} className={css.viewport} aria-label={t('type.label')} />
+        <div className={css.viewportStage}>
+          <div ref={viewportRef} id={viewportId} className={css.viewport} aria-label={t('type.label')} />
+          {frame.loading && frame.agentAction === undefined && target !== undefined && error === undefined && (
+            <div className={css.loadingTrack} aria-hidden="true">
+              <div className={css.loadingSweep} />
+            </div>
+          )}
+          <BrowserAgentOverlay
+            action={frame.agentAction}
+            pageLoading={frame.loading}
+            onStop={stopAgent}
+            onTakeOver={setAgentTakeover === undefined ? undefined : takeOver}
+            t={t}
+          />
+        </div>
         {restoreTarget !== undefined && <section className={css.restore} aria-label={t('restore.previous')}>
           <p className={css.restoreLabel}>{t('restore.previous')}</p>
           <p className={css.restoreTitle}>{restoreTarget.title}</p>
@@ -388,7 +404,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
             {t('restore.action')}
           </Button>
         </section>}
-        {restoreTarget === undefined && (target === undefined || frame.loading) && error === undefined && <div className={css.placeholder}>
+        {restoreTarget === undefined && target === undefined && error === undefined && <div className={css.placeholder}>
           <div className={css.start}>
             {target === undefined && (
               <span className={css.startEmblem} aria-hidden="true">

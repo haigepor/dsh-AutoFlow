@@ -46,6 +46,8 @@ Client 插件可以调用 `ctx.sidebarRight.openTab('browser', { params: { url }
 
 工具栏提供后退、前进、刷新、前往和在系统浏览器中打开。Web 还提供逐 tab sandbox 开关；关闭它是临时选择，并会显示灰字、琥珀色底的警告。Desktop 显示观察到的页面标题。重启后，Browser 展示保存的标题和 URL；只有点击恢复或刷新才打开该地址。
 
+桌面端会用光标和状态标签标出 Agent 在网页上的操作。点击「接管」可暂停当前标签页中排队的操作，点击「交还 Agent」可继续，点击「停止」可取消当前轮次。交还后不会执行已取消或超时的操作。
+
 -----
 
 <a id="understand-the-implementation"></a>

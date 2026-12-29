@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "version": "0.4.0-rc.1.20261229.2",
+  "items": [
+    {
+      "id": "next-prompt-draft-reuse",
+      "category": "improvements",
+      "text": {
+        "en": "After you press Tab to fill a draft, clearing it brings back the same suggestion until the next turn starts.",
+        "zh-CN": "按 Tab 填入下一句提示后，如果清空草稿，本轮提示会重新出现，可以再次按 Tab 使用。"
+      }
+    },
+    {
+      "id": "sidebar-browser-agent-control",
+      "category": "features",
+      "text": {
+        "en": "Follow the agent’s cursor and highlighted targets in the sidebar browser. Take over the tab to work on the page yourself, then hand it back or stop the turn.",
+        "zh-CN": "在侧栏浏览器中可以看到 Agent 的光标和高亮的操作目标。你可以随时接管当前标签页，处理完后交还给 Agent，或直接停止本轮任务。"
+      }
+    }
+  ]
+}
