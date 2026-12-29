@@ -1,27 +1,40 @@
-version: 0.4.0-rc.1.20261229.1
+version: 0.4.0-rc.1.20261229.2
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.1-unsigned/deepseek-harness-0.4.0-rc.1.20261229.1-win-x64-unsigned.exe
-    sha512: yigdXX54k1QCTn6lLU11NIcKP6VFhrTaZmMIDk3VlkRLNAL0Q7Cx5DUy8GdsC3DV3eNI9YYXNvItpANof9i4HQ==
-    size: 507919706
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.1-unsigned/deepseek-harness-0.4.0-rc.1.20261229.1-win-x64-unsigned.exe
-sha512: yigdXX54k1QCTn6lLU11NIcKP6VFhrTaZmMIDk3VlkRLNAL0Q7Cx5DUy8GdsC3DV3eNI9YYXNvItpANof9i4HQ==
-releaseDate: '2026-12-29T02:08:08.712Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.2-unsigned/deepseek-harness-0.4.0-rc.1.20261229.2-win-x64-unsigned.exe
+    sha512: r1TFqttReN4VFek5d8+L9RfhSkS9agD8u4qO6MVSFcwhxqt/er1uACFa0ayLdvHz9U9RRTymguZ9MnDZntXmhw==
+    size: 507894937
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.2-unsigned/deepseek-harness-0.4.0-rc.1.20261229.2-win-x64-unsigned.exe
+sha512: r1TFqttReN4VFek5d8+L9RfhSkS9agD8u4qO6MVSFcwhxqt/er1uACFa0ayLdvHz9U9RRTymguZ9MnDZntXmhw==
+releaseDate: '2026-12-29T06:31:45.683Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.4.0-rc.1.20261229.1
+  version: 0.4.0-rc.1.20261229.2
   items:
-    - id: optimizer-hint-scroll
-      category: fixes
+    - id: next-prompt-draft-reuse
+      category: improvements
       text:
-        en: Hovering over or clicking Optimize prompt in an existing conversation no longer makes the composer jump or adds blank space below it.
-        zh-CN: 修复了在已有会话中悬停或点击「优化提示词」时，输入框突然跳动、下方出现大片空白的问题。
+        en: After you press Tab to fill a draft, clearing it brings back the same suggestion until the next turn starts.
+        zh-CN: 按 Tab 填入下一句提示后，如果清空草稿，本轮提示会重新出现，可以再次按 Tab 使用。
+    - id: sidebar-browser-agent-control
+      category: features
+      text:
+        en: Follow the agent’s cursor and highlighted targets in the sidebar browser. Take over the tab to work on the page yourself, then hand it back or stop the turn.
+        zh-CN: 在侧栏浏览器中可以看到 Agent 的光标和高亮的操作目标。你可以随时接管当前标签页，处理完后交还给 Agent，或直接停止本轮任务。
 releaseNotes: |-
-  ## 问题修复
+  ## 新增功能
 
-  - 修复了在已有会话中悬停或点击「优化提示词」时，输入框突然跳动、下方出现大片空白的问题。
+  - 在侧栏浏览器中可以看到 Agent 的光标和高亮的操作目标。你可以随时接管当前标签页，处理完后交还给 Agent，或直接停止本轮任务。
+
+  ## 体验优化
+
+  - 按 Tab 填入下一句提示后，如果清空草稿，本轮提示会重新出现，可以再次按 Tab 使用。
 
   ---
 
-  ## Bug fixes
+  ## New features
 
-  - Hovering over or clicking Optimize prompt in an existing conversation no longer makes the composer jump or adds blank space below it.
+  - Follow the agent’s cursor and highlighted targets in the sidebar browser. Take over the tab to work on the page yourself, then hand it back or stop the turn.
+
+  ## Improvements
+
+  - After you press Tab to fill a draft, clearing it brings back the same suggestion until the next turn starts.
