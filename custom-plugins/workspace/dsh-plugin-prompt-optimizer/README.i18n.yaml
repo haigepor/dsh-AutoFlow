@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write custom-plugins/workspace/dsh-plugin-prompt-optimizer/README.md
 /dsh-plugin-prompt-optimizer:
-  en: ad063a93f564e39c
-  zh: 0ec597ec359197cb
+  en: f0b606328a57082d
+  zh: 1f7129169e323924

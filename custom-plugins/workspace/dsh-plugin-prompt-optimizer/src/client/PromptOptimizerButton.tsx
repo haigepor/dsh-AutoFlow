@@ -148,7 +148,7 @@ type Result =
 
 /**
  * @param props Session-scoped composer actions.
- * @returns A cancellable rewrite action; only an untouched result can be undone.
+ * @returns A cancellable rewrite action with its hint outside the transcript scrollport. Only an untouched result can be undone.
  */
 export function PromptOptimizerButton({ sessionId, useInput, inputActions }: PromptOptimizerButtonProps): ReactNode {
   const draft = useInput(state => state.draft)
@@ -260,7 +260,7 @@ export function PromptOptimizerButton({ sessionId, useInput, inputActions }: Pro
   return (
     <>
       <CornerOutline />
-      <Tooltip label={label} side="top" delayMs={250}>
+      <Tooltip label={label} side="top" delayMs={250} portal>
         <button type="button" className="dsh-po-btn" data-state={status} aria-label={label}
           onPointerEnter={() => { setPreviewUndo(status === 'done') }} onPointerLeave={() => { setPreviewUndo(false) }}
           aria-keyshortcuts="Alt+Shift+O" disabled={disabled} onClick={activate}>

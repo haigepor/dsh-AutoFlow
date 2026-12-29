@@ -252,7 +252,7 @@ function PromptOptimizerButton({ sessionId, useInput, inputActions }) {
   const label = busy ? copy.optimizing : result?.status === "done" ? copy.undo : result?.status === "error" ? [copy.failed, result.message].filter(Boolean).join(" \xB7 ") : notice !== void 0 ? copy[notice] : empty ? copy.emptyHint : copy.optimize;
   return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CornerOutline, {}),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_client.Tooltip, { label, side: "top", delayMs: 250, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_client.Tooltip, { label, side: "top", delayMs: 250, portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
       "button",
       {
         type: "button",

@@ -5,8 +5,61 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import type { ReplayOverrideDoc } from '@deepseek-ai/dsh-llm-replay'
-import { launchWebScaffold, webSnapshotMode } from './scaffold.ts'
+import { createChatScrollFixture } from './chat-scroll-fixture.ts'
+import { launchWebScaffold, seedSession, webSnapshotMode } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, writeComposerDraft } from './support.ts'
+
+it('keeps the docked composer and transcript in place when the optimizer hint opens and closes', async () => {
+  const history = await createChatScrollFixture({ markerPrefix: 'OPTIMIZER', title: 'Optimizer hint', turns: 1 })
+  const scaffold = await launchWebScaffold({
+    extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml',
+    profile: { packages: [], bundles: ['dsh-plugin-prompt-optimizer'] },
+  })
+  try {
+    await seedSession(scaffold, history.log, 'optimizer-hint')
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser, 760)
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByText('Ungrouped', { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Search sessions' }).click()
+      await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(history.markers.user(1))
+      await page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem').click()
+      await page.getByText(history.markers.assistant(1), { exact: false }).last().waitFor()
+      const action = page.locator('.dsh-po-btn:visible')
+      const layout = () => page.locator('[data-conversation-scroll]:visible').evaluate(host => ({
+        height: host.scrollHeight, top: host.scrollTop,
+        composer: host.querySelector('[data-composer-card]')!.getBoundingClientRect().top,
+      }))
+      const before = await layout()
+      await action.hover()
+      const hint = page.getByRole('tooltip').filter({ hasText: 'Type a draft first' })
+      await hint.waitFor()
+      expect(await layout()).toEqual(before)
+      const bounds = await hint.boundingBox()
+      const button = await action.boundingBox()
+      if (!bounds || !button) throw new Error('Missing optimizer hint or action')
+      expect(bounds.y).toBeGreaterThanOrEqual(0)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(button.y)
+      await page.mouse.move(0, 0)
+      await hint.waitFor({ state: 'hidden' })
+      expect(await layout()).toEqual(before)
+
+      await writeComposerDraft(page, page.locator('[data-composer-input]').last(), 'Continue')
+      await action.hover()
+      const shortcut = page.getByRole('tooltip').filter({ hasText: 'Optimize prompt' })
+      await shortcut.waitFor()
+      expect(await layout()).toEqual(before)
+      await action.click()
+      await shortcut.waitFor({ state: 'hidden' })
+      expect(await layout()).toEqual(before)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await scaffold.close()
+  }
+}, 90_000)
 
 it.skipIf(webSnapshotMode() === 'record')('keeps a rewrite in the composer and restores the exact draft', async () => {
   const original = 'Check the width.'

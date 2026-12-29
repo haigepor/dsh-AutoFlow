@@ -1,0 +1,8 @@
+{
+  "id": "optimizer-hint-scroll",
+  "category": "fixes",
+  "text": {
+    "en": "Hovering over or clicking Optimize prompt in an existing conversation no longer makes the composer jump or adds blank space below it.",
+    "zh-CN": "修复了在已有会话中悬停或点击「优化提示词」时，输入框突然跳动、下方出现大片空白的问题。"
+  }
+}
