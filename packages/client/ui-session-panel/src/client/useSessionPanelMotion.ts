@@ -6,10 +6,8 @@ const DURATION = 300
 const MAX_DELAY = 420 - DURATION
 /** Container width at which the overview docks (`SessionPanel.module.css`). */
 const DOCK_MIN_WIDTH = 920
-/** Clamped docked overview width range matching `clamp(264px, 24cqi, 304px)`. */
-const RAIL_MIN_WIDTH = 264
-const RAIL_MAX_WIDTH = 304
-const RAIL_WIDTH_RATIO = 0.24
+/** Fixed docked overview width matching `--dsh-conversation-rail-width: 288px`. */
+const RAIL_WIDTH = 288
 const CROSS_DURATION = 160
 const CROSS_STEP = 30
 const CROSS_OUTSIDE = { transform: 'translateX(8px)', opacity: 0 }
@@ -109,7 +107,7 @@ export function useSessionPanelMotion(
     && frameState.centerTarget !== null && frameState.centerTarget < DOCK_MIN_WIDTH
   const incomingWidth = !fits && expanded && frameState.animating
     && frameState.centerTarget !== null && frameState.centerTarget >= DOCK_MIN_WIDTH
-    ? Math.round(Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, frameState.centerTarget * RAIL_WIDTH_RATIO)))
+    ? RAIL_WIDTH
     : null
   // Dismiss immediately when an incoming right sidebar will cross below 920px so the panel never fights for width.
   const mounted = fits && !narrowingOut && (open || retained)

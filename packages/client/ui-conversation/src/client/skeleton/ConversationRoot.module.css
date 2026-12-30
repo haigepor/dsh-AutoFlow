@@ -566,7 +566,7 @@
     --dsh-conversation-column-width,
     calc(100cqi - var(--dsh-conversation-rail-clearance, 0px))
   );
-  --dsh-chat-column-gutter: clamp(64px, calc(var(--dsh-chat-available-width) * 0.12), 112px);
+  --dsh-chat-column-gutter: clamp(64px, calc(var(--dsh-chat-available-width) * 0.085), 96px);
   --dsh-chat-content-width-resolved: var(--dsh-chat-user-width, clamp(
     0px,
     calc(var(--dsh-chat-available-width) - var(--dsh-chat-column-gutter)),
@@ -618,7 +618,7 @@
   --dsh-conversation-viewport-height: initial;
   --dsh-conversation-rail-clearance: 0px;
   --dsh-conversation-rail-gap: 20px;
-  --dsh-conversation-rail-width: clamp(264px, 24cqi, 304px);
+  --dsh-conversation-rail-width: 288px;
 }
 
 /* The overview is docked by default at the conversation widths that can hold
@@ -857,6 +857,10 @@
   width: max-content;
   max-width: calc(100% - 32px);
   pointer-events: none;
+}
+
+.body[data-rail-transition='instant'] {
+  --dsh-chat-available-width: calc(100cqi - var(--dsh-conversation-rail-clearance, 0px));
 }
 
 .body[data-rail-transition='sync'] > .scrollBody {

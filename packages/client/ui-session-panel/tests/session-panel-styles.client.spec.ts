@@ -55,7 +55,7 @@ describe('SessionPanel.module.css overview geometry', () => {
 
   it('caps the panel width and scrolls its content above the composer', () => {
     expect(declarationsOf('.panel')).toMatchObject({
-      'width': 'var(--dsh-conversation-rail-width, clamp(264px, 24cqi, 304px))', 'max-width': '100%', 'overflow': 'hidden',
+      'width': 'var(--dsh-conversation-rail-width, 288px)', 'max-width': '100%', 'overflow': 'hidden',
       'max-height': 'calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px)',
     })
     expect(declarationsOf('.content')).toMatchObject({ 'min-height': '0', 'overflow-y': 'auto', 'scrollbar-gutter': 'auto' })
@@ -63,7 +63,7 @@ describe('SessionPanel.module.css overview geometry', () => {
 
   it('keeps the capsule a single line and gives text a constrained width', () => {
     expect(declarationsOf('.capsule')).toMatchObject({
-      'height': '34px', 'min-height': '34px', 'max-width': 'min(100%, 360px)', 'white-space': 'nowrap', 'pointer-events': 'auto',
+      'height': '34px', 'min-height': '34px', 'min-width': 'min(100%, 196px)', 'max-width': 'min(100%, 288px)', 'white-space': 'nowrap', 'pointer-events': 'auto',
     })
     expect(declarationsOf('.capsulePrimary')).toMatchObject({
       'flex': '0 1 auto', 'min-width': '0', 'overflow': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',

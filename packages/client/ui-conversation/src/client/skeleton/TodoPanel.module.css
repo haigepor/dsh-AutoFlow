@@ -21,7 +21,26 @@
 }
 
 .list [data-session-panel-row] {
+  align-items: flex-start;
   padding-inline: 4px 6px;
+  padding-block: 4px;
+}
+
+.list [data-row-part='body'] {
+  align-items: flex-start;
+  height: auto;
+}
+
+.list [data-row-part='icon'] {
+  height: 18px;
+}
+
+.list [data-row-part='content'] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: 18px;
 }
 
 @media (hover: hover) {

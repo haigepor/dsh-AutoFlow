@@ -1,0 +1,8 @@
+{
+  "id": "conversation-panel-sizing",
+  "category": "improvements",
+  "text": {
+    "en": "Adjusted chat margins and the overview panel width to reduce layout shifts when toggling sidebars. Longer tasks can wrap onto a second line.",
+    "zh-CN": "调整会话正文留白和概览面板宽度，减少切换侧栏时的布局跳动。较长的待办事项可显示两行。"
+  }
+}

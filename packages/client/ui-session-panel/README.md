@@ -32,7 +32,7 @@ The `@deepseek-ai/dsh-web-app` bundle loads this package by default. Its first S
 
 The overview starts expanded. Click the Session title or press Escape inside the panel to collapse it to a 34px capsule. The capsule shows the completed fraction and current step while work remains, or the Session title otherwise. Attention indicators take precedence over running counts.
 
-A Conversation container at least 920px wide can dock the expanded overview. Its width is `clamp(264px, 24cqi, 304px)`, capped by the available width. The Conversation body reserves the rail width plus 20px once for the conversation and composer; the expanded panel does not ask the transcript for a second gutter. The single-line heading uses the Session title, then the working folder name, then the localized overview name. Hover or focus it for the title and full path.
+A Conversation container at least 920px wide can dock the expanded overview. Its width is `288px`, capped by the available width. The Conversation body reserves the rail width plus 20px once for the conversation and composer; the expanded panel does not ask the transcript for a second gutter. The single-line heading uses the Session title, then the working folder name, then the localized overview name. Hover or focus it for the title and full path.
 
 Each section has a 28px disclosure button. Environment starts collapsed. Other sections start open. The tab remembers each Session's choices in `sessionStorage`. Hover or focus a heading with the keyboard to replace its icon with a disclosure arrow. Touch screens show the arrows continuously. Empty sections disappear with their headings. Inner controls use `--panel-corner` (8px).
 

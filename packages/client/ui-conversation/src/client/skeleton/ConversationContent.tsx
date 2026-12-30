@@ -50,12 +50,24 @@ function EditableConversationContent(props: ConversationContentProps) {
     if (body === null || rail === null) return
     const frame = body.closest('[data-app-frame]')
     let frameMode: 'sync' | 'instant' | null = null
+    const setClearance = (value: string | null): void => {
+      if (value === null) {
+        if (body.style.getPropertyValue('--dsh-conversation-rail-clearance') !== '') {
+          body.style.removeProperty('--dsh-conversation-rail-clearance')
+        }
+        return
+      }
+      if (body.style.getPropertyValue('--dsh-conversation-rail-clearance') !== value) {
+        body.style.setProperty('--dsh-conversation-rail-clearance', value)
+      }
+    }
     const syncLayout = (): void => {
       const frameAnimating = frame !== null
         && frame.hasAttribute('data-animating')
         && !frame.hasAttribute('data-dragging')
         && !frame.hasAttribute('data-rightbar-instant')
       if (!frameAnimating) frameMode = null
+      const wasDocked = body.hasAttribute('data-rail-docked')
       const expanded = rail.querySelector<HTMLElement>('[data-conversation-rail-state="expanded"]')
       const incomingNode = rail.querySelector<HTMLElement>('[data-conversation-rail-incoming]')
       const incomingRaw = incomingNode?.getAttribute('data-conversation-rail-incoming') ?? null
@@ -66,24 +78,24 @@ function EditableConversationContent(props: ConversationContentProps) {
       if (width > 0) {
         if (frameAnimating) {
           // If this frame transition started by crossing 920px (`sync`), keep the synced 500ms curve uninterrupted
-          // until the frame settles; otherwise follow CSS clamp(264px, 24cqi, 304px) instantaneously.
-          frameMode ??= 'instant'
+          // without rewriting identical clearance; otherwise track 100cqi instantaneously with zero 1-frame RO lag.
+          frameMode ??= wasDocked ? 'instant' : 'sync'
           if (frameMode === 'sync') {
-            body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${width}px + var(--dsh-conversation-rail-gap))`)
+            setClearance(`calc(${width}px + var(--dsh-conversation-rail-gap))`)
             body.setAttribute('data-rail-transition', 'sync')
           } else {
-            body.style.setProperty('--dsh-conversation-rail-clearance', 'calc(var(--dsh-conversation-rail-width) + var(--dsh-conversation-rail-gap))')
+            setClearance('calc(var(--dsh-conversation-rail-width) + var(--dsh-conversation-rail-gap))')
             body.setAttribute('data-rail-transition', 'instant')
           }
         } else {
-          body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${width}px + var(--dsh-conversation-rail-gap))`)
+          setClearance(`calc(${width}px + var(--dsh-conversation-rail-gap))`)
           body.removeAttribute('data-rail-transition')
         }
         body.setAttribute('data-rail-docked', '')
       } else if (frameAnimating && Number.isFinite(incomingWidth) && incomingWidth > 0) {
-        // Widening past 920px into a docked overview: reserve target width at t=0 on the frame's exact transition curve.
+        // Widening past 920px into a docked overview: reserve fixed target width once at t=0 on the frame's curve.
         frameMode = 'sync'
-        body.style.setProperty('--dsh-conversation-rail-clearance', `calc(${incomingWidth}px + var(--dsh-conversation-rail-gap))`)
+        setClearance(`calc(${incomingWidth}px + var(--dsh-conversation-rail-gap))`)
         body.setAttribute('data-rail-docked', '')
         body.setAttribute('data-rail-transition', 'sync')
       } else {
@@ -92,12 +104,12 @@ function EditableConversationContent(props: ConversationContentProps) {
         const measuring = phase === 'settling' || (phase === 'active' && expanded === null
           && rail.querySelector('[data-session-panel-probe]') !== null
           && rail.querySelector('[data-conversation-rail-state]') === null)
-        if (measuring) body.style.removeProperty('--dsh-conversation-rail-clearance')
-        else body.style.setProperty('--dsh-conversation-rail-clearance', '0px')
+        if (measuring) setClearance(null)
+        else setClearance('0px')
         body.removeAttribute('data-rail-docked')
         if (frameAnimating) {
-          frameMode = 'sync'
-          body.setAttribute('data-rail-transition', 'sync')
+          frameMode ??= wasDocked ? 'sync' : 'instant'
+          body.setAttribute('data-rail-transition', frameMode)
         } else {
           body.removeAttribute('data-rail-transition')
         }

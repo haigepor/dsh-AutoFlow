@@ -1522,9 +1522,9 @@ describe('SessionPanel rightbar transition coordination', () => {
     )
     expect(view.container.querySelector('[data-session-panel]')).toBeNull()
     const probe = view.container.querySelector<HTMLElement>('[data-session-panel-probe]')
-    expect(probe?.getAttribute('data-conversation-rail-incoming')).toBe('264')
+    expect(probe?.getAttribute('data-conversation-rail-incoming')).toBe('288')
     expect(document.documentElement.style.getPropertyValue('--dsh-conversation-rail-clearance-global'))
-      .toBe('calc(264px + var(--dsh-conversation-rail-gap))')
+      .toBe('calc(288px + var(--dsh-conversation-rail-gap))')
 
     // 4. Crossing 920px mounts and staggers in smoothly without clearing the reservation.
     const beforeEnter = animations.length
