@@ -63,6 +63,8 @@ Press F12 (Fn+F12 on media-key keyboards), Command+Option+I on macOS, or Ctrl+Sh
 
 Ctrl plus and minus on Windows/Linux, or Command plus and minus on macOS, scale the entire application window, including the sidebar and canvases. The equals key also zooms in, and numeric-keypad plus, minus and zero are supported. From 75% through 130%, each step changes the zoom by five percentage points. Ctrl/Command zero restores 100%. These keys target the product window even when an embedded preview or browser guest has focus; recording shortcuts, input-method composition and update overlays suspend them. Appearance font settings remain independent.
 
+The sidebar browser scrolls a referenced element into view and measures it immediately. Clicks, form entry and selection do not have to wait for an animation frame when another window covers the browser.
+
 <a id="terminal-command"></a>
 
 ## Terminal command

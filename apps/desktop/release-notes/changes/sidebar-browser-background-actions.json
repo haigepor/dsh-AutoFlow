@@ -1,0 +1,8 @@
+{
+  "id": "sidebar-browser-background-actions",
+  "category": "fixes",
+  "text": {
+    "en": "Clicks, form entries and selections in the sidebar browser no longer wait for animation frames when another window covers the page.",
+    "zh-CN": "修复侧栏浏览器被其他窗口遮挡时，点击、填写和选择操作可能卡在等待动画帧的问题。"
+  }
+}

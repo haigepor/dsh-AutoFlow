@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import type { WebContents } from 'electron'
 import type { DesktopBrowserAgentActionEvent, DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
@@ -170,6 +171,29 @@ describe('executeDesktopBrowserRequest', () => {
     const shot = await executeDesktopBrowserRequest({ op: 'screenshot' }, guests, () => true) as { mediaType: string; data: string }
     expect(shot.mediaType).toBe('image/jpeg')
     expect(shot.data.length).toBeGreaterThan(0)
+  })
+
+  it('clicks a scrolled target even when the guest does not schedule animation frames', async () => {
+    const events: Array<Record<string, unknown>> = []
+    let top = 800
+    const element = {
+      isConnected: true, tagName: 'BUTTON', textContent: 'Details',
+      scrollIntoView: () => { top = 90 },
+      getBoundingClientRect: () => ({ left: 10, top, width: 100, height: 20 }),
+    }
+    const guest = createFakeGuest({
+      sendCommand: async (method, params) => {
+        if (method === 'Input.dispatchMouseEvent' && params) events.push(params)
+        if (method !== 'Runtime.evaluate') return {}
+        const value: unknown = await runInNewContext(String(params?.expression), {
+          document: { querySelector: () => element },
+          window: { innerWidth: 640, innerHeight: 480 },
+        })
+        return { result: { value } }
+      },
+    })
+    await executeDesktopBrowserRequest({ op: 'click', selector: 'button' }, createFakeGuests(guest), () => true)
+    expect(events).toContainEqual(expect.objectContaining({ type: 'mousePressed', x: 60, y: 100 }))
   })
 
   it('emits visual cursor telemetry for click/drag and supports console, tabs, select, wait, and SoM screenshot', async () => {

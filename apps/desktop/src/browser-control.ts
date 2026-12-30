@@ -818,7 +818,9 @@ interface ResolvedTarget {
 }
 
 function buildResolveTargetExpression(ref?: string, selector?: string): string {
-  return `(async () => {
+  // The guest can be occluded. An immediate scroll followed by a layout read
+  // resolves the new coordinates even when Chromium suspends animation frames.
+  return `(() => {
     const REFS_KEY = Symbol.for('dsh.agentBrowserRefs');
     const refInput = ${JSON.stringify(ref ?? null)};
     const selectorInput = ${JSON.stringify(selector ?? null)};
@@ -860,7 +862,6 @@ function buildResolveTargetExpression(ref?: string, selector?: string): string {
     if (typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     }
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
       return { found: false, reason: 'Target element is not visible in the viewport (0x0 bounding box).' };
