@@ -1,40 +1,74 @@
-version: 0.4.0-rc.1.20261229.2
+version: 0.4.0-rc.1.20261230.1
 files:
-  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.2-unsigned/deepseek-harness-0.4.0-rc.1.20261229.2-win-x64-unsigned.exe
-    sha512: r1TFqttReN4VFek5d8+L9RfhSkS9agD8u4qO6MVSFcwhxqt/er1uACFa0ayLdvHz9U9RRTymguZ9MnDZntXmhw==
-    size: 507894937
-path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261229.2-unsigned/deepseek-harness-0.4.0-rc.1.20261229.2-win-x64-unsigned.exe
-sha512: r1TFqttReN4VFek5d8+L9RfhSkS9agD8u4qO6MVSFcwhxqt/er1uACFa0ayLdvHz9U9RRTymguZ9MnDZntXmhw==
-releaseDate: '2026-12-29T06:31:45.683Z'
+  - url: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261230.1-unsigned/deepseek-harness-0.4.0-rc.1.20261230.1-win-x64-unsigned.exe
+    sha512: O6lhaGv5i+s7fUr30UxTbgk7aP6mBebLKnidwDjDEHGLprchI+phZKHrlK7kCeBq7Lkd0PNfA1PSRp9H19CMrw==
+    size: 507998462
+path: https://github.com/haigepor/dsh-AutoFlow/releases/download/desktop-v0.4.0-rc.1.20261230.1-unsigned/deepseek-harness-0.4.0-rc.1.20261230.1-win-x64-unsigned.exe
+sha512: O6lhaGv5i+s7fUr30UxTbgk7aP6mBebLKnidwDjDEHGLprchI+phZKHrlK7kCeBq7Lkd0PNfA1PSRp9H19CMrw==
+releaseDate: '2026-12-30T07:00:33.549Z'
 dshReleaseNotes:
   schemaVersion: 1
-  version: 0.4.0-rc.1.20261229.2
+  version: 0.4.0-rc.1.20261230.1
   items:
-    - id: next-prompt-draft-reuse
+    - id: chat-research-stages
       category: improvements
       text:
-        en: After you press Tab to fill a draft, clearing it brings back the same suggestion until the next turn starts.
-        zh-CN: 按 Tab 填入下一句提示后，如果清空草稿，本轮提示会重新出现，可以再次按 Tab 使用。
-    - id: sidebar-browser-agent-control
+        en: Step headings follow the current topic as the agent searches and checks results. Completed stages show the plan item or a summary of the topics.
+        zh-CN: 连续检索时，步骤标题会跟随当前对象，在搜索和核对之间切换。阶段结束后，历史会话保留计划项或检索摘要。
+    - id: chat-stage-results
+      category: fixes
+      text:
+        en: A foreground node --test run no longer shows a passing result if tests were canceled or none passed.
+        zh-CN: 修复前台运行 node --test 时，将取消或没有通过用例的结果误报为测试通过的问题。
+    - id: chat-tool-history
       category: features
       text:
-        en: Follow the agent’s cursor and highlighted targets in the sidebar browser. Take over the tab to work on the page yourself, then hand it back or stop the turn.
-        zh-CN: 在侧栏浏览器中可以看到 Agent 的光标和高亮的操作目标。你可以随时接管当前标签页，处理完后交还给 Agent，或直接停止本轮任务。
+        en: Browse tool calls in batches or filter for failed calls, even when a later retry succeeded.
+        zh-CN: 展开长任务可分批查看工具调用，或选择“只看失败”定位重试前出错的步骤。
+    - id: conversation-panel-sizing
+      category: improvements
+      text:
+        en: Adjusted chat margins and the overview panel width to reduce layout shifts when toggling sidebars. Longer tasks can wrap onto a second line.
+        zh-CN: 调整会话正文留白和概览面板宽度，减少切换侧栏时的布局跳动。较长的待办事项可显示两行。
+    - id: sidebar-browser-action-status
+      category: improvements
+      text:
+        en: The sidebar browser shows actions beside the cursor or at the top when no target is available. The takeover, hand-back and stop buttons have been removed from the bottom bar. You can stop the task in chat.
+        zh-CN: 侧栏浏览器用光标和浮动标签显示 Agent 正在执行的操作，无定位时在顶部显示状态。已移除底部的接管、交还和停止按钮，可在对话中停止任务。
+    - id: sidebar-browser-background-actions
+      category: fixes
+      text:
+        en: Clicks, form entries and selections in the sidebar browser no longer wait for animation frames when another window covers the page.
+        zh-CN: 修复侧栏浏览器被其他窗口遮挡时，点击、填写和选择操作可能卡在等待动画帧的问题。
 releaseNotes: |-
   ## 新增功能
 
-  - 在侧栏浏览器中可以看到 Agent 的光标和高亮的操作目标。你可以随时接管当前标签页，处理完后交还给 Agent，或直接停止本轮任务。
+  - 展开长任务可分批查看工具调用，或选择“只看失败”定位重试前出错的步骤。
 
   ## 体验优化
 
-  - 按 Tab 填入下一句提示后，如果清空草稿，本轮提示会重新出现，可以再次按 Tab 使用。
+  - 连续检索时，步骤标题会跟随当前对象，在搜索和核对之间切换。阶段结束后，历史会话保留计划项或检索摘要。
+  - 调整会话正文留白和概览面板宽度，减少切换侧栏时的布局跳动。较长的待办事项可显示两行。
+  - 侧栏浏览器用光标和浮动标签显示 Agent 正在执行的操作，无定位时在顶部显示状态。已移除底部的接管、交还和停止按钮，可在对话中停止任务。
+
+  ## 问题修复
+
+  - 修复前台运行 node --test 时，将取消或没有通过用例的结果误报为测试通过的问题。
+  - 修复侧栏浏览器被其他窗口遮挡时，点击、填写和选择操作可能卡在等待动画帧的问题。
 
   ---
 
   ## New features
 
-  - Follow the agent’s cursor and highlighted targets in the sidebar browser. Take over the tab to work on the page yourself, then hand it back or stop the turn.
+  - Browse tool calls in batches or filter for failed calls, even when a later retry succeeded.
 
   ## Improvements
 
-  - After you press Tab to fill a draft, clearing it brings back the same suggestion until the next turn starts.
+  - Step headings follow the current topic as the agent searches and checks results. Completed stages show the plan item or a summary of the topics.
+  - Adjusted chat margins and the overview panel width to reduce layout shifts when toggling sidebars. Longer tasks can wrap onto a second line.
+  - The sidebar browser shows actions beside the cursor or at the top when no target is available. The takeover, hand-back and stop buttons have been removed from the bottom bar. You can stop the task in chat.
+
+  ## Bug fixes
+
+  - A foreground node --test run no longer shows a passing result if tests were canceled or none passed.
+  - Clicks, form entries and selections in the sidebar browser no longer wait for animation frames when another window covers the page.
