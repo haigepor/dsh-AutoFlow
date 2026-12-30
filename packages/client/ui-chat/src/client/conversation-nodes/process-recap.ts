@@ -7,6 +7,18 @@ import type { ToolCallBlock } from '../contract/snapshot.ts'
 type Recap = Pick<ProcessActivitySummary, 'outcome' | 'amount'>
 type Task = RunningProcessActivity | 'test' | 'dependencies' | 'structure' | 'analysis' | 'jobs'
 
+/** Direct Node test runner invocation, excluding unrelated options like --test-reporter. */
+export const nodeTestCommand = /^node(?:\.exe)?\s+--test(?:\s|$)/iu
+
+function passedTests(command: string, output: string): boolean {
+  if (nodeTestCommand.test(command)) {
+    return /^(?:ℹ|#) pass [1-9]\d*\r?\n(?:ℹ|#) fail 0\r?\n(?:ℹ|#) cancelled 0\s*$/mu.test(output)
+      && !/^(?:ℹ|#) (?:fail|cancelled) [1-9]/mu.test(output)
+  }
+  return !/\b[1-9]\d* (?:failed|errors?)\b/i.test(output)
+    && /\b(?:[1-9]\d* (?:passed|passing)|all tests passed|tests? passed: [1-9]\d*)\b/i.test(output)
+}
+
 /**
  * Classify tool calls for the process recap, distinguishing jobs from shell commands.
  * @param tool - call whose arguments identify the operation.
@@ -17,6 +29,7 @@ export function taskOf(tool: ToolCallBlock, kind: RunningProcessActivity): Task 
   if (kind !== 'commands') return kind
   if (tool.name === 'job_output' || tool.name === 'job_kill') return 'jobs'
   const command = tool.args.textPrefix('command', 512)?.trim() ?? ''
+  if (nodeTestCommand.test(command)) return 'test'
   const description = tool.args.textPrefix('description', 160)?.trim() ?? ''
   if (/^(?:(?:npm|pnpm|yarn|bun|flutter|dart|cargo|go|dotnet)\s+(?:run\s+)?test|(?:pnpm exec |npx )?(?:vitest|jest|pytest)|python -m pytest)\b/i.test(command)) return 'test'
   if (/^(?:flutter analyze|dart analyze|eslint|tsc\b)/i.test(command)
@@ -75,9 +88,7 @@ export function processRecap(nodes: readonly ChatNode[], classify: (name: string
       const command = tool.args.text('command')?.trim() ?? ''
       if (error) {
         failedCommands.add(command)
-      } else if (result?.exitCode === 0 && !/[;&|><\n]/.test(command)
-        && !/\b[1-9]\d* (?:failed|errors?)\b/i.test(result.output)
-        && /\b(?:[1-9]\d* (?:passed|passing)|all tests passed|tests? passed: [1-9]\d*)\b/i.test(result.output)) {
+      } else if (result?.exitCode === 0 && !/[;&|><\n]/.test(command) && passedTests(command, result.output)) {
         const retried = failedCommands.delete(command)
         test = retried || test === 'retried' ? 'retried' : 'passed'
       } else {

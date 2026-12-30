@@ -201,6 +201,26 @@
   color: var(--dsw-alias-link);
 }
 
+.failureCount {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.detailAction {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-link);
+  font: inherit;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  cursor: pointer;
+}
+
+.detailAction:hover {
+  text-decoration: underline;
+}
+
 .label > :not([data-shimmer]) .action {
   color: inherit;
   font-variant-numeric: tabular-nums;

@@ -14,7 +14,7 @@ import {
   recordedLanguage, reportsMilestone, routineProgressDue,
 } from '@deepseek-ai/dsh-commentary-guidance/shared'
 import { progressRequest } from './progress-request.ts'
-import { processActivity, processSymbol, processTools } from './process-activity.ts'
+import { processActivity, processSymbol, processTools, todoMilestoneTitle } from './process-activity.ts'
 import { commandStatus } from './process-recap.ts'
 
 type ProcessInput = ConversationGroupInput<ChatConversationViewNode>
@@ -88,13 +88,55 @@ function disclosureOwner(name: string): string {
 
 // A few lookups between edits belong to the same task. A full investigation resets the stage.
 const MIN_STAGE_CALLS = 4
-const LONG_STAGE_CALLS = 24
+
+// Prefer the first relevant action, not a later promise such as saving the results.
+function browserGoal(text: string): string | undefined {
+  const clauses = text.trim().split(/[。！？；;，\n]|：(?=先)|,? (?:and )?then /iu)
+  let fallback: string | undefined
+  for (const clause of clauses) {
+    if (/[:/@\\`={}<>]|https?|token|password|secret|密码|密钥|暂不|不会|不要|无需|不再|\bnot\b/iu.test(clause)) continue
+    const action = clause.trim().replace(/^(?:只|直接)?(?:用|使用|通过).{1,16}?(?=选择|切换到|筛选|搜索|核对|对比)/u, '')
+    const match = /^(?:我会先|我先|我会|我(?=按)|再|然后|接着|接下来|目前还在|正在|下一步|(?=按|选择|切换到|搜索|筛选|核对|对比|比对))[： ]*(.{2,34})$/u.exec(action)
+      ?? /^I(?:'ll|’ll| will) (?:now |first )?([^.!?]{3,60})[.!]?$/iu.exec(clause)
+    // Keep the scope and the operation without copying a form value into the heading.
+    const goal = match?.[1]?.trim().replace(/、(?:填写|输入|填入).+?(?=并(?:搜索|筛选|查询|核对))/u, '')
+    if (!goal || /填写|输入|填入/u.test(goal)) continue
+    if (/搜索|搜集|查询|补查|筛选|核对|对比|比对|\bsearch\b/iu.test(goal)) return goal
+    if (/搜|查|网页|页面|链接|网站|浏览器|网盘|分享|\b(?:browse|page|website|links?|browser)\b/iu.test(goal)) fallback ??= goal
+  }
+  return fallback
+}
+
+// Use only the opening action. Later clauses often describe edits or checks that haven't started.
+function inspectionGoal(text: string): string | undefined {
+  const first = text.split(/[。！？；;，,：\n]/u, 1)[0]?.replace(/(?:用|使用)\s*`(?:read|glob|grep)`\s*/gu, '').trim()
+  if (!first || /[:/@\\`={}<>]|https?|token|password|secret|密码|密钥|不|无需|禁止|填写|输入|\bnot\b/iu.test(first)) return undefined
+  const action = first.replace(/^(?:我会|我将|我)?(?:先|继续)?(?:逐份|逐个|逐一|分批)?(?:重新)?/u, '').trim()
+  return /^(?:.{0,8}(?:改为|改成|换成))?(按.{1,16}(?:重算|统计|汇总|分组|排序|筛选))$/u.exec(action)?.[1]
+    ?? /^(?:按.{1,20}?)?((?:核对|复核|清点|审计|比对|排查|检查|读取|查阅|阅读).{2,26})$/u.exec(action)?.[1]
+    ?? /^I(?:'ll|’ll| will) (?:now |first )?((?:inspect|review|read|compare|audit|check) [^.!?]{2,48})[.!]?$/iu.exec(first)?.[1]
+}
+
+function announcedGoal(text: string | undefined, tools: ReturnType<typeof processTools>): string | undefined {
+  if (!text || tools.activePlan || tools.summary.webFocus) return undefined
+  const { counts, semanticTitle } = tools.summary
+  if (counts.some(row => row.kind === 'browser' || row.kind === 'webSearch' || row.kind === 'webFetch')) return browserGoal(text)
+  if (!semanticTitle && counts.length && counts.every(row => row.kind === 'read' || row.kind === 'search')) return inspectionGoal(text)
+  return undefined
+}
+
+function planTarget(node: ChatNode<'tool-call'>): string {
+  const tool = node.data.root
+  if (tool.name !== 'todo_write' || ('kind' in tool && tool.isError)) return ''
+  return todoMilestoneTitle(tool.args, false)
+}
 
 function workStage(node: ChatNode<'tool-call'>) {
   const symbol = processSymbol(node.data.root)
   switch (symbol) {
     case 'edit': case 'write': return 'edit'
-    case 'build': case 'plan': case 'webSearch': return symbol
+    case 'test': case 'build': case 'plan': case 'webSearch': return symbol
+    case 'browser': case 'webFetch': return 'webSearch'
     case 'poll': case 'jobs': case 'stopJob': case 'retry': return 'continuation'
     default: return 'work'
   }
@@ -123,6 +165,10 @@ function sameSummary(left: ProcessActivitySummary, right: ProcessActivitySummary
     && left.interrupted === right.interrupted
     && left.titleLanguage === right.titleLanguage
     && left.semanticTitle === right.semanticTitle && left.titleActivity === right.titleActivity
+    && left.testHeading === right.testHeading
+    && left.failureCount === right.failureCount && left.browserAction === right.browserAction
+    && left.webFocus?.action === right.webFocus?.action && left.webFocus?.subject === right.webFocus?.subject
+    && left.webFocus?.first === right.webFocus?.first && left.webFocus?.count === right.webFocus?.count
     && left.preparing === right.preparing && left.hasToolError === right.hasToolError
     && left.editPaths?.length === right.editPaths?.length
     && (left.editPaths?.every((path, index) => path === right.editPaths?.[index]) ?? true)
@@ -166,7 +212,8 @@ function structureChanged(previous: ChatNode | undefined, current: ChatNode): bo
     || previous.turnProcessGroup?.sectionKey !== current.turnProcessGroup?.sectionKey
     || previous.turnProcessGroup?.sectionMember !== current.turnProcessGroup?.sectionMember
     || (previous.kind === 'tool-call' && current.kind === 'tool-call'
-      && (toolName(previous) !== toolName(current) || workStage(previous) !== workStage(current)))
+      && (toolName(previous) !== toolName(current) || workStage(previous) !== workStage(current)
+        || planTarget(previous) !== planTarget(current)))
     || failedOperation(previous) !== failedOperation(current)
     || progressNote(previous) !== progressNote(current)
     || reasoning(previous) !== reasoning(current) || reply(previous) !== reply(current)
@@ -181,29 +228,35 @@ function readNode(input: ProcessInput, key: NodeKey): ChatNode {
 /** One group's members and cached summary, refreshed together when its content changes. */
 class ProcessGroup {
   private nodes: readonly ChatNode[] = []
+  private userText = ''
   private tools?: ReturnType<typeof processTools>
   snapshot: GroupSnapshot<ProcessGroupData>
 
   constructor(
     readonly key: GroupKey, readonly turn: number, readonly members: readonly NodeReference[],
     readonly language: ProcessActivitySummary['titleLanguage'],
+    readonly goal: string | undefined,
   ) {
     this.snapshot = { key, members, data: { turn, closed: false, summary: { counts: [], running: undefined, runningDetail: '' } } }
   }
 
-  refresh(input: ProcessInput, closed: boolean): void {
+  refresh(input: ProcessInput, closed: boolean, userText = this.userText): void {
     const nodes = this.members.map(member => readNode(input, member.key))
-    const unchanged = nodes.length === this.nodes.length && nodes.every((node, index) => node === this.nodes[index])
-    if (!this.tools || nodes.some((node, index) => {
+    const inputChanged = userText !== this.userText
+    this.userText = userText
+    const unchanged = !inputChanged && nodes.length === this.nodes.length && nodes.every((node, index) => node === this.nodes[index])
+    if (!this.tools || inputChanged || nodes.some((node, index) => {
       const prior = this.nodes[index]
       return prior?.kind !== node.kind || (node.kind === 'tool-call'
         && prior.kind === 'tool-call' && prior.data.root !== node.data.root)
-    })) this.tools = processTools(nodes)
+    })) this.tools = processTools(nodes, this.userText)
     const previous = this.snapshot.data
+    const announced = announcedGoal(this.goal, this.tools)
     const activity = unchanged && previous.closed === closed
       ? previous.summary
       : {
         ...processActivity(nodes, this.members.map(member => member.groupPart), this.tools),
+        ...announced && { semanticTitle: announced },
         ...this.language && { titleLanguage: this.language },
       }
     const { preparing, runningSymbol: _runningSymbol, ...settled } = activity
@@ -220,6 +273,9 @@ class ProcessGroup {
     let current = last
     if (summary.running !== undefined) {
       current = nodes.findLast((node): node is ChatNode<'tool-call'> => node.kind === 'tool-call' && isRunningTool(node.data.root)) ?? last
+    }
+    if (current && processSymbol(current.data.root) === 'plan' && summary.outcome === 'failed') {
+      current = nodes.findLast((node): node is ChatNode<'tool-call'> => node.kind === 'tool-call' && workStage(node) !== 'plan') ?? current
     } else if (closed && last && !summary.interrupted && !failedOperation(last) && processSymbol(last.data.root) === 'poll') {
       // Waiting is useful live, but a completed group should identify the work we waited for.
       current = nodes.findLast((node): node is ChatNode<'tool-call'> => node.kind === 'tool-call' && workStage(node) !== 'continuation') ?? last
@@ -237,11 +293,14 @@ class ProcessGroup {
     const stepChanged = previous.latestStep && latestStep
       ? !sameSummary(previous.latestStep, latestStep) : previous.latestStep !== latestStep
     if (previous.closed !== closed || previous.lastTool !== lastTool || previous.generation !== generation
+      || this.tools.failedRows.some((key, i) => key !== previous.failedRows?.[i])
+      || (previous.failedRows?.length ?? 0) !== this.tools.failedRows.length
       || stepChanged || !sameSummary(previous.summary, summary)) {
       this.snapshot = {
         key: this.key, members: this.members,
         data: {
           turn: this.turn, closed, summary,
+          toolRows: this.tools.toolRows, failedRows: this.tools.failedRows,
           ...latestStep && { latestStep }, ...lastTool && { lastTool }, ...generation && { generation },
         },
       }
@@ -298,7 +357,17 @@ class TurnGroups {
     const groups = new Map<GroupKey, ProcessGroup>()
     const membership = new Map<NodeKey, GroupKey>()
     const tasks = new Map<string, NodeReference[]>()
-    const runs: { key: GroupKey; members: NodeReference[]; closed: boolean; language: ProcessActivitySummary['titleLanguage'] }[] = []
+    const runs: {
+      key: GroupKey
+      members: NodeReference[]
+      closed: boolean
+      language: ProcessActivitySummary['titleLanguage']
+      goal: string | undefined
+      userText: string
+    }[] = []
+    let goal: string | undefined
+    let userText = ''
+    let plan = ''
     let pending: NodeReference[] = []
     let awaitingNote = false
     let lastNoteTime: number | undefined
@@ -318,7 +387,9 @@ class TurnGroups {
       if (first === undefined) return
       const retained = this.extendedGroup(pending, added)
       const key = retained?.key ?? brandString<GroupKey>(JSON.stringify(['process', first.key, first.groupPart ?? null]))
-      runs.push({ key, members: pending, closed, language })
+      runs.push({ key, members: pending, closed, language, goal, userText })
+      goal = undefined
+      plan = ''
       emit(first.key, { kind: 'group', key })
       pending = []
       owner = undefined
@@ -367,6 +438,12 @@ class TurnGroups {
         // Turn-owned outputs can appear while their tools are still running.
         // Input and process separators close the preceding work; a Turn output does not.
         flush(node.groupTree !== 'turn')
+        if (node.kind === 'user' || node.kind === 'steering') {
+          for (const part of node.data.content) {
+            if (part.type === 'text') userText += '\n' + part.text
+          }
+        }
+        goal = undefined
         emit(key, { kind: 'node', key })
       } else if (node.kind === 'assistant-step') {
         const requested = awaitingNote
@@ -394,6 +471,7 @@ class TurnGroups {
           phaseCalls = 0
           consecutiveFailures = 0
           flush(true)
+          goal = note ? text : undefined
           emit(key, { kind: 'node', key, groupPart: 'response' })
         }
       } else {
@@ -428,12 +506,16 @@ class TurnGroups {
           if (next === 'work') {
             const step = node.location.kind === 'step' ? node.location.step.step : undefined
             const current = workStage(node)
-            const startsStage = groupCalls >= MIN_STAGE_CALLS && current !== 'work' && current !== stage
-            if ((step === undefined || step !== lastStep) && current !== 'continuation' && consecutiveFailures === 0
-              && (startsStage || groupCalls >= LONG_STAGE_CALLS)) flush(true)
+            const target = planTarget(node)
+            const changedPlan = target !== '' && target !== plan && groupCalls > 0
+            const startsStage = groupCalls >= MIN_STAGE_CALLS && current !== 'work' && current !== 'plan'
+              && (current !== 'test' || stage === 'work')
+              && current !== 'continuation' && current !== stage
+            if (changedPlan || ((step === undefined || step !== lastStep) && consecutiveFailures === 0 && startsStage)) flush(true)
+            if (target) plan = target
             if (current === 'work') {
               if (++lookups >= MIN_STAGE_CALLS) stage = current
-            } else if (current !== 'continuation') {
+            } else if (current !== 'continuation' && current !== 'plan') {
               stage = current
               lookups = 0
             }
@@ -451,9 +533,10 @@ class TurnGroups {
     const ended = input.timeline.turns.get(this.turn)?.status === 'closed'
     for (const run of runs) {
       const previous = this.groups.get(run.key)
-      const group = previous !== undefined && previous.language === run.language && sameMembers(previous.members, run.members)
-        ? previous : new ProcessGroup(run.key, this.turn, run.members, run.language)
-      group.refresh(input, run.closed || ended)
+      const group = previous !== undefined && previous.language === run.language && previous.goal === run.goal
+        && sameMembers(previous.members, run.members)
+        ? previous : new ProcessGroup(run.key, this.turn, run.members, run.language, run.goal)
+      group.refresh(input, run.closed || ended, run.userText)
       groups.set(group.key, group)
       for (const member of run.members) membership.set(member.key, group.key)
     }

@@ -47,19 +47,18 @@ function observeHistory(): IntersectionObserver | undefined {
 }
 
 // Native find needs the full searchable tree before it can dispatch beforematch.
-function useDeferredHistory(large: boolean): boolean {
-  const [searchable, setSearchable] = useState(false)
+function useFindRequest(): number {
+  const [request, setRequest] = useState(0)
   useEffect(() => {
-    if (!large || searchable) return
     const onFind = (event: KeyboardEvent) => {
       if (event.key === 'F3' || ((event.ctrlKey || event.metaKey) && ['f', 'g'].includes(event.key.toLowerCase()))) {
-        setSearchable(true)
+        setRequest(value => value + 1)
       }
     }
     window.addEventListener('keydown', onFind, true)
     return () => { window.removeEventListener('keydown', onFind, true) }
-  }, [large, searchable])
-  return large && !searchable
+  }, [])
+  return request
 }
 
 /** Render native keyed rows while compacting adjacent generic execution notices. */
@@ -73,7 +72,8 @@ export const ChatFlow = memo(function ChatFlow({
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
   const longHistory = useChat(snapshot => snapshot.order.length > 48)
-  const deferHistory = useDeferredHistory(longHistory)
+  const findRequest = useFindRequest()
+  const deferHistory = longHistory && findRequest === 0
   const history = useMemo(observeHistory, [])
   useEffect(() => () => { history?.disconnect() }, [history])
   const running = useSession(snapshot => snapshot.running)
@@ -120,7 +120,7 @@ export const ChatFlow = memo(function ChatFlow({
           {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
       }
       case 'group':
-        return <ChatGroupSeat {...seatProps} deferHistory={deferHistory} renderFactorySlot={renderFactorySlot}
+        return <ChatGroupSeat {...seatProps} deferHistory={deferHistory} findRequest={findRequest} renderFactorySlot={renderFactorySlot}
           key={chatRenderKey(entry)} groupKey={entry.key}
           useChatGroup={useChatGroup} useChatProcessStatus={useChatProcessStatus} useGroupHeaderAction={useGroupHeaderAction} />
       default:

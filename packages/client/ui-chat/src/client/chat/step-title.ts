@@ -1,11 +1,11 @@
 /** Local labels for new headings when a tool description ignored the requested language. */
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TitleLanguage } from '@deepseek-ai/dsh-commentary-guidance/shared'
 import type { ProcessActivitySummary } from '../contract/process-groups.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type ChatKey } from '../locale.ts'
 
 const titles = { de, en, es, fr, ja, pt, ru, zh }
+type TranslateTitle = (key: ChatKey, params?: Record<string, string | number>) => string
 
 /**
  * Translate step titles in the language recorded for the group.
@@ -13,7 +13,7 @@ const titles = { de, en, es, fr, ja, pt, ru, zh }
  * @param ui - current UI translator for older conversations.
  * @returns the translator for the heading, not the command or surrounding UI.
  */
-export function titleTranslator(language: TitleLanguage | undefined, ui: ChatViewSlotProps['t']): Translate<ChatKey> {
+export function titleTranslator(language: TitleLanguage | undefined, ui: ChatViewSlotProps['t']): TranslateTitle {
   if (!language) return ui
   const dictionary = titles[language]
   return (key, params) => dictionary[key].replace(/\{(\w+)\}/gu, (match, name: string) => String(params?.[name] ?? match))
@@ -76,7 +76,9 @@ function intent(text: string, summary: ProcessActivitySummary): ChatKey {
  * @returns the short title for both live and closed groups.
  */
 export function semanticHeading(summary: ProcessActivitySummary): string | undefined {
-  const { semanticTitle: text, titleLanguage: language } = summary
+  const { semanticTitle, titleLanguage: language } = summary
+  // The test result belongs to the verified recap, not the requested outcome of a plan item.
+  const text = semanticTitle?.replace(/(测试|用例)并确认(?:测试)?通过$/u, '$1')
   if (!text || !language || matches(text, language)) return text
   const label = titles[language][intent(text, summary)]
   const target = text.match(targetPattern)?.[0]

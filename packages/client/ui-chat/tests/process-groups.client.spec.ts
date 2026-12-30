@@ -8,8 +8,8 @@ import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import type { ChatConversationViewNode, ChatNode } from '../src/client/contract/chat-nodes.ts'
 import { ChatSnapshotBuilder } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 import { ProcessState } from '../src/client/conversation-nodes/process-groups.ts'
-import { processActivity } from '../src/client/conversation-nodes/process-activity.ts'
-import { hasSemanticProcessTitle, processTitle } from '../src/client/chat/step-process.ts'
+import { processActivity, processTools } from '../src/client/conversation-nodes/process-activity.ts'
+import { hasSemanticProcessTitle, processTitle, stageHeading } from '../src/client/chat/step-process.ts'
 import { ConversationGroupStore } from '../../ui-conversation/src/client/conversation/group-store.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 
@@ -82,7 +82,101 @@ function result(key: string, command: string, text: string, background = false):
   } } }
 }
 
+function webCall(seq: number, name: string, values: Record<string, unknown> = {}, text = ''): ChatNode<'tool-call'> {
+  const node = result(String(seq), '', text)
+  const argsRaw = JSON.stringify(values)
+  const root = { ...node.data.root, name, call: { name, argsRaw }, args: PartialArguments.fromText(argsRaw) }
+  return { ...node, anchorSeq: seq, data: { root } }
+}
+
 describe('Definition-owned Chat process groups', () => {
+  it('keeps a single plan row while search subjects change and checks survive repeated snapshots', () => {
+    const message = separator(1, true)
+    const open = (seq: number, name: string) => webCall(seq, 'browser_open', {
+      url: 'https://example.org/search.html?q=' + encodeURIComponent(name),
+    })
+    const h = harness([
+      { ...message, data: { ...message.data, content: [{ type: 'text', text: '核对 json.loads 和 csv.reader。' }] } },
+      webCall(2, 'todo_write', { todos: [{ content: '核对数据交换接口', status: 'in_progress' }] }),
+      open(3, 'json.loads'), webCall(4, 'browser_snapshot'),
+    ])
+    const t = ((key: string) => key) as Parameters<typeof processTitle>[1]
+    const summary = () => {
+      const groups = h.store.entries.filter(entry => entry.kind === 'group')
+      expect(groups).toHaveLength(1)
+      return { ...h.store.groupSource(groups[0]!.key).getSnapshot()!.data.summary, titleLanguage: 'zh' as const }
+    }
+    const append = (...upserts: ChatNode[]): void => {
+      h.builder.apply({ upserts, timeline })
+      h.commit()
+    }
+    expect(stageHeading(summary(), t, false)).toBe('搜索 json.loads')
+    append(webCall(5, 'browser_click', {}, 'Clicked @e9.\nURL: https://example.org/search.html?q=json.loads\nTitle: Search'))
+    expect(stageHeading(summary(), t, false)).toBe('搜索 json.loads')
+    append(webCall(6, 'browser_snapshot', {}, 'URL: https://example.org/json.html#json.loads\nTitle: JSON'), webCall(7, 'browser_scroll'))
+    expect(stageHeading(summary(), t, false)).toBe('核对 json.loads')
+    append(open(8, 'csv.reader'), webCall(9, 'browser_snapshot'))
+    expect(stageHeading(summary(), t, false)).toBe('搜索 csv.reader')
+    append(webCall(10, 'browser_click', {}, 'Clicked @e8.\nURL: https://example.org/csv.html\nTitle: CSV'), webCall(11, 'browser_screenshot'))
+    expect(stageHeading(summary(), t, false)).toBe('核对 csv.reader')
+    expect(processTitle(summary(), t)).toBe('核对数据交换接口')
+    append(open(12, 'private name'))
+    expect(stageHeading(summary(), t, false)).toBe('核对数据交换接口')
+  })
+
+  it('recovers a named landing target after steering without using page prose', () => {
+    const url = 'URL: https://example.org/library/zoneinfo.html#zoneinfo.ZoneInfo\nTitle: Time zones'
+    const click = webCall(1, 'browser_click', {}, 'Clicked @e9 (arbitrary label).\n' + url)
+    const userText = '核对 zoneinfo.ZoneInfo'
+    const results = webCall(1, 'browser_snapshot', {}, 'URL: https://example.org/search?q=zoneinfo.ZoneInfo\nTitle: Search')
+    expect(processTools([results], userText).summary.webFocus).toMatchObject({ subject: 'zoneinfo.ZoneInfo', action: 'search' })
+    expect(processTools([webCall(0, 'browser_fill'), results], userText).summary.webFocus).toBeUndefined()
+    expect(processTools([click], userText).summary.webFocus).toMatchObject({ subject: 'zoneinfo.ZoneInfo', action: 'check' })
+    expect(processTools([click], 'something else').summary.webFocus).toBeUndefined()
+    const page = webCall(2, 'browser_snapshot', {}, 'URL: https://example.org/\nTitle: Index\n' + url)
+    expect(processTools([page], userText).summary.webFocus).toBeUndefined()
+  })
+
+  it('recovers a catalog search after a scroll and confirms a numeric permalink without quoting page text', () => {
+    const message = separator(1, true)
+    const results = webCall(4, 'browser_snapshot', {}, 'URL: https://example.org/search/?query=Jane%20Eyre\nTitle: Books')
+    const open = (title: string) => webCall(5, 'browser_open', { url: 'https://example.org/1260' },
+      'Opened built-in Sidebar Browser:\nURL: https://example.org/1260\nTitle: ' + title)
+    const rows = [webCall(3, 'browser_scroll'), results]
+    const userText = '核对 Jane Eyre 的作者'
+    expect(processTools(rows, userText).summary.webFocus).toMatchObject({ action: 'search', subject: 'Jane Eyre' })
+    expect(processTools([...rows, open('Unrelated\nJane Eyre')], userText).summary.webFocus).toBeUndefined()
+    const h = harness([
+      { ...message, data: { ...message.data, content: [{ type: 'text', text: userText }] } },
+      note(1, 1000, 'browser_scroll', '点击后仍停在检索页；我会调整页面位置，再点同一匹配结果。'),
+      ...rows, open('Jane Eyre: An Autobiography by Charlotte Brontë'), webCall(6, 'browser_snapshot'),
+    ])
+    const groups = h.store.entries.flatMap(entry => entry.kind === 'group'
+      ? [h.store.groupSource(entry.key).getSnapshot()!.data.summary] : [])
+    const t = ((key: string) => key) as Parameters<typeof processTitle>[1]
+    expect(processTitle({ ...groups.at(-1)!, titleLanguage: 'zh' }, t)).toBe('核对 Jane Eyre')
+  })
+
+  it('deduplicates retries, changes the focus on a new query and never names private navigation', () => {
+    const t = ((key: string) => key) as Parameters<typeof processTitle>[1]
+    const search = webCall(1, 'web_search', { queries: ['site:example.org "线性代数"'] })
+    const fetch = webCall(2, 'web_fetch', { url: 'https://example.org/library' })
+    const retry = webCall(3, 'web_search', { queries: ['线性代数'] })
+    const next = webCall(4, 'web_search', { queries: ['概率论'] })
+    const summary = { ...processActivity([search, fetch, retry, next]), titleLanguage: 'zh' as const }
+    expect(stageHeading(summary, t, false)).toBe('搜索 概率论')
+    expect(processTitle(summary, t)).toBe('检索 线性代数 等 2 项')
+    expect(processActivity([search, fetch]).webFocus?.action).toBe('check')
+    for (const other of [
+      webCall(3, 'browser_fill', { value: 'private field' }),
+      webCall(3, 'browser_open', { url: 'https://example.org/account?q=private' }),
+      webCall(3, 'browser_open', { url: 'https://example.org/search?q=private' }),
+      webCall(3, 'web_search', { queries: ['password hunter2'] }),
+      webCall(3, 'web_search', { queries: ['https://example.org/private'] }),
+      webCall(3, 'edit'),
+    ]) expect(processTools([search, fetch, other]).summary.webFocus).toBeUndefined()
+  })
+
   it('identifies edit and write targets and waits for a whole streaming patch header', () => {
     for (const name of ['edit', 'write']) {
       const node = tool(name, 1, name)
@@ -122,6 +216,18 @@ describe('Definition-owned Chat process groups', () => {
     expect(processActivity([result('4', 'pnpm test', '2 passed', true)]).outcome).toBe('background')
     expect(processActivity([result('5', 'pytest', '0 passed')]).outcome).toBe('tested')
     expect(processActivity([result('6', 'pytest', '2 passed, 1 failed')]).outcome).toBe('tested')
+  })
+
+  it('requires passing foreground Node results with no failures or cancellations', () => {
+    const command = 'node --test --test-isolation=none checkout.test.mjs'
+    const passed = 'ℹ tests 9\nℹ suites 0\nℹ pass 9\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0'
+    expect(processActivity([result('a', command, passed)])).toMatchObject({ outcome: 'passed', settledSymbol: 'test' })
+    expect(processActivity([result('b', command, passed.replaceAll('ℹ', '#'))]).outcome).toBe('passed')
+    for (const text of ['ℹ pass 9', passed.replace('pass 9', 'pass 0'), passed.replace('cancelled 0', 'cancelled 1'), passed.replace('fail 0', 'fail 1')]) {
+      expect(processActivity([result('c', command, text)]).outcome).toBe('tested')
+    }
+    expect(processActivity([result('d', command, 'failure\n[exit code: 1]')]).outcome).toBe('failed')
+    expect(processActivity([result('e', command, passed, true)]).outcome).toBe('background')
   })
 
   it('recognizes project exploration across reasoning rows', () => {
@@ -278,6 +384,20 @@ describe('Definition-owned Chat process groups', () => {
     expect(processActivity([node]).runningDetail).toBe(`${command.slice(0, -4)}…`)
   })
 
+  it('waits for the end of a streamed description before using it as a goal', () => {
+    const args = new PartialArguments()
+    const node: ChatNode<'tool-call'> = {
+      ...tool('cmd', 2),
+      data: { root: { phase: 'preparing', args, callId: 'cmd', name: 'pwsh', turn: 1, step: 1, time: 2, subCalls: [] } },
+    }
+    args.append('{"command":"node --test","description":"复现')
+    args.refresh()
+    expect(processActivity([node]).semanticTitle).toBeUndefined()
+    args.append('换乘边界失败"}')
+    args.refresh()
+    expect(processActivity([node]).semanticTitle).toBe('复现换乘边界失败')
+  })
+
   it('bounds grapheme traversal while allowing a later description to replace a long command', () => {
     const args = new PartialArguments()
     args.append(`{"command":"${'x'.repeat(1024)}`)
@@ -330,6 +450,7 @@ describe('Definition-owned Chat process groups', () => {
     expect(source.getSnapshot()?.data).toEqual({
       turn: 1, closed: true,
       lastTool: preparing.data.root,
+      toolRows: [0], failedRows: [],
       summary: { counts: [{ kind: 'write', count: 1 }], running: undefined, runningDetail: '' },
     })
   })
@@ -660,6 +781,31 @@ describe('Definition-owned Chat process groups', () => {
     } }
   }
 
+  it.each([
+    ['我先识别清单里的书目，再逐项搜索官方渠道和网盘资源站上的相关资源。', '逐项搜索官方渠道和网盘资源站上的相关资源'],
+    ['我会先打开这个本地展览页，按西馆和“星”筛选三场，逐场核对后再把适合两人周六的最低价场次加入对比。', '按西馆和“星”筛选三场'],
+    ['我会重新打开该页面，只用快照和元素引用选择东馆、填写“海洋”并筛选；随后逐个查看详情。', '选择东馆并筛选'],
+    ['我按「2027版」重新搜索：先确认合集，再收藏分享。', '按「2027版」重新搜索'],
+    ['已确认部分链接；目前还在补查其余书目。', '补查其余书目'],
+    ['I will search the catalog, then save the links.', 'search the catalog'],
+    ['我会打开网页 https://example.org/private', undefined],
+    ['我会搜索页面并输入验证码', undefined],
+    ['通过浏览器不要选择旧页面', undefined],
+    ['我先整理表格。', undefined],
+  ])('attributes only the stated browser goal to its own run: %s', (text, goal) => {
+    const h = harness([note(1, 1_000, 'browser_open', text), tool('open', 3, 'browser_open')])
+    const summaries = () => h.store.entries.flatMap(entry => entry.kind === 'group'
+      ? [h.store.groupSource(entry.key).getSnapshot()!.data.summary] : []).filter(item => item.counts.length)
+    expect(summaries().at(-1)?.semanticTitle).toBe(goal)
+    h.builder.apply({ upserts: [tool('snapshot', 4, 'browser_snapshot'), tool('wait', 5, 'browser_wait')], timeline })
+    h.commit()
+    expect(summaries().at(-1)?.semanticTitle).toBe(goal)
+    h.builder.apply({ upserts: [separator(6, true), tool('next', 7, 'browser_open'), tool('inspect', 8, 'browser_snapshot')], timeline })
+    h.commit()
+    expect(summaries().at(-1)?.semanticTitle).toBeUndefined()
+    expect(summaries().at(-1)?.browserAction).toBe('inspect')
+  })
+
   it('keeps rapid updates with the work and breaks for a long wait, steering or a final reply', () => {
     const finish = assistant('', 'done')
     const { store } = harness([
@@ -824,13 +970,19 @@ describe('Definition-owned Chat process groups', () => {
     const passedSummary = { ...semanticSummary, outcome: 'passed' as const }
     expect(hasSemanticProcessTitle(passedSummary)).toBe(false)
     expect(processTitle(passedSummary, t)).toBe('message.recap.passed')
+    expect(processTitle({ ...passedSummary, semanticTitle: '运行原测试命令验证修复', testHeading: true, outcome: 'editedTested' }, t))
+      .toBe('message.recap.editedTested')
+    expect(processTitle({ ...passedSummary, semanticTitle: '运行公交计费测试复现失败', testHeading: true, outcome: 'failed' }, t))
+      .toBe('运行公交计费测试复现失败')
+    expect(processTitle({ ...passedSummary, semanticTitle: '原样重跑测试并确认通过', testHeading: true }, t))
+      .toBe('原样重跑测试message.turnProcess.separatormessage.recap.passed')
 
     const absorbed = note(2, 2_000, 'bash', '已完成样本解包与目录核对。接下来查看符号表')
     expect(processActivity([absorbed]).semanticTitle).toBe('已完成样本解包与目录核对')
     expect(processActivity([absorbed], ['reasoning']).semanticTitle).toBeUndefined()
   })
 
-  it('retains one disclosure when a plan advances and titles it from the current tool', () => {
+  it('keeps each distinct active plan item with its work and does not repeat the title on a refresh', () => {
     const makeTodo = (key: string, seq: number, active: string): ChatNode<'tool-call'> => {
       const argsRaw = JSON.stringify({ todos: [{ content: active, status: 'in_progress' }] })
       return {
@@ -842,12 +994,16 @@ describe('Definition-owned Chat process groups', () => {
       makeTodo('t1', 2, '解包样本并确认目录'),
       tool('c1', 3, 'bash'),
       makeTodo('t2', 4, '反编译原生加密库'),
+      makeTodo('t3', 4.5, '反编译原生加密库'),
       tool('c2', 5, 'bash'),
     ])
     const groups = store.entries.filter(entry => entry.kind === 'group')
-    expect(groups).toHaveLength(1)
-    const group = store.groupSource(groups[0]!.key).getSnapshot()!
-    expect(group.members.map(member => member.key)).toEqual(['t1', 'c1', 't2', 'c2'])
+    expect(groups).toHaveLength(2)
+    const first = store.groupSource(groups[0]!.key).getSnapshot()!
+    expect(first.members.map(member => member.key)).toEqual(['t1', 'c1'])
+    expect(first.data.summary.semanticTitle).toBe('解包样本并确认目录')
+    const group = store.groupSource(groups[1]!.key).getSnapshot()!
+    expect(group.members.map(member => member.key)).toEqual(['t2', 't3', 'c2'])
     expect(group.data.summary.semanticTitle).toBe('反编译原生加密库')
     expect(group.data.latestStep?.semanticTitle).toBeUndefined()
     expect(group.data.latestStep?.running).toBe('commands')
@@ -871,6 +1027,29 @@ describe('Definition-owned Chat process groups', () => {
     ])
     expect(store.entries.flatMap(entry => entry.kind === 'group'
       ? [store.groupSource(entry.key).getSnapshot()?.members.length] : [])).toEqual([15, 1])
+  })
+
+  it.each([
+    ['按新规则重算：剔除暂停站，扣除待定量。', '按新规则重算'],
+    ['分组改为按站号奇偶统计：暂停站计入 0 库存。', '按站号奇偶统计'],
+    ['不再按奇偶统计，先查清异常。', undefined],
+  ])('changes the inspection goal on steering and separates the following test and retry: %s', (correction, expected) => {
+    const command = 'node --test stock.test.mjs'
+    const { store } = harness([
+      note(1, 1000, 'glob', '我会按编号每批最多 4 份逐份用 `read` 核对 36 份快照，最后再给修复建议。'),
+      tool('paths', 3, 'glob'), ...Array.from({ length: 32 }, (_, index) => tool(String(index), index + 4, 'read')),
+      separator(36, true), note(19, 30000, 'read', correction),
+      ...Array.from({ length: 4 }, (_, index) => tool('after' + String(index), index + 39, 'read')),
+      { ...result('fail', command, 'not ok\n[exit code: 1]'), anchorSeq: 43 },
+      tool('patch', 44, 'edit'),
+      { ...result('retry', command, '# pass 6\n# fail 0\n# cancelled 0'), anchorSeq: 45 },
+    ])
+    const groups = store.entries.flatMap(entry => entry.kind === 'group'
+      ? [store.groupSource(entry.key).getSnapshot()!.data] : []).filter(data => data.summary.counts.length)
+    expect(groups.map(data => data.summary.semanticTitle)).toEqual(['核对 36 份快照', expected, undefined])
+    expect(groups[2]?.failedRows).toEqual(['fail'])
+    expect(groups[2]?.summary).toMatchObject({ outcome: 'retried', failureCount: 1 })
+    expect(groups[2]?.summary.hasToolError).toBeUndefined()
   })
 
   it('starts a new group for edits after a substantial investigation', () => {
@@ -950,12 +1129,12 @@ describe('Definition-owned Chat process groups', () => {
       .toEqual([['edit'], ['screen', 'reference', 'first', 'poll'], ['second-reference', 'next']])
   })
 
-  it('bounds long runs without losing the original order or resetting the progress clock', () => {
+  it('keeps long runs together until work changes without resetting the progress clock', () => {
     const tools = Array.from({ length: 115 }, (_, i) => tool(`t${String(i)}`, i + 3 + (i >= 32 ? 2 : 0), i < 32 ? 'bash' : 'edit'))
     const { store } = harness([note(1), ...tools.slice(0, 32), note(18, 5_000, 'edit'), ...tools.slice(32), note(65, 485_000)])
     const groups = store.entries.flatMap(e => e.kind === 'group' ? [store.groupSource(e.key).getSnapshot()!.members] : [])
     const rows = groups.map(group => group.filter(m => String(m.key).startsWith('t')))
-    expect(rows.map(group => group.length).filter(Boolean)).toEqual([24, 8, 24, 24, 24, 11])
+    expect(rows.map(group => group.length).filter(Boolean)).toEqual([32, 83])
     expect(rows.flat().map(m => m.key)).toEqual(tools.map(t => t.key))
     expect(store.entries.flatMap(e => e.kind === 'node' && e.groupPart === 'response' ? [e.key] : []))
       .toEqual(['note-1', 'note-65'])
@@ -969,6 +1148,7 @@ describe('Definition-owned Chat process groups', () => {
     })
     const ok = (key: string, seq: number): ChatNode<'tool-call'> => ({ ...result(key, 'check', 'ok'), anchorSeq: seq })
     expect(processActivity([failed('f1', 1), ok('ok1', 2)]).hasToolError).toBeUndefined()
+    expect(processActivity([failed('f1', 1), ok('ok1', 2)]).failureCount).toBe(1)
     expect(processActivity([ok('ok1', 1), failed('f1', 2)]).hasToolError).toBe(true)
     expect(processActivity([failed('f1', 1), failed('f2', 2), ok('ok1', 3)]).hasToolError).toBe(true)
   })

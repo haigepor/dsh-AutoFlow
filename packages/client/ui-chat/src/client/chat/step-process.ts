@@ -30,8 +30,23 @@ const DECISIVE_OUTCOMES = new Set<NonNullable<ProcessActivitySummary['outcome']>
  * @returns true when a semantic heading replaces the generic category label.
  */
 export function hasSemanticProcessTitle(summary: ProcessActivitySummary): boolean {
-  return summary.semanticTitle !== undefined
+  return (summary.semanticTitle !== undefined || summary.webFocus !== undefined)
     && (summary.outcome === undefined || !DECISIVE_OUTCOMES.has(summary.outcome))
+}
+
+/**
+ * Show the current lookup live, then summarize the run under its plan or announced goal.
+ * @param summary - activity and search topics in this group.
+ * @param ui - current translator for groups without a recorded language.
+ * @param closed - whether to show the whole stage rather than its current subject.
+ * @returns A localized task heading, or undefined for the ordinary operation label.
+ */
+export function stageHeading(summary: ProcessActivitySummary, ui: ChatViewSlotProps['t'], closed: boolean): string | undefined {
+  const focus = summary.webFocus
+  if (!focus || (closed && summary.semanticTitle)) return semanticHeading(summary) || undefined
+  const t = titleTranslator(summary.titleLanguage, ui)
+  if (closed && focus.count > 1) return t('message.webFocus.multiple', { topic: focus.first, count: focus.count })
+  return t(`message.webFocus.${focus.action}`, { topic: focus.subject })
 }
 
 /**
@@ -39,24 +54,25 @@ export function hasSemanticProcessTitle(summary: ProcessActivitySummary): boolea
  * outcomes, and finally combine up to two types of work.
  * @param summary - ranked work and phase evidence for this range.
  * @param ui - Chat namespace translator.
- * @param scope - a batch summarizes all work rather than naming the last action.
  * @returns the secondary disclosure title.
  */
 export function processTitle(
   summary: ProcessActivitySummary,
   ui: ChatViewSlotProps['t'],
-  scope: 'step' | 'batch' = 'step',
 ): string {
   const t = titleTranslator(summary.titleLanguage, ui)
   const { outcome, amount, integrations } = summary
   if (outcome && DECISIVE_OUTCOMES.has(outcome)) {
     const result = t(`message.recap.${outcome}`, { count: amount ?? 0 })
-    const target = summary.settledSymbol === 'test' ? semanticHeading(summary) : undefined
+    const target = summary.testHeading || summary.settledSymbol === 'test' ? semanticHeading(summary) : undefined
+    if (outcome === 'editedTested') return result
+    if (target && outcome === 'failed' && /(?:测试|复现)(?:失败|未通过)$/u.test(target)) return target
     if (target && target !== result) return target + t('message.turnProcess.separator') + result
     return result
   }
-  const heading = scope === 'step' ? semanticHeading(summary) : undefined
+  const heading = stageHeading(summary, ui, true)
   if (heading) return heading
+  if (summary.browserAction) return t(`message.browserAction.${summary.browserAction}`)
   if (outcome === 'integrationSearch' && integrations?.length === 1 && integrations[0]) {
     return t('message.recap.integrationSearch', { name: integrations[0] })
   }

@@ -1,0 +1,8 @@
+{
+  "id": "chat-tool-history",
+  "category": "features",
+  "text": {
+    "en": "Browse tool calls in batches or filter for failed calls, even when a later retry succeeded.",
+    "zh-CN": "展开长任务可分批查看工具调用，或选择“只看失败”定位重试前出错的步骤。"
+  }
+}

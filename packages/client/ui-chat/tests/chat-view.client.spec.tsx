@@ -1261,7 +1261,7 @@ describe('ChatView', () => {
     expect(group.getAttribute('data-chat-anchor-key')).toBe(anchor)
     const header = group.querySelector<HTMLButtonElement>('[data-process-activity]')
     if (header === null) throw new Error('missing mixed-process disclosure')
-    expect(header.textContent).toContain(zh['message.toolError'])
+    expect(header.textContent).toContain('1 次失败')
     expect(view.getByText('plugin exploded')).toBeDefined()
     expect(group.querySelector('[data-context-injection-body]')).toBe(originalBody)
     fireEvent.click(header)
@@ -1315,7 +1315,7 @@ describe('ChatView', () => {
     expect(control.textContent).toContain(failureLabel)
     expect(view.getByText('Retried with a different route.').closest('[hidden]')).toBeNull()
     fireEvent.click(control)
-    const header = view.getByRole('button', { name: new RegExp(failureLabel) })
+    const header = view.getByRole('button', { name: /1 次失败/ })
     expect(header).not.toBe(control)
     expect(header.querySelector('[data-step-process-chevron]')).not.toBeNull()
     expect(view.getByTestId('tool-seat-failed-tool').closest('[hidden]')).not.toBeNull()
@@ -2033,7 +2033,39 @@ describe('ChatView', () => {
     }
   })
 
-  it('shows one quiet activity and a count during a batch, with details on demand and an immediate closing title', () => {
+  it('pages a single browser stage, locates an isolated failure and reveals off-page calls for find', () => {
+    const builder = new ChatSnapshotBuilder(), state = new ProcessState(), groups = new ConversationGroupStore<ProcessGroupData>()
+    const calls = Array.from({ length: 58 }, (_, i) => ({
+      ...toolResult(i + 2, `web-${i}`, i % 2 ? 'browser_eval' : 'browser_open'), turn: 1, isError: i === 47,
+    }))
+    const snapshot = installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({
+      nodes: [userInTurn(1, 'Review pages', 1), ...calls, assistant(64, 'Done.', 1, 60)],
+      turnTimings: new Map([[1, { startTime: 0 }]]), turnEnds: new Map([[1, 65]]),
+    }))
+    const h = makeHarness({ chat: snapshot })
+    h.setGrouped(groups)
+    h.setTranscriptView('standard')
+    const view = render(<h.ChatView {...h.props} />)
+    const header = view.container.querySelector<HTMLButtonElement>('[data-process-activity="browser"]')!
+    expect(header.textContent).toContain('已操作浏览器 · 58 次工具调用')
+    expect(header.textContent).toContain('1 次失败')
+    fireEvent.click(header)
+    expect(view.getAllByTestId(/^tool-seat-web-/)).toHaveLength(24)
+    fireEvent.click(view.getByText('只看失败'))
+    expect(view.getAllByTestId(/^tool-seat-web-/)).toEqual([view.getByTestId('tool-seat-web-47')])
+    fireEvent.click(view.getByText('返回全部操作'))
+    fireEvent.click(view.getByText('再看 24 次调用'))
+    expect(view.getAllByTestId(/^tool-seat-web-/)).toHaveLength(48)
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true })
+    expect(view.getAllByTestId(/^tool-seat-web-/)).toHaveLength(58)
+    expect(view.getByTestId('tool-seat-web-57')).toBeTruthy()
+    fireEvent.click(view.getByText('只看失败'))
+    expect(view.getAllByTestId(/^tool-seat-web-/)).toHaveLength(1)
+    fireEvent.keyDown(window, { key: 'F3' })
+    expect(view.getAllByTestId(/^tool-seat-web-/)).toHaveLength(58)
+  })
+
+  it('keeps the same goal across batching, streaming, expansion and completion, with a factual fallback', () => {
     vi.useFakeTimers()
     try {
       const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
@@ -2041,11 +2073,14 @@ describe('ChatView', () => {
       const key = 'batch' as GroupKey
       const groups = new ConversationGroupStore<ProcessGroupData>()
       const install = (
-        count: number, running: 'read' | 'search' | undefined, closed = false,
+        count: number, running: 'read' | 'search' | 'plan' | 'edit' | 'browser' | undefined, closed = false,
         summary: Partial<ProcessGroupData['summary']> = {},
+        lastOutcome?: ProcessGroupData['summary']['outcome'],
       ): void => {
         const latestStep = {
-          counts: [{ kind: 'read' as const, count: 1 }], running, runningDetail: 'index.ts', semanticTitle: '核对入口',
+          counts: [{ kind: running ?? 'read' as const, count: 1 }], running, runningDetail: 'index.ts',
+          ...running !== 'edit' && { semanticTitle: '核对入口' },
+          ...lastOutcome && { outcome: lastOutcome },
         }
         groups.prepareAndInstall({
           entries: [{ kind: 'group', key }],
@@ -2061,25 +2096,62 @@ describe('ChatView', () => {
       h.setTranscriptView('standard')
       const view = render(<h.ChatView {...h.props} />)
       const header = view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!
-      expect(header.textContent).toContain('核对入口')
+      expect(header.textContent).toBe('核对入口')
+      act(() => { install(2, 'search', false, { runningDetail: 'src/**/*', preparing: true }) })
+      act(() => { vi.advanceTimersByTime(200) })
+      expect(header.textContent).toBe('核对入口')
       act(() => { install(3, 'read') })
-      expect(header.textContent).toBe('正在读取文件 · 3 次工具调用')
+      expect(header.textContent).toBe('核对入口 · 3 次工具调用')
+      for (const outcome of ['failed', 'retried', 'passed'] as const) {
+        act(() => { install(3, undefined, false, {}, outcome) })
+        expect(header.textContent).toBe('核对入口 · 3 次工具调用')
+      }
       act(() => { install(4, 'search'); vi.advanceTimersByTime(200) })
-      expect(header.textContent).toBe('正在读取文件 · 4 次工具调用')
+      expect(header.textContent).toBe('核对入口 · 4 次工具调用')
       act(() => { vi.advanceTimersByTime(1_000) })
-      expect(header.textContent).toBe('正在搜索代码 · 4 次工具调用')
+      expect(header.textContent).toBe('核对入口 · 4 次工具调用')
       fireEvent.click(header)
       expect(header.textContent).toContain('核对入口 · index.ts')
       fireEvent.click(header)
       act(() => { install(4, undefined) })
       act(() => { vi.advanceTimersByTime(1_200) })
-      expect(header.textContent).toBe('正在分析结果 · 4 次工具调用')
+      expect(header.textContent).toBe('核对入口 · 4 次工具调用')
       expect(header.querySelector('[data-live-step-preview]')).toBeNull()
+      act(() => { install(5, 'plan', false, { preparing: true }) })
+      expect(header.textContent).toBe('核对入口 · 4 次工具调用')
+      for (const current of ['read', undefined, 'read', undefined] as const) {
+        act(() => { install(30, current, false, { semanticTitle: '', ...current && { preparing: true } }) })
+        act(() => { vi.advanceTimersByTime(1500) })
+        expect(header.textContent).toBe('正在读取文件 · 30 次工具调用')
+      }
+      act(() => { install(31, 'search', false, {
+        semanticTitle: '', counts: [{ kind: 'search', count: 16 }, { kind: 'read', count: 15 }],
+      }) })
+      act(() => { vi.advanceTimersByTime(1500) })
+      expect(header.textContent).toBe('正在读取文件 · 31 次工具调用')
+      const lookup = (count: number, subject: string, action: 'search' | 'check', closed = false): void => {
+        act(() => { install(count, closed ? undefined : 'browser', closed, {
+          counts: [{ kind: 'browser', count }], semanticTitle: '核对数据交换接口',
+          webFocus: { action, subject, first: 'json.loads', count: subject === 'json.loads' ? 1 : 2 },
+        }) })
+        act(() => { vi.advanceTimersByTime(1500) })
+      }
+      lookup(98, 'json.loads', 'search')
+      expect(header.textContent).toBe('搜索 json.loads · 98 次工具调用')
+      lookup(99, 'json.loads', 'check')
+      expect(header.textContent).toBe('核对 json.loads · 99 次工具调用')
+      lookup(100, 'csv.reader', 'search')
+      expect(header.textContent).toBe('搜索 csv.reader · 100 次工具调用')
+      lookup(101, 'csv.reader', 'check', true)
+      expect(header.textContent).toBe('核对数据交换接口 · 101 次工具调用')
+      act(() => { install(3, 'edit', false, { semanticTitle: '复现失败', outcome: 'failed' }) })
+      act(() => { vi.advanceTimersByTime(1500) })
+      expect(header.textContent).toBe('正在编辑文件 · 3 次工具调用')
       act(() => { install(4, undefined, true) })
-      expect(header.textContent).toBe('已读取文件 · 4 次工具调用')
+      expect(header.textContent).toBe('核对入口 · 4 次工具调用')
       fireEvent.click(header)
-      expect(header.textContent).toBe('已读取文件 · 4 次工具调用')
-      act(() => { install(4, undefined, true, { counts: [{ kind: 'search', count: 3 }, { kind: 'read', count: 1 }] }) })
+      expect(header.textContent).toBe('核对入口 · 4 次工具调用')
+      act(() => { install(4, undefined, true, { semanticTitle: '', counts: [{ kind: 'search', count: 3 }, { kind: 'read', count: 1 }] }) })
       expect(header.textContent).toBe('已搜索代码并读取文件 · 4 次工具调用')
       act(() => { install(4, undefined, true, { hasToolError: true }) })
       expect(header.textContent).toContain('有工具调用失败')
@@ -2114,6 +2186,10 @@ describe('ChatView', () => {
       expect(header.textContent).toBe('已读取文件，正在思考下一步')
       act(() => { vi.advanceTimersByTime(150) })
       expect(header.textContent).toBe('正在运行命令')
+      act(() => { h.setTranscriptView('standard') })
+      act(() => { install({ counts: [{ kind: 'commands', count: 1 }], running: 'commands', preparing: true, runningDetail: 'node --test --test-isol' }) })
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(header.textContent).toBe('准备运行命令')
     } finally {
       vi.useRealTimers()
     }

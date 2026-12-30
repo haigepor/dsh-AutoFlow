@@ -1,11 +1,19 @@
 /** Tool-category and live-detail interpretation owned by Chat grouping. */
-import { processRecap, taskOf } from './process-recap.ts'
+import { commandStatus, nodeTestCommand, processRecap, taskOf } from './process-recap.ts'
 import { liveReasoningPreview, reasoningText } from '../reasoning-text.ts'
 import type { MessageImageSource, ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ProcessActivity, ProcessActivitySummary, ProcessSymbol, RunningProcessActivity } from '../contract/process-groups.ts'
+import type { BrowserAction, ProcessActivity, ProcessActivitySummary, ProcessSymbol, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
-import { hasFailedToolResult, isRunningTool } from '../contract/chat-nodes.ts'
+import { isRunningTool } from '../contract/chat-nodes.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
+
+const browserActions = new Map<string, BrowserAction>([
+  ['browser_open', 'open'], ['browser_navigate', 'navigate'], ['browser_snapshot', 'snapshot'],
+  ['browser_eval', 'eval'], ['browser_screenshot', 'screenshot'], ['browser_click', 'click'],
+  ['browser_fill', 'fill'], ['browser_press', 'press'], ['browser_select', 'select'], ['browser_wait', 'wait'],
+  ['browser_scroll', 'scroll'], ['browser_tabs', 'tabs'], ['browser_console', 'console'],
+  ['browser_hover', 'hover'], ['browser_drag', 'drag'],
+])
 
 /**
  * Classify a tool for the running status and the process group heading.
@@ -22,6 +30,7 @@ export function activity(name: string): RunningProcessActivity {
   if (name === 'run_code' || name === 'cua_run_code') return 'code'
   if (name === 'web_search') return 'webSearch'
   if (name === 'web_fetch') return 'webFetch'
+  if (browserActions.has(name)) return 'browser'
   if (name === 'subagent' || name.startsWith('subagent_')) return 'subagents'
   if (['todo_write', 'create_goal', 'update_goal', 'get_goal'].includes(name)) return 'plan'
   if (name === 'ask_user_question' || name === 'request_user_input') return 'questions'
@@ -122,6 +131,7 @@ function liveReasoningDetail(nodes: readonly ChatNode[]): string {
  * field can arrive; a field still to come is not named early.
  */
 function liveToolDetail(name: string, args: ToolArgs): string {
+  if (browserActions.has(name) || name === 'web_search' || name === 'web_fetch') return ''
   for (const key of LIVE_TOOL_DETAIL_KEYS) {
     if (!args.has(key)) continue
     const detail = key === 'questions'
@@ -146,7 +156,12 @@ function normalizeSemanticTitle(text: string): string {
   return cleaned
 }
 
-function todoMilestoneTitle(args: ToolArgs): string {
+/** Read the active plan item, optionally including the last completed item for a closing update.
+ * @param args - Arguments of a todo_write call.
+ * @param includeCompleted - Whether a completed item can label this update.
+ * @returns The selected title, or an empty string without an applicable item.
+ */
+export function todoMilestoneTitle(args: ToolArgs, includeCompleted = true): string {
   const todos = args.value('todos')
   if (!Array.isArray(todos)) return ''
   let active = ''
@@ -161,12 +176,12 @@ function todoMilestoneTitle(args: ToolArgs): string {
     if (status === 'in_progress') active = title
     else if (status === 'completed') completed = title
   }
-  return active || completed
+  return active || (includeCompleted ? completed : '')
 }
 
 function toolSemanticTitle(name: string, args: ToolArgs): string {
   for (const key of SEMANTIC_TOOL_KEYS) {
-    if (!args.has(key)) continue
+    if (!args.has(key) || !args.complete(key)) continue
     const raw = argumentTextDetail(args, key) ?? normalizeLiveToolDetail(args.value(key))
     const title = normalizeSemanticTitle(raw)
     if (title !== '' && title.toLowerCase() !== name.toLowerCase()) return title
@@ -195,6 +210,7 @@ function commandSymbol(command: string, description: string): ProcessSymbol | un
       return /^wget\b|\s(?:-o|--output|-OutFile)\b/iu.test(invocation) ? 'download' : 'webFetch'
     }
     if (/^Connect-PSSession\b/iu.test(invocation)) return 'retry'
+    if (nodeTestCommand.test(invocation)) return 'test'
     const runner = /^(?:flutter|dart|cargo|dotnet|go|(?:npm|pnpm|bun|yarn)(?:\s+run)?)\s+(test|build)\b/iu.exec(invocation)
     if (runner) return runner[1]?.toLowerCase() === 'test' ? 'test' : 'build'
     if (/^(?:(?:pnpm exec|npx|python3? -m)\s+)?(?:vitest|jest|pytest|playwright test)\b/iu.test(invocation)) return 'test'
@@ -314,7 +330,8 @@ export function processActivity(
   tools = processTools(nodes),
 ): ProcessActivitySummary {
   const { summary, fallbackActivity } = tools
-  const semanticTitle = summary.semanticTitle || reasoningHeadingTitle(nodes) || absorbedCommentaryTitle(nodes, groupParts)
+  const web = summary.counts.some(row => row.kind === 'browser' || row.kind === 'webSearch' || row.kind === 'webFetch')
+  const semanticTitle = summary.semanticTitle || (!web && reasoningHeadingTitle(nodes)) || absorbedCommentaryTitle(nodes, groupParts)
   return {
     ...summary,
     runningDetail: summary.running === undefined ? liveReasoningDetail(nodes) : summary.runningDetail,
@@ -352,16 +369,134 @@ function mutationPaths(tool: ToolCallBlock): string[] {
   return paths
 }
 
+// A topic is a short phrase, never a raw URL, script, free-form page text or form value.
+function searchSubject(value: string): string | undefined {
+  const subject = value.replace(/(?:^|\s)site:[\w.-]+(?=\s|$)/giu, ' ').replace(/[“”"]/gu, '').trim()
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} ._+()（）《》·-]{1,39}$/u.test(subject)
+    || /token|password|secret|api.?key|cookie|验证码|密码|密钥|口令|\d{7}|[a-z\d_-]{24}/iu.test(subject)) return undefined
+  return subject
+}
+
+function webAddress(value: string | undefined): URL | undefined {
+  if (!value || !URL.canParse(value)) return undefined
+  const url = new URL(value)
+  return /^https?:$/u.test(url.protocol) && !url.username && !url.password ? url : undefined
+}
+
+const searchPage = /\/(?:search(?:\.\w+)?|s|results)\/?$/iu
+
+function browserPage(tool: ToolCallBlock): { url: URL; title: string } | undefined {
+  if (isRunningTool(tool) || tool.isError) return undefined
+  const block = tool.content[0]
+  const header = block?.type === 'text' ? block.text.slice(0, 2048) : ''
+  const match = /^(?:(?:Clicked [^\r\n]*|Opened built-in Sidebar Browser:)\r?\n)?URL: (\S+)\r?\nTitle:([^\r\n]*)/u.exec(header)
+  const url = webAddress(match?.[1])
+  const title = match?.[2]?.trim()
+  return url && title !== undefined ? { url, title } : undefined
+}
+
+/** Follow a search through its result pages without advancing on snapshots or scrolls. */
+class WebResearch {
+  private readonly subjects = new Set<string>()
+  private canResume = true
+  focus: ProcessActivitySummary['webFocus']
+
+  constructor(private readonly userText: string) {}
+
+  private mentioned(term: string | null): string | undefined {
+    const subject = term && searchSubject(term)
+    return subject && this.userText.includes(subject) ? subject : undefined
+  }
+
+  private searchPageSubject(url: URL): string | undefined {
+    return this.mentioned(url.searchParams.get('q') ?? url.searchParams.get('wd') ?? url.searchParams.get('query'))
+  }
+
+  private clear(): void {
+    this.focus = undefined
+    this.canResume = false
+  }
+
+  private select(subject: string | undefined, action: 'search' | 'check'): void {
+    if (!subject) {
+      this.clear()
+      return
+    }
+    const first = this.subjects.values().next().value ?? subject
+    this.subjects.add(subject)
+    this.focus = { action, subject, first, count: this.subjects.size }
+  }
+
+  visit(tool: ToolCallBlock): void {
+    const { name, args } = tool
+    if (name === 'web_search') {
+      if (!args.complete('queries')) return
+      const queries = args.value('queries')
+      if (!Array.isArray(queries)) return
+      for (const query of queries) {
+        if (typeof query === 'string') this.select(searchSubject(query), 'search')
+      }
+    } else if (name === 'browser_open' || name === 'browser_navigate' || name === 'web_fetch') {
+      if (!args.complete('url')) return
+      const url = webAddress(args.text('url'))
+      if (!url) {
+        this.clear()
+        return
+      }
+      // A browser address can contain private application state. Only recognize a topic
+      // that the user explicitly named in this turn, never infer it from arbitrary parameters.
+      if (searchPage.test(url.pathname)) {
+        this.select(this.searchPageSubject(url), 'search')
+      } else {
+        const anchor = this.mentioned(url.hash.slice(1))
+        const subject = this.focus?.subject
+        if (anchor || name === 'web_fetch') this.select(anchor ?? subject, 'check')
+        else if (!isRunningTool(tool)) {
+          // Numeric permalinks carry no topic. A page title can confirm an existing
+          // subject, but never supplies any of the text displayed in the heading.
+          const page = browserPage(tool)
+          const confirmed = subject && page && !searchPage.test(page.url.pathname) && page.title.includes(subject)
+          this.select(confirmed ? subject : undefined, 'check')
+        }
+      }
+    } else if (name === 'browser_click' || name === 'browser_snapshot') {
+      const page = browserPage(tool)
+      if (!page) return
+      const { url } = page
+      if (searchPage.test(url.pathname)) {
+        // Progress notes can split a search from a scroll and its next snapshot.
+        if (this.canResume && !this.focus) this.select(this.searchPageSubject(url), 'search')
+        return
+      }
+      const subject = this.mentioned(url.hash.slice(1)) ?? this.focus?.subject
+      if (subject) this.select(subject, 'check')
+    } else if (name === 'browser_fill' || (name === 'browser_tabs' && ['select', 'close'].includes(args.text('action') ?? ''))
+      || (!browserActions.has(name) && activity(name) !== 'plan')) {
+      this.clear()
+    }
+  }
+}
+
 /**
  * Collect tool-only fields separately so streaming assistant text can reuse settled results.
  * @param nodes - group members in display order.
+ * @param userText - visible input in this turn used to corroborate browser search targets.
  * @returns the stable summary and the activity to pair with a title when one is available.
  */
-export function processTools(nodes: readonly ChatNode[]): {
+export function processTools(nodes: readonly ChatNode[], userText = ''): {
   summary: ProcessActivitySummary
+  toolRows: number[]
+  failedRows: string[]
+  activePlan: string
   fallbackActivity: RunningProcessActivity | 'structure' | undefined
 } {
   const counts = new Map<ProcessActivity, number>()
+  const toolRows: number[] = []
+  const failedRows: string[] = []
+  const actions = new Set<BrowserAction>()
+  const research = new WebResearch(userText)
+  let failureCount = 0
+  let activePlan = ''
   const seen = new Set<string>()
   const integrations = new Set<string>()
   const edited = new Set<string>()
@@ -383,12 +518,22 @@ export function processTools(nodes: readonly ChatNode[]): {
     if (seen.has(tool.callId)) return
     seen.add(tool.callId)
     const runningTool = isRunningTool(tool)
+    if (!runningTool && tool.error?.code !== 'interrupted') {
+      // A shell can complete successfully while its foreground test runner exits nonzero.
+      const failedTest = taskOf(tool, activity(tool.name)) === 'test' && (commandStatus(tool)?.exitCode ?? 0) !== 0
+      if (tool.isError || failedTest) failureCount++
+    }
     const call = runningTool ? tool : tool.call
     if (call !== null) {
+      const action = browserActions.get(call.name)
+      if (action) actions.add(action)
       if (call.name === 'todo_write') {
-        const milestone = todoMilestoneTitle(tool.args)
-        if (milestone !== '') todoTitle = milestone
-      } else {
+        if (runningTool || !tool.isError) {
+          activePlan = todoMilestoneTitle(tool.args, false)
+          const milestone = activePlan || todoMilestoneTitle(tool.args)
+          if (milestone !== '' && (!todoTitle || activePlan)) todoTitle = milestone
+        }
+      } else if (!action && !toolTitle) {
         const semantic = toolSemanticTitle(call.name, tool.args)
         if (semantic !== '') {
           toolTitle = semantic
@@ -423,12 +568,17 @@ export function processTools(nodes: readonly ChatNode[]): {
     }
     for (const child of tool.subCalls) visit(child)
   }
-  for (const node of nodes) {
+  for (const [index, node] of nodes.entries()) {
     if (node.kind !== 'tool-call') continue
     const root = node.data.root
+    research.visit(root)
+    toolRows.push(index)
+    const priorFailures = failureCount
     visit(root)
+    const failed = failureCount !== priorFailures
+    if (failed) failedRows.push(node.key)
     if (!isRunningTool(root)) {
-      if (hasFailedToolResult(root)) {
+      if (failed) {
         consecutiveErrors++
         if (consecutiveErrors >= 2) repeatedError = true
         lastSettledError = true
@@ -440,13 +590,22 @@ export function processTools(nodes: readonly ChatNode[]): {
   }
   const hasToolError = lastSettledError || repeatedError
   if (nodes.length > 0 && nodes.every(node => node.kind === 'context')) counts.set('context', nodes.length)
-  const semanticTitle = todoTitle || toolTitle
+  const browser = counts.get('browser') ?? 0
+  const recap = processRecap(nodes, activity, edited.size)
+  const semanticTitle = recap.outcome === 'retried' && latestWork
+    ? toolSemanticTitle(latestWork.name, latestWork.args)
+    : todoTitle || (browser > 0 && browser * 2 >= seen.size ? '' : toolTitle)
   const settledSymbol = latestWork && !isRunningTool(latestWork) ? processSymbol(latestWork) : undefined
   const interrupted = latestWork && !isRunningTool(latestWork) && latestWork.error?.code === 'interrupted'
-  const titleTool = todoTitle ? latestWork : describedTool ?? latestWork
+  const titleTool = todoTitle || !semanticTitle || recap.outcome === 'retried' ? latestWork : describedTool ?? latestWork
   const editPaths = currentEdit ? [...new Set(mutationPaths(currentEdit))] : [...edited]
   const summary: ProcessActivitySummary = {
-    ...processRecap(nodes, activity, edited.size),
+    ...recap,
+    ...research.focus && { webFocus: research.focus },
+    ...semanticTitle && titleTool && processSymbol(titleTool) === 'test' && { testHeading: true as const },
+    ...actions.size === 1 && counts.size === 1 && { browserAction: [...actions][0] },
+    ...counts.size === 1 && actions.has('open') && actions.has('snapshot') && { browserAction: 'inspect' as const },
+    ...failureCount > 0 && { failureCount },
     ...editPaths.length ? { editPaths } : {},
     counts: [...counts].map(([kind, count]) => ({ kind, count })).sort((a, b) => b.count - a.count),
     running,
@@ -460,5 +619,5 @@ export function processTools(nodes: readonly ChatNode[]): {
     ...hasToolError && !interrupted ? { hasToolError: true } : {},
     ...preparing ? { preparing: true } : {},
   }
-  return { summary, fallbackActivity: titleTool && titleActivity(titleTool) }
+  return { summary, toolRows, failedRows, activePlan, fallbackActivity: titleTool && titleActivity(titleTool) }
 }

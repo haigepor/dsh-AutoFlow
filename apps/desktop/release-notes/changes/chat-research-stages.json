@@ -1,0 +1,8 @@
+{
+  "id": "chat-research-stages",
+  "category": "improvements",
+  "text": {
+    "en": "Step headings follow the current topic as the agent searches and checks results. Completed stages show the plan item or a summary of the topics.",
+    "zh-CN": "连续检索时，步骤标题会跟随当前对象，在搜索和核对之间切换。阶段结束后，历史会话保留计划项或检索摘要。"
+  }
+}

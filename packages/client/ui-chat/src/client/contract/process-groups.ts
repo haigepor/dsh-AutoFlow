@@ -5,14 +5,18 @@ import type { ToolCallBlock } from './snapshot.ts'
 
 /** Process-group category ranked by distinct calls; `context` names a group whose members are all Context. */
 export type ProcessActivity = 'read' | 'readImage' | 'search' | 'write' | 'edit' | 'commands' | 'code'
-  | 'webSearch' | 'webFetch' | 'subagents' | 'plan' | 'questions' | 'tools' | 'context'
+  | 'webSearch' | 'webFetch' | 'browser' | 'subagents' | 'plan' | 'questions' | 'tools' | 'context'
+
+/** Browser actions have localized labels independent of scripts, form values and URLs. */
+export type BrowserAction = 'open' | 'navigate' | 'snapshot' | 'eval' | 'screenshot' | 'click' | 'fill' | 'press'
+  | 'select' | 'wait' | 'scroll' | 'tabs' | 'console' | 'hover' | 'drag'
 
 /** Categories a live tool call can report. */
 export type RunningProcessActivity = Exclude<ProcessActivity, 'context'>
 
 /** More specific operations recognized from the arguments of a live tool. */
 export type ProcessSymbol = RunningProcessActivity | 'thinking' | 'structure' | 'test' | 'diff' | 'download' | 'retry'
-  | 'build' | 'poll' | 'device' | 'capture' | 'performance' | 'repository' | 'browser'
+  | 'build' | 'poll' | 'device' | 'capture' | 'performance' | 'repository'
   | 'jobs' | 'stopJob' | 'skill' | 'present' | 'analysis' | 'dependencies'
   | 'generate' | 'retouch' | 'queued' | 'failed' | 'cancelled'
 
@@ -36,11 +40,24 @@ export interface ProcessActivitySummary {
   readonly images?: readonly Extract<MessageImageSource, { attachment: object }>[]
   /** Human-readable intent heading extracted from plan milestones, tool descriptions, or reasoning headings. */
   readonly semanticTitle?: string
+  /** The title describes a test command, even if later calls inspect its failure. */
+  readonly testHeading?: true
   /** Step title preference recorded before this work, independent of the current UI language. */
   readonly titleLanguage?: TitleLanguage
   /** Work represented by the short title, independent of tool frequency. */
   readonly titleActivity?: RunningProcessActivity | 'structure'
-  /** The group contains a failed result, including results from nested calls. */
+  /** A single browser operation or a page inspection across multiple calls. */
+  readonly browserAction?: BrowserAction | 'inspect'
+  /** Current public search target and the distinct topics covered by this run. */
+  readonly webFocus?: {
+    readonly action: 'search' | 'check'
+    readonly subject: string
+    readonly first: string
+    readonly count: number
+  }
+  /** Distinct failed calls, including nested calls. Interrupted calls are not failures. */
+  readonly failureCount?: number
+  /** A trailing or repeated failure warrants emphasis even in a collapsed group. */
   readonly hasToolError?: true
   /** Present only while the selected live activity has not reached tool/call. */
   readonly preparing?: true
@@ -61,6 +78,9 @@ export interface ProcessGroupData {
   readonly turn: number
   readonly closed: boolean
   readonly summary: ProcessActivitySummary
+  /** Ordered top-level tool rows and the rows containing failures for paging and filtering. */
+  readonly toolRows?: readonly number[]
+  readonly failedRows?: readonly string[]
   /** Last action shown on a multi-step disclosure, independent of totals and previous outcomes. */
   readonly latestStep?: ProcessActivitySummary
   /** Latest tool in this group's event order, retained while later reasoning streams. */

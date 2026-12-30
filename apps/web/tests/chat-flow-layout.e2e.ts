@@ -9,7 +9,7 @@ import { connectFreshWorkspace, expandProgramCalls, newEnglishPage } from './sup
 
 it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
   'preserves process and answer spacing in cold %s history', async (scenario) => {
-    const scaffold = await launchWebScaffold({})
+    const scaffold = await launchWebScaffold({ extraOverlayPath: 'apps/web/tests/pin-browse-picker.overlay.yml' })
     onTestFinished(() => scaffold.close())
     if (scenario === 'present') {
       await writeFile(join(scaffold.workspaceCwd, 'report.txt'), 'DELIVERED_REPORT\n')
@@ -35,11 +35,12 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
     if (scenario === 'goal-multi-turn-actions') {
       const trigger = page.locator('[data-turn-trigger]').first()
       await process.click()
+      const group = page.locator('[data-process-activity]:visible').first()
       for (const fontSize of [10, 14, 22]) {
         await scaffold.ctx.settings.update('ui-theme', { fontSize })
         await expect.poll(() => page.evaluate(() => document.body.style.getPropertyValue('--dsh-content-font-size')))
           .toBe(`${String(fontSize)}px`)
-        const group = page.locator('[data-process-activity]:visible').first()
+        expect(await group.textContent()).toBe('List package directories deterministically · 6 tool calls')
         expect(await process.evaluate(element => element.getBoundingClientRect().top))
           .toBe(await trigger.evaluate(element => element.getBoundingClientRect().bottom) + 16)
         expect(await group.evaluate(element => element.getBoundingClientRect().top))
@@ -55,14 +56,13 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
         return { top, bottom }
       })
       const processBottom = await process.evaluate(element => element.getBoundingClientRect().bottom)
-      // Hidden process rows separate the folded control from the first visible reply, so it keeps the 10px reply gap.
-      const lead = scenario === 'present' ? answer : page.getByText('Reading the workspace now.', { exact: true })
-      const leadTop = await lead.evaluate((element) => {
-        const seat = element.closest('[data-chat-flow-kind="assistant-step"]')
-        if (seat === null) throw new Error('first visible reply has no Chat seat')
-        return seat.getBoundingClientRect().top
-      })
-      expect(leadTop).toBe(processBottom + 10)
+      // A progress announcement stays inside the fold. The final answer keeps the 10px reply gap.
+      if (scenario === 'turn-tail-actions') {
+        const announcement = page.getByText('Reading the workspace now.', { exact: true })
+        expect(await announcement.count()).toBe(1)
+        expect(await announcement.isVisible()).toBe(false)
+      }
+      expect(answerBounds.top).toBe(processBottom + 10)
       if (scenario === 'present') {
         const geometry = await page.locator('[data-presented-files-row]').evaluate((grid) => {
           const root = grid.parentElement
@@ -139,7 +139,7 @@ it.each(['question-composer', 'question-composer-twice', 'minimal-compact'] as c
     await expect.poll(() => gapsAbove(page, 'response')).toContainEqual({ above: 'question-reply', gap: 4 })
     await process.click()
     await expect.poll(() => gapsAbove(page, 'question-reply')).toEqual([{ above: 'group', gap: 12 }])
-    expect(await gapsAbove(page, 'group')).toContainEqual({ above: 'question-reply', gap: 4 })
+    await expect.poll(() => gapsAbove(page, 'group')).toContainEqual({ above: 'question-reply', gap: 4 })
   } else if (scenario === 'question-composer-twice') {
     // Folded, a hidden process group separates the two answered questions.
     await expect.poll(() => gapsAbove(page, 'question-reply')).toContainEqual({ above: 'question-reply', gap: 4 })
@@ -221,8 +221,8 @@ it('starts every transcript 16px below the top and shows message actions at rest
 })
 
 it.each([
-  { scenario: 'ptc-round', finalReply: 'DONE', title: 'Ran code and read files Tool call failed' },
-  { scenario: 'present', finalReply: 'PRESENT_DONE', title: 'Called tools and ran code Tool call failed' },
+  { scenario: 'ptc-round-scoped', finalReply: 'DONE', title: 'Run bash echo and catch missing file read 1 failed' },
+  { scenario: 'present', finalReply: 'PRESENT_DONE', title: 'Present files then deliberately throw AFTER_PRESENT 2 failed' },
 ])('keeps elapsed time and tool errors visible in folded $scenario history', async ({ scenario, finalReply, title }) => {
   const scaffold = await launchWebScaffold({})
   onTestFinished(() => scaffold.close())
@@ -262,7 +262,7 @@ it.each([
   await group.click()
   expect(await group.getAttribute('aria-expanded')).toBe('true')
   const body = group.locator('xpath=ancestor::*[@data-step-process][1]')
-  if (scenario === 'ptc-round') {
+  if (scenario === 'ptc-round-scoped') {
     await expandProgramCalls(page)
     await body.locator('[data-subcalls] [data-state="error"]').first().waitFor()
   } else {

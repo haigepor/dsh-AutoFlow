@@ -14,8 +14,7 @@ import { turnProcessOpen } from '../stores.ts'
 import { ChatLogicalGroupNode, ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { hiddenOrCollapsing, motionEnabled } from './flow-motion.ts'
 import { chatRenderKey } from './render-entry.ts'
-import { semanticHeading } from './step-title.ts'
-import { hasSemanticProcessTitle, processTitle, stepRunsGrouped, thinkingTitle } from './step-process.ts'
+import { hasSemanticProcessTitle, processTitle, stageHeading, stepRunsGrouped, thinkingTitle } from './step-process.ts'
 import { useDisclosure } from './use-disclosure.ts'
 import { useProcessScroll } from './use-process-scroll.ts'
 import { inputNotificationGroups } from './notification-groups.ts'
@@ -25,6 +24,7 @@ import css from './ChatGroupSeat.module.css'
 type SeatProps = Omit<ComponentProps<typeof ChatNodeSeat>, 'nodeKey' | 'groupPart'>
 type ChatGroupSeatProps = SeatProps & Pick<ChatFlowSlotProps, 'renderFactorySlot'> & {
   readonly deferHistory: boolean
+  readonly findRequest: number
   readonly groupKey: GroupKey
   readonly useChatGroup: ChatFlowSlotProps['useChatGroup']
   readonly useChatProcessStatus: ChatFlowSlotProps['useChatProcessStatus']
@@ -37,13 +37,24 @@ const BATCH_MIN_CALLS = 3
 /** A folded run shows progress instead of cycling through each tool's description. */
 function foldedBatchSize(group: ProcessGroupData | undefined, open: boolean): number {
   if (!group?.latestStep || (open && !group.closed) || group.summary.interrupted
-    || group.summary.hasToolError || group.logicalMarker !== undefined) return 0
+    || group.logicalMarker !== undefined) return 0
   const step = group.latestStep
   const activity = step.running ?? step.counts[0]?.kind
-  if (activity === 'questions' || activity === 'plan' || step.outcome === 'background'
-    || step.outcome === 'failed' || step.outcome === 'retried' || step.outcome === 'passed') return 0
+  // A test can finish while its run continues. Its result changes the recap, not the count.
+  if (activity === 'questions' || group.summary.outcome === 'background') return 0
   const total = group.summary.counts.reduce((sum, row) => sum + row.count, 0)
-  return total >= BATCH_MIN_CALLS ? total : 0
+  // A streaming plan can move to a new group once its active item is known.
+  const count = group.summary.running === 'plan' && group.summary.preparing ? total - 1 : total
+  return count >= BATCH_MIN_CALLS ? count : 0
+}
+
+function foldedActivity(summary: ProcessGroupData['summary']): RunningProcessActivity | undefined {
+  const { counts } = summary
+  // Alternating searches and reads can trade first place whenever their counts tie.
+  if (counts.every(row => row.kind === 'read' || row.kind === 'search' || row.kind === 'plan')
+    && counts.some(row => row.kind === 'read')) return 'read'
+  const kind = counts.find(row => row.kind !== 'plan')?.kind
+  return kind === 'context' ? undefined : kind
 }
 
 type ProcessTitleActivity = ProcessActivity | 'thinking' | 'structure'
@@ -104,6 +115,48 @@ const GroupMembers = memo(function GroupMembers({ members, compactNotifications,
       {...details === undefined ? {} : { inputNotifications: details }}
       {...member.groupPart === undefined ? {} : { groupPart: member.groupPart }} />
   })
+})
+
+const PAGE_CALLS = 24
+
+/** Keep each tool with its surrounding transcript. Native find temporarily needs every row. */
+const ProcessDetails = memo(function ProcessDetails({
+  members, rows, failures, live, paged, findRequest, ...props
+}: SeatProps & {
+  readonly members: readonly NodeReference[]
+  readonly rows: readonly number[] | undefined
+  readonly failures: readonly string[] | undefined
+  readonly live: boolean
+  readonly paged: boolean
+  readonly findRequest: number
+}) {
+  const [limit, setLimit] = useState(PAGE_CALLS)
+  const [filteredAt, setFilteredAt] = useState<number>()
+  const onlyFailures = filteredAt === findRequest
+  const [fromEnd] = useState(live)
+  const failed = paged && failures?.length ? failures : undefined
+  const filtering = failed && onlyFailures
+  const remaining = paged && findRequest === 0 && !filtering && rows ? rows.length - limit : 0
+  let visible = members
+  if (filtering) {
+    const keys = new Set(failed)
+    visible = members.filter(member => keys.has(member.key))
+  } else if (rows && remaining > 0) {
+    visible = fromEnd ? members.slice((rows[remaining - 1] ?? 0) + 1) : members.slice(0, (rows[limit - 1] ?? 0) + 1)
+  }
+  const more = remaining > 0 && <button type="button" className={css.detailAction}
+    onClick={() => { setLimit(value => value + PAGE_CALLS) }}>
+    {props.t(fromEnd ? 'message.process.earlier' : 'message.process.more', { count: Math.min(PAGE_CALLS, remaining) })}
+  </button>
+  return <>
+    {failed && <button type="button" className={css.detailAction} aria-pressed={onlyFailures}
+      onClick={() => { setFilteredAt(onlyFailures ? undefined : findRequest) }}>
+      {props.t(onlyFailures ? 'message.process.all' : 'message.process.onlyFailures')}
+    </button>}
+    {fromEnd && more}
+    <GroupMembers {...props} members={visible} compactNotifications />
+    {!fromEnd && more}
+  </>
 })
 
 const LogicalExecutionRows = memo(function LogicalExecutionRows({ members, ...props }: SeatProps & {
@@ -362,18 +415,23 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
   const groupData = useChatGroup(groupKey, group => group?.data)
   const batchSize = foldedBatchSize(groupData, open)
   const batched = batchSize > 0
-  const recap = groupData?.closed && (batched || (groupData.summary.outcome === 'files'
+  const recap = groupData && (batched || groupData.summary.semanticTitle || groupData.summary.webFocus || (groupData.closed && groupData.summary.outcome === 'files'
     && !groupData.summary.hasToolError && (groupData.summary.editPaths?.length ?? 0) > 1))
   const data = groupData?.latestStep && !recap ? { ...groupData, summary: groupData.latestStep } : groupData
   const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail) && !batched
   const settled = data?.summary.settledSymbol ?? data?.summary.titleActivity ?? data?.summary.counts[0]?.kind
+  const latest = data?.latestStep
+  const recovery = data?.summary.outcome === 'failed' && latest && latest.outcome !== 'failed'
+    && latest.counts[0]?.kind !== 'plan' ? latest : undefined
+  const batchActivity = batched && data ? foldedActivity(recovery ?? data.summary) : undefined
+  const symbol = data?.summary.runningSymbol ?? data?.summary.running ?? (settled && settled !== 'context' ? settled : 'thinking')
   const live = useStableLiveProcessTitle({
     batched,
-    heading: data === undefined || data.closed || batched ? undefined : semanticHeading(data.summary),
-    symbol: data?.summary.runningSymbol ?? data?.summary.running ?? (settled && settled !== 'context' ? settled : 'thinking'),
-    activity: data?.summary.running ?? 'thinking',
+    heading: data === undefined || data.closed ? undefined : stageHeading(recovery ?? data.summary, t, false),
+    symbol: batchActivity && batchActivity !== 'commands' ? batchActivity : symbol,
+    activity: batchActivity ?? data?.summary.running ?? 'thinking',
     detail: batched || data?.summary.running === undefined ? '' : data.summary.runningDetail,
-    preparing: data?.summary.preparing === true,
+    preparing: !batched && data?.summary.preparing === true,
     thinking: data === undefined || data.closed || data.summary.running !== undefined || batched ? '' : thinkingTitle(data.summary, t),
   }, data !== undefined && !data.closed)
   if (data === undefined) return null
@@ -384,17 +442,22 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
       ? t('message.recap.background', { count: data.summary.amount ?? 0 })
       : t('message.stepProcess.analyzing')
   }
-  const label = data.closed ? processTitle(data.summary, t, recap ? 'batch' : 'step') : liveSemantic ?? action
-  if (batched && !(recap && data.summary.outcome === 'commands')) action = t('message.turnProcess.toolCalls.other', { count: batchSize })
-  else if (action === label) action = ''
+  const browser = data.summary.browserAction
+  const operation = browser ? t(`message.browserAction.${browser}`) : action
+  const label = data.closed ? processTitle(data.summary, t)
+    : liveSemantic ?? (batched ? action : operation)
+  if (batched && (!data.closed || data.summary.semanticTitle || data.summary.outcome !== 'commands')) {
+    action = t('message.turnProcess.toolCalls.other', { count: batchSize })
+  } else if (browser || action === label || (liveSemantic && !open && live.activity !== 'questions')) action = ''
   const paths = data.summary.running === undefined || data.summary.running === 'edit' || data.summary.running === 'write'
     ? data.summary.editPaths : undefined
   const file = paths?.[0] && pathPartsOf(paths[0]).name
-  const detail = !file && detailed && live.detail !== label && liveSemantic === data.summary.semanticTitle ? live.detail : ''
+  const detail = !file && detailed && !live.preparing && (open || !liveSemantic)
+    && live.detail !== label && liveSemantic === data.summary.semanticTitle ? live.detail : ''
   const title = detail === '' ? label : `${label}${t('message.turnProcess.separator')}${detail}`
   const outcome = data.summary.outcome
   const thinking = !data.closed && live.activity === 'thinking' && outcome !== 'background'
-  const preview = detailed && thinking && data.summary.running === undefined
+  const preview = detailed && thinking && (open || !liveSemantic) && data.summary.running === undefined
     && data.summary.runningDetail !== label ? data.summary.runningDetail : ''
   const activity = !data.closed ? live.activity
     : outcome === 'dependencies' || outcome === 'structure' ? 'read'
@@ -405,7 +468,7 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
       {status && status !== 'failed' ? <ProcessIcon symbol={status} active={!data.closed && (status === 'generate' || status === 'retouch')} /> : icon}
     </StepSymbol>
   )
-  const semantic = data.closed ? !recap && hasSemanticProcessTitle(data.summary) : liveSemantic !== undefined
+  const semantic = data.closed ? hasSemanticProcessTitle(data.summary) : liveSemantic !== undefined
   const iconActivity = semantic ? data.summary.titleActivity ?? activity : activity
   const active = !data.closed && live.activity !== 'questions' && !(live.activity === 'thinking' && outcome === 'background')
   const fallback = <>
@@ -431,7 +494,11 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
         renderLabel: (heading, status, active) => <StepLabel previous={previousLabel}
           title={heading} suffix={status && t('message.turnProcess.separator') + status} active={active} transition={!data.closed} preparing={false} />,
       }, { entryKey: toolName, fallback }) : fallback}
-      {groupData?.summary.hasToolError && !data.summary.running && <span className={css.errorStatus}>{t('message.toolError')}</span>}
+      {groupData?.summary.failureCount
+        ? <span className={groupData.summary.hasToolError ? css.errorStatus : css.failureCount}>
+          {t('message.process.failures', { count: groupData.summary.failureCount })}
+        </span>
+        : groupData?.summary.hasToolError && !data.summary.running && <span className={css.errorStatus}>{t('message.toolError')}</span>}
       <span className={css.chevron} aria-hidden="true" data-step-process-chevron><IconChevronDownOutlineRegular size={14} /></span>
     </button>
   )
@@ -439,9 +506,11 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({
 
 /** Render a process group with local disclosure and the existing outer-Turn visibility. */
 export const ChatGroupSeat = memo(function ChatGroupSeat({
-  deferHistory, groupKey, useChatGroup, useGroupHeaderAction, ...props
+  deferHistory, findRequest, groupKey, useChatGroup, useGroupHeaderAction, ...props
 }: ChatGroupSeatProps) {
   const members = useChatGroup(groupKey, group => group?.members)
+  const toolRows = useChatGroup(groupKey, group => group?.data.toolRows)
+  const failedRows = useChatGroup(groupKey, group => group?.data.failedRows)
   const images = useChatGroup(groupKey, group => group?.data.summary.images)
   const quiet = props.usePresentation(policy => policy.mode === 'compact' || policy.mode === 'standard')
   const turn = useChatGroup(groupKey, group => group?.data.turn)
@@ -564,9 +633,12 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({
           </div>}
           {logicalMarker !== undefined && logicalSections !== undefined &&
             <ChatLogicalGroupNode {...props} nodeKey={logicalMarker} groupPart="logical-process-actions" />}
-          {logicalSections === undefined
-            ? mounted && <GroupMembers {...props} members={members} compactNotifications={logicalMarker === undefined} />
-            : logicalSections.map(section => <LogicalSection {...props} key={section.key} section={section} />)}
+          {logicalMarker === undefined && mounted &&
+            <ProcessDetails {...props} members={members} rows={toolRows} failures={failedRows}
+              live={closed === false} paged={grouped} findRequest={findRequest} />}
+          {logicalMarker !== undefined && logicalSections === undefined && mounted &&
+            <GroupMembers {...props} members={members} compactNotifications={false} />}
+          {logicalSections?.map(section => <LogicalSection {...props} key={section.key} section={section} />)}
         </div>
       </div>
       {logicalMarker !== undefined && <ChatLogicalGroupNode {...props} nodeKey={logicalMarker} groupPart="logical-process-summary" />}

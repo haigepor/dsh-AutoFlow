@@ -1,0 +1,8 @@
+{
+  "id": "chat-stage-results",
+  "category": "fixes",
+  "text": {
+    "en": "A foreground node --test run no longer shows a passing result if tests were canceled or none passed.",
+    "zh-CN": "修复前台运行 node --test 时，将取消或没有通过用例的结果误报为测试通过的问题。"
+  }
+}
