@@ -154,7 +154,7 @@ function useBrowserDraft(url: string | undefined, revision: number): readonly [s
 export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const {
     mount, loadUrl, restore, goBack, goForward, reload, setSandbox,
-    setAnnotating, clearAnnotation, insertAnnotation, stopAgent, setAgentTakeover,
+    setAnnotating, clearAnnotation, insertAnnotation,
     useBrowserState, useStore, useTabInfo, t,
   } = props
   const { tab } = useTabInfo()
@@ -269,7 +269,6 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   }, [annotation])
 
   const restoreTab = useCallback((): void => { restore(tab.id) }, [restore, tab.id])
-  const takeOver = useCallback((active: boolean): void => { setAgentTakeover?.(tab.id, active) }, [setAgentTakeover, tab.id])
 
   return (
     <div className={css.root}>
@@ -391,8 +390,6 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           <BrowserAgentOverlay
             action={frame.agentAction}
             pageLoading={frame.loading}
-            onStop={stopAgent}
-            onTakeOver={setAgentTakeover === undefined ? undefined : takeOver}
             t={t}
           />
         </div>

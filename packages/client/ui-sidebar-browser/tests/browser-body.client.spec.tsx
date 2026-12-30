@@ -427,14 +427,12 @@ describe('BrowserBody', () => {
     })
   })
 
-  it('keeps the cursor node mounted across action transitions, sanitizes selector labels, handles stop pending state, and supports takeover', () => {
+  it('keeps the cursor node mounted across transitions, docks top-center without coordinates, sanitizes raw debug labels, and omits bottom controls', () => {
     const state = createSnapshotStore<BrowserFrameState>({
       ...emptyBrowserFrame(),
       target: { kind: 'https', url: 'https://example.com/', title: 'Example' },
       address: 'observed',
     })
-    const onStop = vi.fn()
-    const onTakeOver = vi.fn()
     const store = createBrowserStore().create(`browser-body-test-${String(++mountSequence)}`)
     const lifetime = new AbortController()
     lifetimes.add(lifetime)
@@ -447,10 +445,9 @@ describe('BrowserBody', () => {
         goBack: vi.fn(),
         goForward: vi.fn(),
         reload: vi.fn(),
-        setAgentTakeover: onTakeOver,
         dispose: async () => {},
       },
-    }), () => true, undefined, onStop)
+    }), () => true)
     controllers.push(injected)
     const { keyedHooks, ...commands } = injected
     const tabActions = { bindCommands: vi.fn(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn() }
@@ -480,13 +477,33 @@ describe('BrowserBody', () => {
       }
     const view = render(<BrowserBody {...props as BrowserBodyProps} />)
 
+    // Without explicit coordinates, wait docks cleanly at top-center and suppresses raw millisecond strings.
+    act(() => {
+      state.set({
+        ...state.getSnapshot(),
+        agentAction: {
+          lease: 'lease-1' as never,
+          sequence: 1,
+          kind: 'wait',
+          startedAt: Date.now(),
+          label: '1500ms',
+        },
+      })
+    })
+    expect(view.container.querySelector('[data-pill-dock="top"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-agent-aura="wait"]')).not.toBeNull()
+    expect(view.container.textContent).not.toContain('1500ms')
+    expect(view.container.textContent).toContain(zh['agent.waiting'])
+    expect(view.queryByRole('button', { name: zh['agent.stop'] })).toBeNull()
+    expect(view.queryByRole('button', { name: zh['agent.takeOver'] })).toBeNull()
+
     act(() => {
       state.set({
         ...state.getSnapshot(),
         loading: true,
         agentAction: {
           lease: 'lease-1' as never,
-          sequence: 1,
+          sequence: 2,
           kind: 'click',
           startedAt: Date.now(),
           x: 220,
@@ -502,6 +519,7 @@ describe('BrowserBody', () => {
     const cursorNodeBefore = view.container.querySelector('[data-agent-cursor]')
     expect(cursorNodeBefore).not.toBeNull()
     expect(view.container.querySelector('[data-pill-side="left"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-agent-indicator="beacon"]')).not.toBeNull()
     expect(view.container.textContent).not.toContain('#btn-submit')
     expect(view.container.textContent).toContain(zh['agent.clicking'])
 
@@ -511,7 +529,7 @@ describe('BrowserBody', () => {
         loading: false,
         agentAction: {
           lease: 'lease-1' as never,
-          sequence: 2,
+          sequence: 3,
           kind: 'thinking',
           startedAt: Date.now(),
           x: 220,
@@ -522,51 +540,21 @@ describe('BrowserBody', () => {
     })
     // Cursor container remains continuously mounted across action transitions (zero remount flicker).
     expect(view.container.querySelector('[data-agent-cursor]')).toBe(cursorNodeBefore)
-
-    // When cursor works near the bottom-left corner, controls auto-dodge to bottom-right.
-    act(() => {
-      state.set({
-        ...state.getSnapshot(),
-        agentAction: {
-          lease: 'lease-1' as never,
-          sequence: 21,
-          kind: 'click',
-          startedAt: Date.now(),
-          x: 90,
-          y: 540,
-          viewport: { width: 400, height: 600 },
-          label: '选项 A',
-        },
-      })
-    })
-    expect(view.container.querySelector('[data-controls-dock="right"]')).not.toBeNull()
-
-    // Take Over button triggers takeover callback and hides cursor while in takeover mode.
-    fireEvent.click(view.getByRole('button', { name: zh['agent.takeOver'] }))
-    expect(onTakeOver).toHaveBeenCalledWith(true)
+    expect(view.container.querySelector('[data-agent-dots="active"]')).not.toBeNull()
 
     act(() => {
       state.set({
         ...state.getSnapshot(),
+        loading: true,
         agentAction: {
           lease: 'lease-1' as never,
-          sequence: 3,
-          kind: 'takeover',
+          sequence: 4,
+          kind: 'loading',
           startedAt: Date.now(),
         },
       })
     })
-    expect(view.container.querySelector('[data-agent-browser-overlay="takeover"]')).not.toBeNull()
-    expect(view.container.querySelector('[data-agent-cursor]')).toBeNull()
-    expect(view.container.textContent).toContain(zh['agent.takeoverActive'])
-    fireEvent.click(view.getByRole('button', { name: zh['agent.resumeAgent'] }))
-    expect(onTakeOver).toHaveBeenCalledWith(false)
-
-    // Clicking Stop transitions immediately into pending disabled state to prevent double-clicks.
-    const stopBtn = view.getByRole('button', { name: zh['agent.stop'] })
-    fireEvent.click(stopBtn)
-    expect(onStop).toHaveBeenCalledOnce()
-    expect(view.getByRole('button', { name: zh['agent.stopping'] })).toHaveProperty('disabled', true)
+    expect(view.container.querySelector('[data-agent-indicator="spinner"]')).not.toBeNull()
   })
 
 })

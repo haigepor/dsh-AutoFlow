@@ -1,0 +1,8 @@
+{
+  "id": "sidebar-browser-action-status",
+  "category": "improvements",
+  "text": {
+    "en": "The sidebar browser shows actions beside the cursor or at the top when no target is available. The takeover, hand-back and stop buttons have been removed from the bottom bar. You can stop the task in chat.",
+    "zh-CN": "侧栏浏览器用光标和浮动标签显示 Agent 正在执行的操作，无定位时在顶部显示状态。已移除底部的接管、交还和停止按钮，可在对话中停止任务。"
+  }
+}

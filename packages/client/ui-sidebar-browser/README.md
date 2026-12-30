@@ -46,7 +46,7 @@ The `browser.new` command opens a separate Browser page in the focused dock pane
 
 The toolbar provides Back, Forward, Reload, Go, and Open in system browser. Web also offers a per-tab sandbox toggle; disabling it is temporary and displays an amber warning with neutral text. Desktop shows the observed page title. After a restart, Browser shows the saved title and URL; Restore or Reload opens that address only when requested.
 
-On Desktop, the cursor and status label show where the agent is working. Use **Take over** to pause queued actions in that tab, **Hand back** to resume, or **Stop** to cancel the current turn. Canceled or timed-out actions do not resume.
+On Desktop, the status label follows the agent’s cursor. When an action has no target position, the label appears at the top of the page. To stop the current turn, use the stop button in the conversation.
 
 -----
 
