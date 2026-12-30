@@ -14,8 +14,8 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { WEB_SEARCH_MAX_RESULTS } from '@deepseek-ai/dsh-tool-web'
 import {
-  assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
-  launchWebScaffold, recordFixture, watchConsole, webSnapshotMode, type WebScaffold,
+  acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
+  launchWebScaffold, recordFixture, selectedSessionFixture, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, saveFailureShot } from './support.ts'
 
@@ -99,7 +99,10 @@ function requestQuery(body: unknown): unknown {
 }
 
 /** Start the deterministic DeepSeek Search double used by the real provider. */
-async function startSearchServer(captured: CapturedSearchRequest[]): Promise<{ server: Server; baseURL: string }> {
+async function startSearchServer(
+  captured: CapturedSearchRequest[],
+  release: Promise<undefined>,
+): Promise<{ server: Server; baseURL: string }> {
   const server = createServer((request, response) => {
     let body = ''
     request.setEncoding('utf8')
@@ -117,8 +120,7 @@ async function startSearchServer(captured: CapturedSearchRequest[]): Promise<{ s
         response.end(JSON.stringify({ error: 'unknown fixture query' }))
         return
       }
-      response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({
+      const result = JSON.stringify({
         results: RESULT_ORDINALS.map(ordinal => ({
           url: resultUrl(queryIndex, ordinal),
           title: resultTitle(queryIndex, ordinal),
@@ -127,7 +129,11 @@ async function startSearchServer(captured: CapturedSearchRequest[]): Promise<{ s
           content: '', site_name: null, site_icon: null,
           date: resultPageAge(ordinal),
         })),
-      }))
+      })
+      void release.then(() => {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(result)
+      })
     })
   })
   await new Promise<void>((resolve, reject) => {
@@ -149,9 +155,10 @@ describe('web e2e: Search API web search', () => {
   let tripwire: ReturnType<typeof watchConsole>
   const searchRequests: CapturedSearchRequest[] = []
   const sessionEvents: SessionEvent[] = []
+  const release = Promise.withResolvers<undefined>()
 
   beforeAll(async () => {
-    const search = await startSearchServer(searchRequests)
+    const search = await startSearchServer(searchRequests, release.promise)
     searchServer = search.server
     scaffold = await launchWebScaffold({
       extraOverlayPath: ['./pin-browse-picker.overlay.yml', './search-api-provider.overlay.yml']
@@ -165,6 +172,8 @@ describe('web e2e: Search API web search', () => {
       ...(MODE === 'record' ? {} : { replayFixture: FIXTURE, paceMs: 15 }),
     })
     await scaffold.ctx.credentials.set(SEARCH_CREDENTIAL_REF, SEARCH_CREDENTIAL)
+    // Standard exposes live stage headings. Detailed renders the active tools inline.
+    await scaffold.ctx.settings.update('ui-chat', { transcriptView: 'standard' })
     scaffold.ctx.on('session/event', (_session, event: SessionEvent) => { sessionEvents.push(event) })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
@@ -192,14 +201,28 @@ describe('web e2e: Search API web search', () => {
   it('drives the recorded search to a settled turn (all modes)', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-search-drive'))
     if (MODE !== 'record') {
-      expect(fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))).toEqual([PROMPT])
+      expect(fixtureUserPrompts(await readFile(await selectedSessionFixture(FIXTURE), 'utf8'))).toEqual([PROMPT])
     }
     const input = page.locator('[data-composer-input]').first()
     await input.waitFor({ timeout: 10_000 })
     const settled = scaffold.whenTurnSettled()
-    await input.fill(PROMPT)
-    await input.press('Enter')
-    const sessionId = await settled
+    let sessionId
+    try {
+      await input.fill(PROMPT)
+      await input.press('Enter')
+      if (MODE !== 'record') {
+        // Keep the provider in flight until the new page has restored the current topic.
+        const current = page.locator('[data-process-activity]').filter({ hasText: 'Search for ' + QUERIES[1] })
+        await current.waitFor({ timeout: 10_000 })
+        const warningStart = tripwire.warnings.length
+        await page.reload()
+        await current.waitFor({ timeout: 10_000 })
+        acknowledgeReloadConnectionLoss(tripwire, warningStart)
+      }
+    } finally {
+      release.resolve(undefined)
+      sessionId = await settled
+    }
     if (MODE === 'record') await recordFixture(scaffold, sessionId, FIXTURE)
   }, 200_000)
 
@@ -252,6 +275,7 @@ describe('web e2e: Search API web search', () => {
     await expect.poll(() => page.getByText('SEARCH_DONE', { exact: true }).count(), { timeout: 15_000 })
       .toBeGreaterThanOrEqual(1)
     const searchTool = page.locator('[data-tool="web_search"]')
+    await page.locator('[data-turn-process][aria-expanded="false"]').waitFor()
     await expandOwningTurnProcess(page, searchTool)
     await searchTool.waitFor({ timeout: 10_000 })
     const snapshot = await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd)
@@ -306,6 +330,21 @@ describe('web e2e: Search API web search', () => {
       return { widest, paddingLeft: parseFloat(getComputedStyle(element).paddingLeft) }
     })
     expect(marker.paddingLeft).toBeGreaterThanOrEqual(marker.widest)
+  })
+
+  it.skipIf(MODE === 'record')('restores the settled topic summary and a single search call after reload', async () => {
+    const headings = page.locator('[data-process-activity]')
+    const before = await headings.allTextContents()
+    expect(before).toEqual(['Research 2 topics including DeepSeek Harness snapshot search'])
+    const warningStart = tripwire.warnings.length
+    await page.reload()
+    await page.getByText('SEARCH_DONE', { exact: true }).waitFor({ timeout: 15_000 })
+    acknowledgeReloadConnectionLoss(tripwire, warningStart)
+    const search = page.locator('[data-tool="web_search"]')
+    await expandOwningTurnProcess(page, search)
+    expect(await headings.allTextContents()).toEqual(before)
+    expect(await search.count()).toBe(1)
+    expect(searchRequests).toHaveLength(QUERIES.length)
   })
 
   it.skipIf(MODE === 'record')('stayed clean and kept the exact fixture inventory', async () => {

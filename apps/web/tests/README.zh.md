@@ -24,6 +24,8 @@ pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps 
 
 ## 完成状态观察
 
+[网页搜索回放](web-search-round.e2e.ts)使用「标准」工作详情，检查刷新页面前后的检索对象是否一致。「详细」模式会直接展开运行中的工具。完成后重新展开过程，应看到检索摘要和原来的搜索调用。为了跨平台比较会话，测试中标准预设的模型技能目录不包含 Windows 专有的 ACL 诊断技能。
+
 依赖状态的用例使用 Workspace、接纳、附件和模型流屏障，区分可见中间状态与已完成操作。模型选择器的持久化断言等待默认设置保存完成，不以菜单关闭作为完成信号。详情关闭等待框架过渡结束；归档验证为 seed Session 设置显式标题，并跨重载跟踪该身份。[CI 测试可靠性工作流](../../../.agents/skills/dsh-ci-test-reliability/SKILL.md#synchronize-on-state)负责这些同步规则。
 
 引用补全分别观察各个来源，并在明确悬停候选行后捕获快照。设置页几何检查测量完整标题行下方的内容，排除脱离正常文档流的元素，并保留模型页的说明标题与间距。

@@ -24,6 +24,8 @@ The [assembled jsdom boot](assembled-boot.client.ts) runs the built client bundl
 
 ## Completion observations
 
+[Web search replay](web-search-round.e2e.ts) uses Standard work details to check the active topic across a reload. Detailed shows running tools inline. After completion, reopening the process shows the topic summary and the original search call. For portable Session comparisons, the Standard preset excludes the Windows-only ACL diagnostic skill from its model catalog.
+
 State-sensitive cases use Workspace, admission, attachment, and model-stream barriers to separate visible intermediate states from completed operations. Model-picker persistence assertions wait for the saved default, independently of menu closure. Details close waits for frame transitions; archive verification assigns an explicit title to the seeded Session and follows that identity across reload. The [CI test reliability workflow](../../../.agents/skills/dsh-ci-test-reliability/SKILL.md#synchronize-on-state) owns these synchronization rules.
 
 Reference completion observes each source separately and snapshots an explicitly hovered row. Settings geometry measures content below the complete heading row, excludes elements outside normal flow, and preserves the Models page's explanatory header and spacing.

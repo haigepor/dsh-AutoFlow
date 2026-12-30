@@ -605,6 +605,23 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     : (typeof options.extraOverlayPath === 'string' ? [options.extraOverlayPath] : options.extraOverlayPath)
       .flatMap(path => loadOverlayPatches('web e2e scaffold', path))
   const composedRows = composeEntries([basePatches, surfacePatches, extraOverlayPatches])
+  // Standard owns its skill loader inside the preset. Keep the Windows-only ACL
+  // diagnostic out of portable recordings without changing the sandbox itself.
+  const portableSkills: PatchOptions[] = []
+  const standard = composedRows.find(row => row.id === 'preset-standard')
+  if (compareReplaySession && process.platform === 'win32' && standard) {
+    const preset = standard.config as { plugins: Array<{ id?: string; config?: { excludedSkills?: string[] } }> }
+    const plugins = preset.plugins.map(plugin => plugin.id === 'tool-skill'
+      ? {
+        ...plugin,
+        config: {
+          ...plugin.config,
+          excludedSkills: [...(plugin.config?.excludedSkills ?? []), 'diagnose-windows-sandbox-acl'],
+        },
+      }
+      : plugin)
+    portableSkills.push({ id: 'preset-standard', config: { ...preset, plugins } })
+  }
   const webRuntimeConfig = composedRows.find(row => row.id === 'web-runtime')?.config as {
     surfaceContext?: boolean
   } | undefined
@@ -637,6 +654,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
       ? []
       : [{ id: 'agent-default-model', config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }],
     ...extraOverlayPatches,
+    ...portableSkills,
     { id: 'agent-preset-registry', config: { default: 'standard' } },
     { id: 'session-persistence-jsonl', config: { root: persistenceRoot } },
     // Seeded Sessions are written outside the Host, so the search index lists stored Sessions at the
